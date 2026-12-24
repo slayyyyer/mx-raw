@@ -1,0 +1,3 @@
+# the finished program then needs no other files, not even Microsoft's runtime
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-Ctarget-feature=+crt-static"]
