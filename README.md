@@ -79,39 +79,46 @@ All 167 settings of the simulator's config are read and written with the same na
 
 The bike is a frame, bars, fork, swingarm, two wheels, a crank and a rider who moves up, down, forward and back, all joined and all pulling on each other. It goes 128 ticks a second like the simulator, each solved in eight parts.
 
-It was written from the simulator's file formats, what its maker has explained in public, and measurements of recorded laps. A recording holds where the bike was 32 times a second, how its suspension stood, how its wheels turned and what the rider did. `examples/compare.rs` puts this bike where a recording has it, gives it the throttle, bars, foot and body the recording holds, and looks where both are a moment later. With the gas closed it also gets how the wheels turned, because a recording doesn't say how hard the brakes were on. Over 183 laps on 132 tracks with the 2018 Honda 450, this is the typical miss along its way and in lean:
+It was written from the simulator's file formats, what its maker has explained in public, and measurements of recorded laps. A recording holds where the bike was 32 times a second, how its suspension stood, how its wheels turned and what the rider did. `examples/compare.rs` puts this bike where a recording has it, gives it the throttle, bars, foot and body the recording holds, and looks where both are a moment later. While the gas is closed it also gets how the wheels turned, because a recording doesn't say how hard the brakes were on. Over 166 laps on 128 tracks with the 2018 Honda 450, this is the typical miss along its way and in lean:
 
 | | after 1/8 s | after 1/4 s | after 1/2 s |
 |---|---|---|---|
-| In the air | 0.000 ft, 0.0° | 0.001 ft, 0.2° | 0.004 ft, 0.7° |
-| Gas closed | 0.007 ft, 0.2° | 0.013 ft, 0.4° | 0.034 ft, 1.5° |
-| On the gas, upright | 0.03 ft, 0.5° | 0.06 ft, 1.6° | 0.17 ft, 5.4° |
-| On the gas, leaning | 0.02 ft, 0.6° | 0.05 ft, 2.0° | 0.18 ft, 9.7° |
-| Foot out, in slow corners | 0.03 ft, 0.6° | 0.10 ft, 1.9° | 0.33 ft, 9.2° |
-| Taking off | | 0.03 ft, 0.3° | 0.12 ft, 1.0° |
-| Landing | | 0.04 ft, 1.1° | 0.07 ft, 2.4° |
+| In the air | 0.000 ft, 0.0° | 0.001 ft, 0.2° | 0.003 ft, 0.7° |
+| Gas closed | 0.005 ft, 0.2° | 0.01 ft, 0.4° | 0.02 ft, 1.3° |
+| On the gas, upright | 0.02 ft, 0.4° | 0.04 ft, 1.4° | 0.11 ft, 4.5° |
+| On the gas, leaning | 0.01 ft, 0.5° | 0.03 ft, 1.8° | 0.09 ft, 6.4° |
+| Foot out, slower than 15 ft/s | 0.02 ft, 0.5° | 0.09 ft, 1.2° | 0.24 ft, 3.7° |
+| Foot out, faster | 0.02 ft, 0.6° | 0.06 ft, 1.9° | 0.19 ft, 7.6° |
+| Taking off | | 0.03 ft, 0.4° | 0.12 ft, 1.1° |
+| Landing | | 0.04 ft, 1.1° | 0.05 ft, 2.3° |
 
-A motorcycle balances, so a small difference in lean grows by itself, and nobody corrects it in this test as a rider would.
+A motorcycle balances, so a small difference in lean grows by itself, and nobody corrects it in this test as a rider would. A recording also holds only 32 moments a second, so the bike never starts exactly as it was: rides of this bike, recorded and compared with itself in the same way, show about half of the miss in lean after 1/4 s at 30 to 45 ft/s, and most of it when faster.
 
-With nothing but the stick, held in the one place that fits best, the bars are 0.1° to 0.2° off after 1/8 s, and the lean 0.1° in the air and 0.4 to 0.6° on the gas.
+With nothing but the stick, held in the one place that fits best, the bars are 0.1° off after 1/8 s, and the lean 0.1° in the air and 0.4° to 0.5° on the gas.
 
 ### Measured
 
 - Gravity is 32 ft/s², and the air does not slow the bike.
 - Where the wheels, the steering head, the fork, the swingarm and its pivot are; how far each moves; the tyres' size.
 - `steering_strength`, `leveling`, `roll_damping`, `steering_damping` and the rest of the handling settings, taken literally in pound-feet, radians and seconds.
+- Which way the stick pushes the bars: the same at every speed, foot down or not. At a walk the bike therefore seems to steer the wrong way round, as it does in the simulator.
 - The pull of the 450s and the 250 four-stroke with the throttle open, from idle to the limiter, how they hold back with it closed, and their gears.
 - Grip: `friction` as the track gives it, how a sliding tyre pushes and how its slide goes on over the ground, how soft ground holds it back.
-- When a foot goes out, how fast it lifts the bike and how it walks a slow one round a corner.
+- How hard fork and shock push back over all of their travel, how fast they go in and come out, and where they end. Over 202 landings on the rear wheel the shock goes in as far as recorded to within 0.02 ft on average, however hard they are.
+- What the suspension clicks add, from eleven setups on two bikes. Fifty more clicks add about an eighth to the fork's spring rate, a fifth to the shock's, and half to the damping. The shock's rebound clicks hardly change anything.
+- How deep a tyre sinks into the dirt, by how much presses on it.
+- When a foot goes out, and when and how hard it pushes: always at a walk, from there to 15 ft/s only while the bars are turned into the lean, and not at all when faster.
 - When a knock or the ground throws the rider off.
 - The engine half of `stop_wheelies`.
 
 ### Not measured
 
-These follow the settings, but how much each does is an estimate, or my reading of a short explanation:
+These follow the settings, but how much each does is an estimate, or a reading of a short explanation:
 
-- what a click of suspension adds. The springs and dampers were measured with one setup only
+- what `fork_oil_level_adjustment` does: here more oil makes the end of the fork's travel begin sooner
+- the speed at which slow damping ends and fast damping begins
 - half throttle: riders keep it open or closed, so the laps don't show it
+- when `auto_shift` changes gear: nobody rode these laps with it. Here it goes up as soon as the next gear pulls harder
 - the pull of two-strokes and the 350
 - `roll_limit_angle` and `roll_limit_factor` away from 40° and 5
 - what `stability` sets the other settings to
@@ -123,9 +130,8 @@ These follow the settings, but how much each does is an estimate, or my reading 
 
 ### Known differences
 
-- On the gas in slow corners, at 15 to 32 ft/s, this bike turns in about 0.7° too far in 1/8 s.
-- Picked up from far over and at full gas from a standstill, it comes up more slowly than the simulator's, and after a second it points some 10° elsewhere.
-- After a landing on the gas it is about 0.4 ft/s too fast.
+- In a corner, this bike stands up some 2° further in half a second when nobody corrects it.
+- Set off at full gas from a standstill and far over, after a second it is some 13° off in lean and 3 ft/s slower.
 
 ## Not in it
 

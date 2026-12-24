@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn engines_pull_as_measured() {
     // from recorded laps: at full throttle, pound-feet at the crank
-    for (bike, rpm, pull) in [("crf450(2018)", 5500.0, 25.4), ("crf450v2017", 7500.0, 32.5), ("crf450", 10500.0, 24.8), ("fc450(2018)", 6500.0, 29.9), ("450sxf(2017)", 9500.0, 28.8), ("250sxf(2018)", 11500.0, 17.4)] {
+    for (bike, rpm, pull) in [("crf450(2018)", 5500.0, 25.9), ("crf450v2017", 7500.0, 32.2), ("crf450", 10500.0, 23.2), ("fc450(2018)", 6500.0, 30.3), ("450sxf(2017)", 9500.0, 27.7), ("250sxf(2018)", 11500.0, 17.4)] {
         let e = Engine::of(bike);
         assert!((e.torque(rpm, 1.0) - pull).abs() < 0.4, "{bike} at {rpm}: {}", e.torque(rpm, 1.0));
         assert!(e.torque(rpm, 0.0) < 0.0, "a closed throttle holds back");
@@ -15,7 +15,7 @@ fn engines_pull_as_measured() {
 
 #[test]
 fn an_engine_pulls_little_from_idle() {
-    for (bike, rpm, pull) in [("crf450(2018)", 1500.0, 4.2), ("fc450(2018)", 3000.0, 11.5), ("250sxf(2018)", 3000.0, 6.0)] {
+    for (bike, rpm, pull) in [("crf450(2018)", 1500.0, 4.0), ("fc450(2018)", 3000.0, 10.9), ("250sxf(2018)", 3000.0, 6.0)] {
         let full = Engine::of(bike).torque(rpm + 40.0, 1.0);
         assert!((full - pull).abs() < 0.5, "{bike} at {rpm}: {full}");
     }
@@ -27,17 +27,27 @@ fn an_engine_pulls_little_from_idle() {
 }
 
 #[test]
+fn the_pull_fades_to_nothing_at_the_limit() {
+    // 60,000 records in the air at full gas: a 450 closes half of what is missing to 12,000 every thirty-second of a second
+    for (bike, rpm, pull) in [("crf450(2018)", 11187.0, 17.5), ("fc450(2018)", 11437.0, 12.2), ("crf450(2018)", 11687.0, 6.7), ("fc450(2018)", 12000.0, 0.0), ("crf450(2018)", 12312.0, -6.3), ("250sxf(2018)", 13625.0, 8.3), ("250sxf(2018)", 14000.0, 0.0), ("250sxf(2018)", 14375.0, -7.5)] {
+        let e = Engine::of(bike);
+        assert!((e.torque(rpm, 1.0) - pull).abs() < 0.7, "{bike} at {rpm}: {}", e.torque(rpm, 1.0));
+        assert_eq!(e.torque(e.limit + 1500.0, 1.0), e.torque(e.limit + 1500.0, 0.0), "driven far past it, it holds back as with the gas closed");
+    }
+}
+
+#[test]
 fn the_450s_have_one_engine() {
     // once their sprockets are counted, recorded laps of both gain revs alike
     let (a, b) = (Engine::of("crf450(2018)"), Engine::of("fc450(2018)"));
     for rpm in (1500..12500).step_by(250) { assert_eq!(a.torque(rpm as f64, 1.0), b.torque(rpm as f64, 1.0)); }
-    assert_eq!((a.inertia, b.inertia), (0.0082, 0.0082));
+    assert_eq!((a.inertia, b.inertia), (0.0078, 0.0078));
 }
 
 #[test]
 fn a_closed_throttle_holds_back_as_measured() {
-    // nothing at 1,300 turns a minute, and 0.93 pound-feet more for each thousand above that on a 450
-    for (bike, each) in [("crf450(2018)", 0.93), ("fc450(2018)", 0.93), ("250sxf(2018)", 0.88)] {
+    // nothing at 1,300 turns a minute, and 0.89 pound-feet more for each thousand above that on a 450
+    for (bike, each) in [("crf450(2018)", 0.89), ("fc450(2018)", 0.89), ("250sxf(2018)", 0.88)] {
         for rpm in [2000.0, 5000.0, 9000.0] {
             let holds = Engine::of(bike).torque(rpm, 0.0);
             assert!((holds + each * (rpm - 1300.0) / 1000.0).abs() < 0.02, "{bike} at {rpm}: {holds}");

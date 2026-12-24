@@ -210,7 +210,7 @@ impl Files {
     pub fn title(&self, track: &str) -> String {
         let data = self.read(&format!("{track}/desc")).unwrap_or_default();
         let text = String::from_utf8(data).unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect());
-        text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(track).to_string()
+        text.lines().map(|l| l.trim_matches(|c: char| c.is_whitespace() || c.is_control())).find(|l| !l.is_empty()).unwrap_or(track).to_string()
     }
 
     /// The tracks there are: folders, loose or packed, with ground in them.

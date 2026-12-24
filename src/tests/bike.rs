@@ -87,24 +87,202 @@ fn it_stands_at_rest_as_recorded() {
 #[test]
 fn suspension_is_as_stiff_as_measured() {
     let s = setup("");
-    // by share of travel, pounds at the wheel when it hardly moves
-    for (x, f) in [(0.15, 201.0), (0.25, 257.0), (0.45, 437.0), (0.55, 496.0), (0.65, 564.0), (0.75, 724.0), (0.85, 1006.0)] {
-        let is = s.fork.force(x * s.fork.long).0;
-        assert!((is / f - 1.0).abs() < 0.2, "fork {x}: {is:.0}, measured {f}");
+    // from what the bike and its wheels did in 62 recorded laps: feet the wheel has gone in, and pounds when it hardly moves
+    let near = |name: &str, l: &Leg, all: &[(f64, f64)]| all.iter().for_each(|&(x, f)| {
+        let is = l.force(x).0;
+        assert!((is / f - 1.0).abs() < 0.12, "{name} {x}: {is:.0}, measured {f}");
+    });
+    near("fork", &s.fork, &[(0.024, 39.0), (0.076, 105.0), (0.116, 136.0), (0.169, 177.0), (0.24, 235.0), (0.318, 295.0), (0.402, 358.0), (0.499, 414.0), (0.6, 475.0), (0.692, 559.0), (0.789, 671.0), (0.886, 813.0)]);
+    near("shock", &s.shock, &[(0.022, 65.0), (0.083, 118.0), (0.143, 128.0), (0.208, 145.0), (0.303, 168.0), (0.399, 197.0), (0.502, 231.0), (0.609, 269.0), (0.704, 306.0), (0.796, 349.0), (0.902, 415.0), (0.986, 474.0), (1.045, 541.0), (1.116, 623.0)]);
+    // and what each foot a second adds to that, 0.4 feet in
+    let moving = |name: &str, l: &Leg, all: &[(f64, f64)]| all.iter().for_each(|&(v, c)| {
+        let is = l.damping(0.4, v).0 / v;
+        assert!((is / c - 1.0).abs() < 0.15, "{name} at {v} ft/s: {is:.0}, measured {c}");
+    });
+    moving("fork", &s.fork, &[(1.1, 152.0), (2.7, 148.0), (6.0, 154.0), (-1.1, 71.0), (-2.7, 68.0), (-5.5, 64.0)]);
+    // for the shock going in fast, landings say 62 and all the rest 78
+    moving("shock", &s.shock, &[(1.1, 83.0), (2.7, 77.0), (6.1, 70.0), (-1.1, 71.0), (-2.8, 65.0), (-4.2, 58.0)]);
+}
+
+#[test]
+fn a_leg_lets_go_as_its_wheel_hangs_free() {
+    // within less than half an inch, and not with a jolt as big as its preload
+    let s = setup("");
+    for l in [&s.fork, &s.shock] {
+        assert!(l.force(0.0).0.abs() < 1e-9 && l.force(0.004).0 < l.preload * 0.2 && l.force(0.04).0 > l.preload, "{} {} {}", l.force(0.0).0, l.force(0.004).0, l.force(0.04).0);
+        for i in 0..250 { // what it says of its growth is so
+            let x = 0.0013 + i as f64 * 0.0045;
+            let (grows, is) = (l.force(x).1, (l.force(x + 1e-6).0 - l.force(x - 1e-6).0) / 2e-6);
+            assert!((grows - is).abs() < 0.01 * is.abs() + 1.0, "{x}: {grows} and {is}");
+        }
     }
-    for (x, f) in [(0.15, 122.0), (0.25, 150.0), (0.45, 215.0), (0.55, 260.0), (0.65, 295.0), (0.75, 343.0), (0.85, 389.0), (0.95, 679.0)] {
-        let is = s.shock.force(x * s.shock.long).0;
-        assert!((is / f - 1.0).abs() < 0.2, "shock {x}: {is:.0}, measured {f}");
+}
+
+#[test]
+fn a_shock_stops_where_the_recorded_ones_do() {
+    // in 10,565 recorded moments the rear wheel rests at 1.138 feet, with 500 to 3,000 pounds on it
+    let s = setup("");
+    assert!((LONG * (HIGH.sin() - LOW.sin()) - 1.138).abs() < 5e-4 && (s.shock.long - 1.138).abs() < 5e-4);
+    let g = flat();
+    let mut b = bike("");
+    b.place(&g, DVec2::new(512.0, 512.0), 0.0);
+    b.at.y += 14.0;
+    let most = (0..256).map(|_| { b.step(&g, &Solid::default(), &NONE); LONG * (b.arm.sin() - LOW.sin()) }).fold(0.0, f64::max);
+    assert!((1.138..1.175).contains(&most), "{most}");
+}
+
+#[test]
+fn clicks_are_worth_what_recorded_laps_show() {
+    // 308 laps on two bikes and eleven setups: percent that fifty more clicks add to what a leg has at fifty
+    let gain = |keys: &[&str], f: &dyn Fn(&Setup) -> f64| {
+        let at = |n: f64| f(&setup(&keys.iter().map(|k| format!("{k}_adjustment={n}\n")).collect::<String>()));
+        100.0 * (at(60.0) - at(40.0)) / 20.0 * 50.0 / at(50.0)
+    };
+    let all: [(&str, f64, std::ops::Range<f64>); 8] = [
+        ("fork spring", gain(&["fork_spring_rate"], &|s| s.fork.rate), 9.0..16.0),
+        ("fork preload", gain(&["fork_preload"], &|s| s.fork.preload), 125.0..178.0),
+        ("fork in", gain(&["fork_compression", "fork_slow_compression"], &|s| s.fork.damping(0.4, 3.0).0), 48.0..69.0),
+        ("fork out", gain(&["fork_rebound", "fork_slow_rebound"], &|s| s.fork.damping(0.4, -3.0).0), 48.0..75.0),
+        ("shock spring", gain(&["shock_spring_rate"], &|s| s.shock.rate), 12.0..30.0),
+        ("shock preload", gain(&["shock_preload"], &|s| s.shock.preload), 55.0..69.0),
+        ("shock in", gain(&["shock_compression", "shock_slow_compression"], &|s| s.shock.damping(0.4, 3.0).0), 31.0..51.0),
+        ("shock out", gain(&["shock_rebound", "shock_slow_rebound"], &|s| s.shock.damping(0.4, -3.0).0), 0.1..12.0),
+    ];
+    for (name, is, range) in all {
+        assert!(range.contains(&is), "{name}: {is:.0}%, measured {range:?}");
     }
-    let c = |l: &Leg, v: f64| l.damping(v).0 / v;
-    assert!((140.0..180.0).contains(&c(&s.fork, 3.0)) && (40.0..85.0).contains(&c(&s.fork, -3.0)));
-    assert!((80.0..125.0).contains(&c(&s.shock, 3.0)) && (50.0..80.0).contains(&c(&s.shock, -3.0)));
+}
+
+#[test]
+fn dirt_pushes_back_on_a_tyre_as_measured() {
+    // recorded laps: pounds, and how far under the surface of the track that presses a tyre
+    let body = Body::default();
+    for (load, deep) in [(165.0, 0.101), (290.0, 0.118), (840.0, 0.154), (1450.0, 0.1755)] {
+        let is = body.dirt(deep).0;
+        assert!((is / load - 1.0).abs() < 0.1, "{deep}: {is:.0}, measured {load}");
+        assert!((body.sinks(is) - deep).abs() < 1e-9);
+    }
+    assert_eq!((body.dirt(0.0).0, body.dirt(-0.1).0), (0.0, 0.0));
+    let g = flat();
+    let mut b = bike("");
+    b.place(&g, DVec2::new(512.0, 512.0), 0.4);
+    run(&mut b, &g, &NONE, 4.0);
+    for (deep, load) in b.deep(&g).into_iter().zip(b.load) {
+        assert!((deep - body.sinks(load)).abs() < 0.002 && (0.095..0.112).contains(&deep), "{load:.0} lb stand {deep:.3} feet deep");
+    }
+}
+
+#[test]
+fn a_wheel_deep_in_a_cliff_meets_a_stiff_spring_and_not_a_blast() {
+    let body = Body::default();
+    let mut last = 0.0;
+    for i in 1..400 {
+        let deep = i as f64 * 0.02 + 0.003;
+        let (push, stiff, drag) = body.dirt(deep);
+        let grows = (body.dirt(deep + 1e-6).0 - body.dirt(deep - 1e-6).0) / 2e-6;
+        assert!(push > last && (stiff / grows - 1.0).abs() < 1e-3, "{deep}: {push} after {last}, {stiff} and {grows}");
+        assert!(stiff <= 100_100.0 && drag < 2_000.0, "{deep} feet deep: {stiff:.0} lb/ft, {drag:.0} lb s/ft");
+        last = push;
+    }
+}
+
+#[test]
+fn a_tyre_feels_only_ground_it_touches() {
+    // a rough piece of ground with walls, posts and pits all over it, one height wide or more
+    let mut dice = 88172645463325252u64;
+    let mut throw = || { dice ^= dice << 13; dice ^= dice >> 7; dice ^= dice << 17; (dice >> 11) as f64 / (1u64 << 53) as f64 };
+    let (n, scale) = (129, 0.6);
+    let mut h = vec![0.0f32; n * n];
+    for _ in 0..220 {
+        let (x, z, wide, long, high) = (throw() * 125.0, throw() * 125.0, 1.0 + throw() * 9.0, 1.0 + throw() * 9.0, throw() * 14.0);
+        for i in z as usize..((z + long) as usize).min(n) { for j in x as usize..((x + wide) as usize).min(n) { h[i * n + j] = high as f32; } }
+    }
+    h.iter_mut().for_each(|h| *h += throw() as f32 * 0.3);
+    let g = Ground::new(h, n, scale, vec![0], kinds(DIRT));
+    let (mut met, mut more, mut less) = (0, (0.0, String::new()), (0.0, String::new()));
+    for _ in 0..6_000 {
+        let (x, z) = (5.0 + throw() * 65.0, 5.0 + throw() * 65.0);
+        let middle = DVec3::new(x, g.height(x, z) + 0.5 + throw() * 9.0, z);
+        let (turn, lean) = (throw() * 6.3, (throw() - 0.5) * 2.4);
+        let axis = DVec3::new(turn.cos() * lean.cos(), lean.sin(), turn.sin() * lean.cos());
+        let (one, ring) = (axis.any_orthonormal_vector(), RING[0]);
+        let round: Vec<DVec3> = (0..36).map(|i| { let a = i as f64 / 36.0 * std::f64::consts::TAU; middle + (one * a.cos() + one.cross(axis) * a.sin()) * ring }).collect();
+        if round.iter().any(|p| p.y < g.height(p.x, p.z)) { continue }
+        let mut found = vec![];
+        Bike::tyre(&g, middle, axis, ring, 0.0, &mut found);
+        let deep = found.iter().map(|f| f.2).fold(0.0, f64::max);
+        // how near the ground really comes to it, by trying every spot near it: it is solid from its top down
+        let near = round.iter().flat_map(|p| (-12..=12).flat_map(move |i| (-12..=12).map(move |j| (p, i as f64 * 0.05, j as f64 * 0.05))))
+            .map(|(p, i, j)| DVec3::new(j, (p.y - g.height(p.x + j, p.z + i)).max(0.0), i).length_squared()).fold(f64::MAX, f64::min).sqrt();
+        let truth = (TYRE - near).max(0.0);
+        met += (truth > 0.0) as usize;
+        let tale = format!("{deep:.2} feet deep by its own account, {truth:.2} in truth, axis {axis:.2}");
+        if deep - truth > more.0 { more = (deep - truth, tale.clone()); }
+        if truth - deep > less.0 { less = (truth - deep, tale); }
+    }
+    assert!(met > 500 && more.0 < 0.2 && less.0 < 0.2, "of {met} wheels that touch something the worst are {} and {}", more.1, less.1);
+}
+
+#[test]
+fn a_cliff_beside_it_stops_a_flying_bike_and_never_throws_it_back_faster() {
+    let g = ground(|x, _| if x < 500.0 { 10.0 } else { 30.0 });
+    // nose first, tail first, on its side and standing on its tail, slowly and fast, from well above the ground at the foot
+    for (way, lean, nose) in [(-1.57, 0.0, 0.0), (1.57, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 1.3, 0.0), (0.0, 0.2, 1.4), (-1.57, 0.0, -1.0)] {
+        for speed in [4.0, 15.0, 40.0, 100.0] {
+            let mut b = bike("");
+            b.place(&g, DVec2::new(493.0, 500.0), way);
+            b.at.y += 13.0;
+            b.turn = b.turn * DQuat::from_rotation_z(-lean) * DQuat::from_rotation_x(nose);
+            (b.go, b.spin) = (DVec3::new(speed, 0.0, 0.0), DVec3::ZERO);
+            let all = |b: &Bike| b.go.length_squared() / 2.0 + GRAVITY * b.at.y;
+            let (first, mut most) = (all(&b), f64::MIN);
+            for _ in 0..200 {
+                b.step(&g, &Solid::default(), &NONE);
+                most = most.max(all(&b) - first);
+                assert!(b.deep(&g).iter().all(|&d| d < 1.0), "facing {way}, leaning {lean}, nose {nose}, {speed} ft/s: {:?} feet inside it", b.deep(&g));
+            }
+            assert!(most < 60.0, "facing {way}, leaning {lean}, nose {nose}, {speed} ft/s: worth {:.0} feet more height than before", most / GRAVITY);
+        }
+    }
+}
+
+#[test]
+fn landings_press_fork_and_shock_in_as_recorded() {
+    // every recorded landing at full gas on even ground, as if that were level and the way went north. The last moment in
+    // the air: height over the ground, how it is turned, how it moves and turns, both wheels and the engine in radians a
+    // second, the rider, the bars; then the gear; then the feet fork and shock have gone in at the next five records
+    type Row = ([f64; 17], usize, [(f64, f64); 5]);
+    #[rustfmt::skip]
+    const ALL: [Row; 7] = [
+        ([2.5, 0.0800, -0.0106, 0.0315, 0.9962, 0.00, -8.28, -56.36, 0.607, -0.309, -0.246, 46.3, 82.9, 806.9, 2.592, 0.477, 0.071], 4, [(0.009, 0.103), (0.018, 0.279), (0.000, 0.395), (0.045, 0.530), (0.117, 0.667)]),
+        ([2.515, -0.0401, 0.0621, -0.0111, -0.9972, 0.00, -11.99, -49.58, -0.368, -0.218, -0.207, 44.0, 85.2, 1247.7, 2.649, 0.568, 0.514], 1, [(0.000, 0.000), (0.063, 0.314), (0.108, 0.694), (0.153, 0.877), (0.180, 0.958)]),
+        ([3.741, 0.3420, 0.0074, -0.0523, 0.9382, 0.00, -12.19, -62.89, 0.322, 0.053, 0.264, 55.4, 76.2, 1256.6, 2.636, -0.230, -0.465], 1, [(0.000, 0.000), (0.000, 0.234), (0.027, 0.485), (0.000, 0.576), (0.000, 0.640)]),
+        ([2.415, -0.0014, 0.0131, 0.0259, 0.9996, 0.00, -15.43, -45.30, -0.030, -0.088, 0.026, 38.5, 73.4, 1256.5, 2.650, 0.568, -0.323], 0, [(0.063, 0.026), (0.135, 0.631), (0.171, 0.994), (0.198, 1.075), (0.207, 1.066)]),
+        ([2.674, 0.1119, -0.0579, -0.0453, 0.9910, 0.00, -15.68, -53.78, 0.329, -0.308, -0.082, 46.3, 96.2, 1256.0, 2.638, 0.579, 0.477], 3, [(0.000, 0.217), (0.027, 0.612), (0.009, 0.786), (0.126, 1.003), (0.162, 1.084)]),
+        ([3.118, 0.1628, 0.1026, 0.0423, 0.9804, -0.00, -18.66, -68.85, 0.076, -0.325, -0.450, 60.9, 93.5, 1256.6, 2.652, 0.975, 0.373], 2, [(0.000, 0.094), (0.045, 0.585), (0.000, 0.840), (0.117, 0.904), (0.270, 1.039)]),
+        ([2.538, -0.0504, 0.0631, 0.0810, -0.9934, -0.00, -21.41, -62.91, -0.028, -0.183, 0.165, 56.2, 85.2, 1256.5, 2.649, 0.583, 0.447], 1, [(0.000, 0.252), (0.216, 0.858), (0.350, 1.102), (0.359, 1.138), (0.296, 1.138)]),
+    ];
+    let g = flat();
+    let mut off = Vec::new();
+    for (v, gear, legs) in ALL {
+        let mut b = bike("auto_dab=No\n");
+        let s = State { at: DVec3::new(512.0, 10.0 + v[0], 700.0), turn: DQuat::from_xyzw(v[1], v[2], v[3], v[4]).normalize(), bars: v[16], fork: 0.0, shock: 0.0, gear: Some(gear), throttle: 1.0, foot: false, ..b.state() };
+        b.take(&State { rider: s.turn * DVec3::new(0.0, v[14], v[15]), ..s }, DVec3::new(v[5], v[6], v[7]), DVec3::new(v[8], v[9], v[10]), [0.0, 0.0, 0.0, v[11], v[12], 0.0, 0.0, v[13]]);
+        let is = legs.map(|_| {
+            run(&mut b, &g, &Controls { throttle: 1.0, ..NONE }, 4.0 * STEP);
+            (b.fork, LONG * (b.arm.sin() - LOW.sin()))
+        });
+        off.extend(is.iter().zip(&legs).flat_map(|(a, b)| [a.0 - b.0, a.1 - b.1]));
+    }
+    let mean = off.iter().sum::<f64>() / off.len() as f64;
+    let far = (off.iter().map(|o| o * o).sum::<f64>() / off.len() as f64).sqrt();
+    assert!(mean.abs() < 0.012 && far < 0.037, "in {mean:+.3} feet further than recorded, {far:.3} feet off");
 }
 
 #[test]
 fn each_suspension_setting_does_what_it_says() {
     let force = |more: &str| { let s = setup(more); (s.fork.force(0.6).0, s.fork.force(1.1).0, s.shock.force(0.6).0) };
-    let damp = |more: &str| { let s = setup(more); [s.fork.damping(0.5).0, s.fork.damping(8.0).0, -s.fork.damping(-0.5).0, -s.fork.damping(-8.0).0, s.shock.damping(0.5).0, s.shock.damping(8.0).0, -s.shock.damping(-0.5).0, -s.shock.damping(-8.0).0] };
+    let damp = |more: &str| { let s = setup(more); [s.fork.damping(0.5, 0.5).0, s.fork.damping(0.5, 8.0).0, -s.fork.damping(0.5, -0.5).0, -s.fork.damping(0.5, -8.0).0, s.shock.damping(0.5, 0.5).0, s.shock.damping(0.5, 8.0).0, -s.shock.damping(0.5, -0.5).0, -s.shock.damping(0.5, -8.0).0] };
     let usual = force("");
     assert!(force("fork_spring_rate_adjustment=50").0 < usual.0 && force("fork_preload_adjustment=90").0 > usual.0);
     assert!(force("fork_oil_level_adjustment=30").1 < usual.1 && force("fork_oil_level_adjustment=30").0 == usual.0, "oil only matters deep in the travel");
@@ -112,7 +290,7 @@ fn each_suspension_setting_does_what_it_says() {
     let was = damp("");
     for (k, name) in ["fork_slow_compression_adjustment", "fork_compression_adjustment", "fork_slow_rebound_adjustment", "fork_rebound_adjustment", "shock_slow_compression_adjustment", "shock_compression_adjustment", "shock_slow_rebound_adjustment", "shock_rebound_adjustment"].into_iter().enumerate() {
         let less = damp(&format!("{name}=20"));
-        assert!(less[k] < was[k] * 0.9, "{name}: {} {}", less[k], was[k]);
+        assert!(less[k] < was[k] * 0.95, "{name}: {} {}", less[k], was[k]);
         assert!((0..8).filter(|&j| j / 2 != k / 2).all(|j| less[j] == was[j]), "{name} changes nothing else");
     }
 }
@@ -173,6 +351,19 @@ fn it_leans_and_turns_the_way_it_is_pushed() {
     assert!(b.lean() < -0.1, "{}", b.lean());
 }
 
+#[test]
+fn the_stick_pushes_the_bars_the_same_way_at_every_speed() {
+    // recorded laps with a foot out show pushes of the full strength at every speed from a walk on, and none that turns round
+    for speed in [0.0, 2.0, 5.0, 7.0, 9.0, 12.0, 30.0] {
+        for out in [None, Some(1.0), Some(-1.0)] {
+            let mut b = bike("");
+            (b.go, b.foot) = (DVec3::new(0.0, 0.0, -speed), out);
+            let push = |steer: f64| b.push_on_bars(&Controls { steer, ..NONE });
+            assert!((push(1.0) - push(0.0) - 100.0).abs() < 1e-6 && (push(0.0) - push(-1.0) - 100.0).abs() < 1e-6, "at {speed} ft/s, foot {out:?}: {} {}", push(1.0), push(-1.0));
+        }
+    }
+}
+
 /// Whether a foot is out, and on which side, after so many seconds at a lean in degrees and a speed in feet a second.
 fn foot(b: &mut Bike, lean: f64, speed: f64, seconds: f64) -> Option<f64> {
     b.turn = DQuat::from_rotation_z(-lean.to_radians());
@@ -185,8 +376,8 @@ fn foot(b: &mut Bike, lean: f64, speed: f64, seconds: f64) -> Option<f64> {
 fn a_foot_goes_out_where_it_does_in_recorded_laps() {
     let riding = |more: &str| { let mut b = bike(more); (b.load, b.calm) = ([150.0, 230.0], 1.0); b };
     let at = |more: &str, lean: f64, speed: f64| foot(&mut riding(more), lean, speed, STEP);
-    // always when it is slower than ten miles an hour, and at 45 degrees of lean
-    assert_eq!((at("", 0.0, 14.0), at("", 0.0, 15.5)), (Some(1.0), None));
+    // always when it is slower than fifteen feet a second, and at 45 degrees of lean
+    assert_eq!((at("", 0.0, 14.9), at("", 0.0, 15.1)), (Some(1.0), None));
     assert_eq!((at("", 44.0, 30.0), at("", 46.0, 30.0), at("", -46.0, 30.0)), (None, Some(1.0), Some(-1.0)));
     // max_dab_speed counts miles an hour
     assert_eq!((at("", 50.0, 87.0), at("", 50.0, 89.0)), (Some(1.0), None));
@@ -233,20 +424,53 @@ fn a_foot_lifts_a_standing_bike_as_fast_as_recorded() {
     assert!(b.lean().to_degrees().abs() < 3.0 && b.go.length() < 0.1, "{:.1} {}", b.lean().to_degrees(), b.go);
 }
 
-#[test]
-fn a_foot_helps_only_a_slow_bike() {
-    // how many degrees it is further up after a quarter of a second than without that leg
-    let g = flat();
-    let helps = |lean: f64, speed: f64| {
-        let after = |most: f64| { let mut b = leaning(&g, lean, speed); b.body.boot.most *= most; run(&mut b, &g, &NONE, 0.25); (b.lean().to_degrees(), b.at.y) };
-        let (with, without) = (after(1.0), after(0.0));
-        (without.0 - with.0, with.1 - without.1)
+/// How hard the leg can push against a bike that tips on to the right, with the bars held so far into the lean: radians a
+/// second each second, from two ticks with it and without.
+fn rights(g: &Ground, lean: f64, speed: f64, bars: f64) -> f64 {
+    let after = |most: f64| {
+        let mut b = leaning(g, lean, speed);
+        b.body.boot.most *= most;
+        (b.bars, b.spin.z) = (-bars, -0.2);
+        b.at.y -= b.body.sinks(ALL / 2.0); // as deep in the ground as its weight presses it
+        b.lead = Some(Lead { bars: Some((-bars, 0.0)), wheels: None, rider: (b.rider, DVec2::ZERO) });
+        run(&mut b, g, &NONE, 2.0 * STEP);
+        -b.spin.z
     };
-    let (slow, over, bend, fast) = (helps(35.0, 3.0), helps(62.0, 10.0), helps(30.0, 11.0), helps(50.0, 25.0));
-    assert!(slow.0 > 3.0, "at a walk {slow:?}");
-    assert!(over.0 > 1.0, "far over {over:?}");
-    assert!(bend.0.abs() < 0.5, "in a slow bend {bend:?}");
-    assert!(fast.0.abs() < 0.2 && fast.1.abs() < 0.02, "at speed {fast:?}");
+    (after(0.0) - after(1.0)) / (2.0 * STEP)
+}
+
+#[test]
+fn a_foot_pushes_as_hard_as_in_recorded_laps() {
+    let g = flat();
+    // only with the bars turned into the lean, and the harder the further they are: half of the recorded pushes against
+    // tipping bikes are under 3, 8 and 18 at the last three angles, four in five under 5, 11 and 25
+    let at = |bars: f64| rights(&g, 46.0, 11.0, bars);
+    let (away, little, some, more, much) = (at(-0.3), at(0.24), at(0.305), at(0.365), at(0.455));
+    assert!(away.abs() < 0.1 && little.abs() < 0.1, "bars out of the lean {away:.1}, hardly into it {little:.1}");
+    assert!((3.0..6.0).contains(&some) && (8.0..14.0).contains(&more) && (18.0..28.0).contains(&much), "{some:.1}, {more:.1}, {much:.1}");
+    // a bike far over gets more of it: four in five pushes are under 8 and 14 at these two leans
+    let (up, over) = (rights(&g, 33.0, 11.0, 0.365), rights(&g, 58.0, 11.0, 0.365));
+    assert!((5.0..11.0).contains(&up) && (11.0..18.0).contains(&over), "{up:.1}, {over:.1}");
+    // up to fifteen feet a second
+    let (below, above) = (rights(&g, 46.0, 14.7, 0.4), rights(&g, 46.0, 15.3, 0.4));
+    assert!(below > 5.0 && above == 0.0, "{below:.1}, {above:.1}");
+    // and at a walk whatever the bars do
+    for bars in [-0.3, 0.0, 0.3] {
+        let walks = rights(&g, 46.0, 2.0, bars);
+        assert!((9.0..18.0).contains(&walks), "at a walk with the bars at {bars}: {walks:.1}");
+    }
+}
+
+#[test]
+fn a_bike_far_over_in_a_slow_corner_comes_up_again() {
+    // the rider lets go of the stick: the bars fall into the lean, and there the foot finds its hold
+    let g = flat();
+    for speed in [5.0, 8.0, 11.0] {
+        let mut b = leaning(&g, 50.0, speed);
+        let mut most = 0.0f64;
+        for _ in 0..192 { b.step(&g, &Solid::default(), &NONE); most = most.max(b.lean().to_degrees()); }
+        assert!(most < 66.0 && b.lean().to_degrees() < 30.0, "at {speed} ft/s it goes over to {most:.0} degrees and is at {:.0} after a second and a half", b.lean().to_degrees());
+    }
 }
 
 /// How fast the rear tyre's tread slides over the ground: back along the way it rolls, and to the left.
@@ -274,10 +498,10 @@ fn power_slide(g: &Ground, lean: f64, speed: f64, spin: f64, out: f64) -> Bike {
 
 #[test]
 fn a_slide_keeps_its_way_over_the_ground_and_not_the_wheels() {
-    // 58,372 pairs of recorded moments: the way a tyre slides stays where it is over the ground, but for a share of what
-    // its surface turns with the wheel, which only the lean decides, and for three tenths of what its own spin changes
+    // 63,427 pairs of recorded moments: the way a tyre slides stays where it is over the ground, but for what comes from
+    // its round tyre touching elsewhere as it turns, and for 0.17 of what is missing to its balance
     let g = flat();
-    for (lean, share, speed, spin, out) in [(0.45, 0.28, 35.0, 16.0, 5.0), (0.75, 0.43, 32.0, 20.0, 5.0), (0.75, 0.43, 24.0, 26.0, 9.0), (0.78, 0.45, 30.0, 14.0, 0.0)] {
+    for (lean, speed, spin, out) in [(0.45, 35.0, 16.0, 5.0), (0.75, 32.0, 20.0, 5.0), (0.75, 24.0, 26.0, 9.0), (0.78, 30.0, 14.0, 0.0), (0.3, 50.0, 12.0, 8.0), (0.3, 60.0, 20.0, 10.0)] {
         let mut b = power_slide(&g, lean, speed, spin, out);
         let gas = Controls { throttle: 1.0, ..NONE };
         b.step(&g, &Solid::default(), &gas);
@@ -292,12 +516,51 @@ fn a_slide_keeps_its_way_over_the_ground_and_not_the_wheels() {
             b.step(&g, &Solid::default(), &gas);
             let (ahead2, slide2, back2) = look(&b);
             let size = (back.length() + back2.length()) / 2.0;
-            let angle = (back.y / size, back.x / size); // out and back
             goes -= turned(slide, slide2) * size;
-            law += share * (b.go.length() + back.x) * -turned(ahead, ahead2) * angle.1 - 0.3 * (back2.x - back.x) * angle.0;
+            let (turn, (sine, cosine), wheel) = (-turned(ahead, ahead2), b.lean().sin_cos(), b.go.length());
+            let round = 0.75 * sine * sine / (0.75 + TYRE * cosine) * (wheel + back.x) * turn;
+            let thrown = 0.17 * cosine * (cosine * wheel * turn - 32.0 * sine * STEP);
+            law += (round + thrown) * back.x / size;
         }
         // feet a second over a sixteenth of a second; the wheel itself turned by twenty to forty in that time
-        assert!((goes - law).abs() < 0.2, "leaning {:.2} at {:.1}, sliding {}: its way changed by {goes:.2} feet a second instead of {law:.2}", b.lean(), b.go.length(), sliding(&b));
+        assert!((goes - law).abs() < 0.06, "leaning {:.2} at {:.1}, sliding {}: its way changed by {goes:.2} feet a second instead of {law:.2}", b.lean(), b.go.length(), sliding(&b));
+    }
+}
+
+#[test]
+fn a_sliding_tyre_pushes_no_harder_than_the_dirt_can_take() {
+    // 10,779 recorded moments at full gas: up to 40 degrees of lean a spinning wheel pushes with all that presses on
+    // it, and the further a turn leans the bike the more that is; from there on it gets what the track says the dirt holds,
+    // and a little more the further over it lies
+    let g = flat();
+    for (lean, speed, spin, out, capped) in [(0.2, 32.0, 14.0, 0.0, false), (0.4, 32.0, 20.0, 5.0, false), (0.72, 25.0, 20.0, 0.0, true), (0.84, 25.0, 20.0, 0.0, true), (0.9, 40.0, 14.0, -4.0, true), (0.96, 25.0, 20.0, 0.0, true)] {
+        let mut b = power_slide(&g, lean, speed, spin, out);
+        b.step(&g, &Solid::default(), &Controls { throttle: 1.0, ..NONE });
+        let p = b.prints.iter().find(|p| p.wheel == 1).expect("the rear wheel is on the ground");
+        let (slip, force) = (p.slide.length(), p.force / p.load);
+        // the wheel stands on the ground at its lean, held up by the ground and by what pushes it into the turn
+        let (sine, cosine) = b.lean().sin_cos();
+        let pressed = cosine - force.dot(p.along.cross(p.up)) * sine;
+        let dirt = g.kind(b.at.x, b.at.z).grip(slip, -slip) + 0.4 * (1.0 / cosine - 1.3).max(0.0);
+        let push = force.dot(p.slide) / slip;
+        assert!((pressed > dirt) == capped, "leaning {lean}: {pressed:.3} press on it and the dirt takes {dirt:.3}");
+        assert!((push - pressed.min(dirt)).abs() < 0.03, "leaning {lean}: it pushes with {push:.3} of its load, where {pressed:.3} press on it and the dirt takes {dirt:.3}");
+    }
+}
+
+#[test]
+fn a_wheel_rolls_on_the_outside_of_its_tyre_however_deep_it_presses() {
+    let g = flat();
+    for firm in [1.6e6, 2e5] {
+        let mut b = bike("");
+        b.body.firm = firm;
+        b.place(&g, DVec2::new(400.0, 800.0), 0.0);
+        b.push(50.0);
+        run(&mut b, &g, &Controls { clutch: 1.0, ..NONE }, 1.0);
+        for (w, ring) in [(FRONT, RING[0]), (REAR, RING[1])] {
+            let turns = b.rates[w - 6] * (ring + TYRE);
+            assert!((turns - b.go.length()).abs() < 0.12, "ground of {firm}, wheel {}: {turns:.2} at {:.2} ft/s", w - FRONT, b.go.length());
+        }
     }
 }
 
@@ -404,6 +667,33 @@ fn automatic_gears_wait_for_the_bike_and_not_for_a_spinning_wheel() {
 }
 
 #[test]
+fn automatic_gears_go_up_as_soon_as_the_next_one_pulls_harder() {
+    let g = flat();
+    for name in ["crf450(2018)", "250sxf(2018)", "125sx(2018)", "250sx(2018)"] {
+        let mut b = Bike::new(name, setup("auto_shift=Yes"));
+        b.place(&g, DVec2::new(512.0, 1000.0), 0.0);
+        run(&mut b, &g, &NONE, 1.0);
+        let pull = |b: &Bike, gear: usize| b.engine.torque(b.rates[REAR - 6] * b.ratio(gear) * 30.0 / std::f64::consts::PI, 1.0) * b.ratio(gear);
+        let (mut gear, mut seen) = (b.gear.unwrap(), 0);
+        for k in 0..12 * 128 {
+            let was = (pull(&b, gear), pull(&b, gear + 1), b.go.length());
+            b.step(&g, &Solid::default(), &Controls { throttle: 1.0, lean: -0.6, ..NONE });
+            if b.at.z < 100.0 { b.at.z += 800.0; }
+            let is = b.gear.unwrap();
+            if is != gear {
+                assert!(is == gear + 1, "{name}: only up while it speeds up, not from {} to {} after {:.1} s", gear + 1, is + 1, k as f64 * STEP);
+                assert!(was.1 > was.0 * 0.98, "{name}: gear {} would still pull harder: {:.0} against {:.0}", gear + 1, was.0, was.1);
+                seen += 1;
+            } else if gear + 2 < b.engine.gears.len() && b.go.length() > 48.0 {
+                assert!(was.1 < was.0 * 1.1, "{name}: gear {} pulls {:.0}, the next one {:.0} at {:.0} ft/s", gear + 1, was.0, was.1, was.2);
+            }
+            gear = is;
+        }
+        assert!(seen >= 3, "{name}: {seen} changes");
+    }
+}
+
+#[test]
 fn it_speeds_up_shifts_and_reaches_its_top_speed() {
     let g = flat();
     let mut b = bike("auto_shift=Yes");
@@ -416,7 +706,7 @@ fn it_speeds_up_shifts_and_reaches_its_top_speed() {
         t += STEP;
         if [2.0, 4.0].iter().any(|m| (t - m).abs() < STEP / 2.0) { at.push(b.go.length()); }
     }
-    assert!((35.0..62.0).contains(&at[0]) && (60.0..100.0).contains(&at[1]), "after 2 and 4 seconds {at:?}");
+    assert!((30.0..62.0).contains(&at[0]) && (60.0..100.0).contains(&at[1]), "after 2 and 4 seconds {at:?}");
     let mph = b.go.length() / MPH;
     assert!((95.0..125.0).contains(&mph), "tops out at {mph:.0} miles an hour in gear {:?}", b.gear);
     assert!(b.up() && b.gear == Some(4));

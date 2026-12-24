@@ -9,8 +9,8 @@ pub fn dot(a: &Row, b: &Row) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
-/// Turns `b` into the x of a x = b. Uses `a` up, and only its lower half.
-pub fn solve(a: &mut Square, b: &mut Row) {
+/// Readies `a`, of which only the lower half counts, for `solve`.
+pub fn split(a: &mut Square) {
     for j in 0..N {
         let mut scaled = [0.0; N]; // row j times the diagonal so far
         for k in 0..j {
@@ -26,6 +26,10 @@ pub fn solve(a: &mut Square, b: &mut Row) {
             a[i][j] = v / d;
         }
     }
+}
+
+/// Turns `b` into the x of a x = b, for an `a` that was split.
+pub fn solve(a: &Square, b: &mut Row) {
     for i in 0..N {
         for k in 0..i {
             b[i] -= a[i][k] * b[k];

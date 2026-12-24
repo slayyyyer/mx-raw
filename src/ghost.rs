@@ -36,10 +36,11 @@ impl Ghost {
 
         // where both wheels carry weight they are on the ground, whatever that was called when the lap was ridden
         let mut b = Bike::new("crf450", Setup::of(&Config::default()));
+        let usual = b.body.sinks(300.0); // pounds, as each of them carries on the average
         let mut off: Vec<f64> = all.iter().step_by((all.len() / 400).max(1)).filter(|s| s.fork > 0.1 && s.shock > 0.1).filter_map(|s| {
             b.take(&State { at: s.at + DVec3::Y * lowest, ..*s }, DVec3::ZERO, DVec3::ZERO, [0.0; N - 6]);
             let [f, r] = b.deep(g);
-            ((f - r).abs() < 0.5).then_some((f + r) / 2.0 - 0.01)
+            ((f - r).abs() < 0.5).then_some((f + r) / 2.0 - usual)
         }).filter(|o| o.abs() < 4.0).collect();
         off.sort_by(f64::total_cmp);
         let up = lowest + if off.len() < 5 { 0.0 } else { off[off.len() / 2] };

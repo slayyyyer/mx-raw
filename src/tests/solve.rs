@@ -8,9 +8,13 @@ fn equations_are_solved() {
     for _ in 0..50 {
         let b: Square = std::array::from_fn(|_| std::array::from_fn(|_| next() * 10.0));
         let a: Square = std::array::from_fn(|i| std::array::from_fn(|j| dot(&b[i], &b[j]) + (i == j) as u8 as f64));
-        let x: Row = std::array::from_fn(|_| next());
-        let mut y: Row = std::array::from_fn(|i| dot(&a[i], &x));
-        solve(&mut a.clone(), &mut y);
-        assert!(x.iter().zip(&y).all(|(a, b)| (a - b).abs() < 1e-7), "{x:?} {y:?}");
+        let mut parts = a;
+        split(&mut parts);
+        for _ in 0..2 {
+            let x: Row = std::array::from_fn(|_| next());
+            let mut y: Row = std::array::from_fn(|i| dot(&a[i], &x));
+            solve(&parts, &mut y);
+            assert!(x.iter().zip(&y).all(|(a, b)| (a - b).abs() < 1e-7), "{x:?} {y:?}");
+        }
     }
 }

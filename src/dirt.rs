@@ -237,6 +237,21 @@ pub struct Ground {
     kinds: Vec<Kind>,
 }
 
+const WALL: f64 = 1.5; // feet up for each foot along from which on ground is a wall
+
+/// The spot of a triangle nearest to a place.
+fn nearest(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> DVec3 {
+    let (ab, ac, bc) = (b - a, c - a, c - b);
+    let n = ab.cross(ac);
+    // over the triangle itself, or else over one of its sides
+    let inside = |from: DVec3, side: DVec3| side.cross(p - from).dot(n) >= 0.0;
+    if inside(a, ab) && inside(b, bc) && inside(c, -ac) {
+        return p - n * ((p - a).dot(n) / n.length_squared());
+    }
+    let on = |from: DVec3, side: DVec3| from + side * ((p - from).dot(side) / side.length_squared()).clamp(0.0, 1.0);
+    [on(a, ab), on(a, ac), on(b, bc)].into_iter().min_by(|x, y| x.distance_squared(p).total_cmp(&y.distance_squared(p))).unwrap()
+}
+
 /// A tyre against the ground for a moment.
 pub struct Push {
     pub at: DVec2,
@@ -269,6 +284,56 @@ impl Ground {
         let (k, u, v) = self.cell(x, z);
         let (a, b, c, d) = (self.h[k] as f64, self.h[k + 1] as f64, self.h[k + self.n] as f64, self.h[k + self.n + 1] as f64);
         (a + (b - a) * u) * (1.0 - v) + (c + (d - c) * u) * v
+    }
+
+    /// The highest ground within so many feet, and whether any of it is as steep as a wall.
+    pub fn around(&self, x: f64, z: f64, far: f64) -> (f64, bool) {
+        let to = |v: f64| ((v / self.scale).max(0.0) as usize).min(self.n - 2);
+        let (left, first, most) = (to(x - far), to(z - far), (WALL * self.scale) as f32);
+        let (mut top, mut wall) = (f32::MIN, false);
+        for i in first..=to(z + far) + 1 {
+            for j in left..=to(x + far) + 1 {
+                let k = i * self.n + j;
+                let h = self.h[k];
+                top = top.max(h);
+                wall |= j > left && (h - self.h[k - 1]).abs() > most || i > first && (h - self.h[k - self.n]).abs() > most;
+            }
+        }
+        (top as f64, wall)
+    }
+
+    /// The way straight off the ground nearest to a place, and how far off it that is, up to so many feet; less than nothing
+    /// inside it. This goes through all the ground near it, in triangles round the middle between four heights, so it holds
+    /// beside walls too.
+    pub fn off(&self, p: DVec3, far: f64) -> (DVec3, f64) {
+        let to = |v: f64| ((v / self.scale).max(0.0) as usize).min(self.n - 2);
+        let at = |i: usize, j: usize| DVec3::new(j as f64 * self.scale, self.h[i * self.n + j] as f64, i as f64 * self.scale);
+        let mut best = (far * far, None);
+        for i in to(p.z - far)..=to(p.z + far) {
+            for j in to(p.x - far)..=to(p.x + far) {
+                let (a, b, c, d) = (at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j + 1));
+                let m = (a + b + c + d) / 4.0;
+                for q in [nearest(p, a, b, m), nearest(p, b, d, m), nearest(p, d, c, m), nearest(p, c, a, m)] {
+                    let far = q.distance_squared(p);
+                    if far < best.0 { best = (far, Some(q)); }
+                }
+            }
+        }
+        let (k, u, v) = self.cell(p.x, p.z);
+        let (a, b, c, d) = (self.h[k] as f64, self.h[k + 1] as f64, self.h[k + self.n] as f64, self.h[k + self.n + 1] as f64);
+        // on one side of the middle: its two heights, so far along it and so far in from it
+        let on = |a: f64, b: f64, along: f64, other: f64, inward: f64| a + (b - a) * along + (other - (a + b) / 2.0) * inward;
+        let high = match (v < u, v < 1.0 - u) {
+            (true, true) => on(a, b, u, (c + d) / 2.0, v),
+            (true, false) => on(b, d, v, (a + c) / 2.0, 1.0 - u),
+            (false, false) => on(c, d, u, (a + b) / 2.0, 1.0 - v),
+            (false, true) => on(a, c, v, (b + d) / 2.0, u),
+        };
+        let (side, long) = (if p.y < high { -1.0 } else { 1.0 }, best.0.sqrt());
+        match best.1 {
+            Some(q) => (((p - q) * side).try_normalize().unwrap_or_else(|| self.normal(p.x, p.z)), long * side),
+            None => (DVec3::Y, far * side),
+        }
     }
 
     /// Straight out of the ground.

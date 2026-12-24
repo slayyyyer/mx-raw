@@ -8,7 +8,7 @@ fn play() -> Play {
 }
 
 fn lap(seconds: f64, x: f64) -> Demo {
-    let s = |t: f64| State { time: t, at: DVec3::new(x, 4.0, 700.0 - t * 10.0), turn: glam::DQuat::IDENTITY, bars: 0.3, fork: 0.1, shock: 0.1, rider: DVec3::Y * 2.0, front: 0.0, rear: 0.0, throttle: 0.5, foot: true, gear: Some(1), rpm: 7000.0 };
+    let s = |t: f64| State { time: t, at: DVec3::new(x, 4.0, 700.0 - t * 10.0), turn: glam::DQuat::IDENTITY, bars: 0.3, fork: 0.08, shock: 0.08, rider: DVec3::Y * 2.0, front: 0.0, rear: 0.0, throttle: 0.5, foot: true, gear: Some(1), rpm: 7000.0 };
     Demo::new("crf450(2018)", (0..=(seconds * 32.0) as usize).map(|k| Record::of(&s(k as f64 / 32.0), 1024.0)).collect())
 }
 

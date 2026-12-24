@@ -55,6 +55,19 @@ fn a_record_says_where_everything_is() {
 }
 
 #[test]
+fn fork_and_shock_are_kept_in_127_steps() {
+    // the lowest bit is no part of them: it is always set for the shock, and marks something else for the fork
+    let mut r = Demo::read(&sample()).unwrap().records.swap_remove(0);
+    for (byte, share) in [(255u8, 0.0), (254, 0.0), (129, 63.0 / 127.0), (128, 63.0 / 127.0), (1, 1.0), (0, 1.0)] {
+        (r.0[22], r.0[23]) = (byte, byte);
+        let s = r.state(4096.0);
+        assert!((s.fork - share).abs() < 1e-9 && (s.shock - share).abs() < 1e-9, "{byte}: {} {}", s.fork, s.shock);
+        let back = Record::of(&s, 4096.0);
+        assert_eq!((back.0[22], back.0[23]), (byte | 1, byte & 254));
+    }
+}
+
+#[test]
 fn a_state_survives_being_recorded() {
     let mut s = Demo::read(&sample()).unwrap().records[0].state(4096.0);
     (s.at, s.time) = (glam::DVec3::new(812.3, 41.7, 1290.4), 12.5);
@@ -63,7 +76,7 @@ fn a_state_survives_being_recorded() {
     (s.rider, s.throttle, s.foot, s.gear, s.rpm) = (glam::DVec3::new(0.2, 2.4, 0.6), 0.6, false, None, 7432.0);
     let b = Record::of(&s, 4096.0).state(4096.0);
     assert!((b.at - s.at).length() < 1e-3 && b.turn.angle_between(s.turn) < 1e-3 && (b.rider - s.rider).length() < 1e-3);
-    assert!((b.bars - s.bars).abs() < 0.004 && (b.fork - s.fork).abs() < 0.003 && (b.shock - s.shock).abs() < 0.003);
+    assert!((b.bars - s.bars).abs() < 0.004 && (b.fork - s.fork).abs() < 0.005 && (b.shock - s.shock).abs() < 0.005);
     assert!((b.front - s.front).abs() < 0.003 && (b.rear - s.rear).abs() < 0.003);
     assert_eq!((b.time, b.throttle, b.foot, b.gear, b.rpm), (12.5, 0.6, false, None, 7432.0));
 }

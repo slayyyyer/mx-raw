@@ -7,56 +7,69 @@ pub struct Leg {
     pub long: f64,     // feet the wheel can move
     pub rate: f64,     // pounds a foot
     pub preload: f64,  // pounds before it begins to move
-    pub end: (f64, f64), // share of the travel past which it gets stiffer, and how much
-    pub press: (f64, f64), // pounds for each foot a second as it goes in, slowly and fast
-    pub back: (f64, f64),
+    pub end: (f64, f64), // feet in past which it gets stiffer, and how much, for each cubic foot
+    pub press: (f64, f64, f64), // as it goes in, pounds for each foot a second slowly and fast, and where fast begins
+    pub back: (f64, f64, f64), // the same as it comes out
+    pub linked: f64, // how much more a linkage moves it for the same at the wheel, for each square foot of travel
 }
 
 pub const MPH: f64 = 22.0 / 15.0; // feet a second
 pub const TRAVEL: f64 = 1.141; // of the front wheel, feet
-const KNEE: f64 = 1.0; // feet a second between slowly and fast
-const STOP: f64 = 20000.0; // pounds a foot past either end
+const FREE: f64 = 0.033; // feet before a hanging wheel is all the way out, its spring begins to let go
+const STOP: (f64, f64) = (100000.0, 300.0); // pounds a foot past either end, and for each foot a second
 
-/// Every damper goes from half to one and a half times its standard over the clicks it has.
+/// A damper goes from half to one and a half times its standard over the clicks it has.
 fn clicks(c: &Config, key: &str) -> f64 {
     0.5 + c.num(key).clamp(0.0, 100.0) / 100.0
 }
 
 impl Leg {
-    // Rates and damping are what recorded laps show at one rider's clicks. How far a click goes from there is a guess
-    // after real forks and shocks.
+    // What recorded laps show, at one rider's clicks and by how those differ from ten other setups the rider has used. Only
+    // what the oil does and where slow damping ends are guesses after real forks.
     fn fork(c: &Config) -> Leg {
         let n = |k: &str| c.num(&format!("fork_{k}_adjustment")).clamp(0.0, 100.0);
         let k = |k: &str| clicks(c, &format!("fork_{k}_adjustment"));
-        let rate = 715.0 * (1.0 + 0.24 * (n("spring_rate") - 50.0) / 100.0);
+        let rate = 713.0 * (1.0 + 0.24 * (n("spring_rate") - 50.0) / 100.0);
         Leg {
-            long: TRAVEL, rate, preload: rate * 0.09 * n("preload") / 100.0, end: (0.72 + 0.003 * (85.0 - n("oil_level")), 12000.0),
-            press: (138.0 * k("slow_compression"), 95.0 * k("compression")), back: (46.0 * k("slow_rebound"), 54.0 * k("rebound")),
+            long: TRAVEL, rate, preload: rate * 0.0557 * (n("preload") / 50.0).powf(1.5), end: (0.75 + 0.003 * (85.0 - n("oil_level")), 18500.0),
+            press: (118.0 * k("slow_compression"), 104.0 * k("compression"), 1.0), back: (62.0 * k("slow_rebound"), 48.5 * k("rebound"), 1.0), linked: 0.0,
         }
     }
 
     fn shock(c: &Config) -> Leg {
         let n = |k: &str| c.num(&format!("shock_{k}_adjustment")).clamp(0.0, 100.0);
         let k = |k: &str| clicks(c, &format!("shock_{k}_adjustment"));
-        let rate = 308.0 * (1.0 + 0.25 * (n("spring_rate") - 50.0) / 100.0);
+        // its rebound clicks hardly change anything
+        let out = |k: &str| 0.9 + 0.2 * n(k) / 100.0;
+        let rate = 188.0 * (1.0 + 0.4 * (n("spring_rate") - 50.0) / 100.0);
         Leg {
-            long: 1.1637, rate, preload: rate * (0.05 + 0.33 * n("preload") / 100.0), end: (0.88, 59000.0),
-            press: (72.0 * k("slow_compression"), 71.0 * k("compression")), back: (48.0 * k("slow_rebound"), 60.0 * k("rebound")),
+            long: 1.138, rate, preload: rate * (0.22 + 0.65 * n("preload") / 100.0), end: (1.138, 0.0),
+            press: (45.0 * k("slow_compression"), 31.7 * k("compression"), 3.0), back: (58.7 * out("slow_rebound"), 39.5 * out("rebound"), 1.75), linked: 0.56,
         }
     }
 
     /// Pounds that push the wheel out, so many feet in, and how fast that grows.
     pub fn force(&self, x: f64) -> (f64, f64) {
-        let past = (x / self.long - self.end.0).max(0.0);
+        // so much leverage the wheel has on it there, and so far it has gone in itself
+        let (by, gone) = (1.0 + self.linked * x * x, x + self.linked * x * x * x / 3.0);
+        let (spring, hold) = (self.preload + self.rate * gone, (x / FREE).clamp(0.0, 1.0));
+        let past = (x - self.end.0).max(0.0);
         let over = x.min(0.0) + (x - self.long).max(0.0);
-        let stiff = self.rate + 2.0 * self.end.1 * past / self.long + if over != 0.0 { STOP } else { 0.0 };
-        (self.preload + self.rate * x + self.end.1 * past * past + STOP * over, stiff)
+        let mut stiff = hold * (2.0 * self.linked * x * spring + by * by * self.rate) + 3.0 * self.end.1 * past * past;
+        if hold > 0.0 && hold < 1.0 { stiff += by * spring / FREE; }
+        if over != 0.0 { stiff += STOP.0; }
+        (hold * by * spring + self.end.1 * past.powi(3) + STOP.0 * over, stiff)
     }
 
-    /// Pounds against moving in at so many feet a second, below nothing on the way out, and how fast that grows.
-    pub fn damping(&self, v: f64) -> (f64, f64) {
-        let (slow, fast) = if v > 0.0 { self.press } else { self.back };
-        if v.abs() < KNEE { (slow * v, slow) } else { ((slow * KNEE + fast * (v.abs() - KNEE)) * v.signum(), fast) }
+    /// Pounds against moving in at so many feet a second, below nothing on the way out, so many feet in, and how fast
+    /// that grows.
+    pub fn damping(&self, x: f64, v: f64) -> (f64, f64) {
+        let (slow, fast, from) = if v > 0.0 { self.press } else { self.back };
+        let by = 1.0 + self.linked * x * x;
+        let own = v * by;
+        let stop = if x < 0.0 || x > self.long { STOP.1 } else { 0.0 };
+        let (f, grows) = if own.abs() < from { (slow * own, slow) } else { ((slow * from + fast * (own.abs() - from)) * own.signum(), fast) };
+        (f * by + stop * v, grows * by * by + stop)
     }
 }
 

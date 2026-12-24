@@ -111,9 +111,10 @@ fn a_track_is_called_what_its_desc_says() {
     let t = Tmp::new("title");
     t.put("own/Folder/desc", b"\r\n  Big Hill: MX \r\nmore\r\n");
     t.put("own/Empty/desc", b" \n");
+    t.put("own/Damaged/desc", &[0; 22]); // a disk can leave nothing but this of a file
     t.put("own/p.saf", &saf(&[("Packed/desc", b"Caf\xe9 SX")]));
     let f = t.open();
-    assert_eq!(["Folder", "Packed", "Empty", "None"].map(|n| f.title(n)), ["Big Hill: MX", "Caf\u{e9} SX", "Empty", "None"]);
+    assert_eq!(["Folder", "Packed", "Empty", "Damaged", "None"].map(|n| f.title(n)), ["Big Hill: MX", "Caf\u{e9} SX", "Empty", "Damaged", "None"]);
 }
 
 #[test]

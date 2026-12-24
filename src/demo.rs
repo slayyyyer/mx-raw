@@ -68,8 +68,9 @@ impl Record {
             at: DVec3::new(place(4), place(7), place(10)),
             turn: DQuat::from_xyzw(share(15), share(17), share(19), share(13)).normalize(),
             bars: (r[21] as f64 - 127.5) / 127.5 * LOCK,
-            fork: 1.0 - r[23] as f64 / 255.0,
-            shock: 1.0 - r[22] as f64 / 255.0,
+            // seven bits each; the lowest one is always set for the shock, and marks something else for the fork
+            fork: 1.0 - (r[23] >> 1) as f64 / 127.0,
+            shock: 1.0 - (r[22] >> 1) as f64 / 127.0,
             rider: DVec3::new(share(24), share(26), share(28)) / 2048.0,
             front: r[38] as f64 / 256.0,
             rear: r[39] as f64 / 256.0,
@@ -83,7 +84,7 @@ impl Record {
     pub fn of(s: &State, world: f64) -> Record {
         let mut r = [0u8; SIZE];
         r[..4].copy_from_slice(&((s.time * TICKS).round() as u32).to_le_bytes());
-        let byte = |v: f64| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+        let out = |v: f64| (((1.0 - v) * 127.0).round().clamp(0.0, 127.0) as u8) << 1;
         for (i, v) in s.at.to_array().into_iter().enumerate() {
             let k = (v / part(world)).round().clamp(0.0, 16777215.0) as u32;
             r[4 + 3 * i..7 + 3 * i].copy_from_slice(&k.to_le_bytes()[..3]);
@@ -95,7 +96,7 @@ impl Record {
             r[30 + 2 * i..32 + 2 * i].copy_from_slice(&b.to_le_bytes());
         }
         r[21] = (s.bars / LOCK * 127.5 + 127.5).round().clamp(0.0, 255.0) as u8;
-        (r[22], r[23]) = (byte(1.0 - s.shock), byte(1.0 - s.fork));
+        (r[22], r[23]) = (out(s.shock) | 1, out(s.fork));
         for (i, v) in s.rider.to_array().into_iter().enumerate() {
             r[24 + 2 * i..26 + 2 * i].copy_from_slice(&(((v * 2048.0).round() + 32768.0).clamp(0.0, 65535.0) as u16).to_le_bytes());
         }

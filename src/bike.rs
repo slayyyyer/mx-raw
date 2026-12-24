@@ -13,7 +13,7 @@ use crate::dirt::Ground;
 use crate::engine::Engine;
 use crate::jm::Ball;
 pub use crate::setup::{Leg, Setup, MPH};
-use crate::solve::{dot, solve, Row, Square, N};
+use crate::solve::{dot, solve, split, Row, Square, N};
 
 pub const GRAVITY: f64 = 32.0;
 pub const STEP: f64 = 1.0 / 128.0;
@@ -35,10 +35,9 @@ pub const PIVOT: DVec3 = DVec3::new(0.0, -0.245, 0.545);
 pub const LONG: f64 = 1.95; // the swingarm
 pub const OFFSET: f64 = 0.154; // the front axle lies so far before the line the bars turn about
 pub const LOW: f64 = -21.5 * std::f64::consts::PI / 180.0; // the swingarm, with the shock all the way out and all the way in
-pub const HIGH: f64 = 12.67 * std::f64::consts::PI / 180.0;
+pub const HIGH: f64 = 12.536 * std::f64::consts::PI / 180.0;
 pub const RING: [f64; 2] = [5.0 / 6.0, 0.75]; // the middle of each tyre goes round so far from its axle, and is so thick
 pub const TYRE: f64 = 0.3333; // and this thick
-pub const SINK: f64 = 0.107; // and goes so far into the ground before that holds it up
 pub use crate::demo::LOCK;
 const SEAT: f64 = 2.02; // how high the rider's body is when seated, and standing with straight arms
 const TALL: f64 = 2.667;
@@ -52,9 +51,12 @@ const ROUND: [f64; 2] = [0.0247, 0.0222]; // how hard a wheel is to spin, for ea
 const BARS: f64 = 0.0302;
 
 const SLIDES: f64 = 0.5; // a tyre that goes slower over the ground than this, feet a second, still rolls
-const TURNS: f64 = 0.17; // the share of what a sliding tyre's surface turns with the wheel that its slide follows,
-const LEANS: f64 = 0.55; // and how much more of it for the square of the sine of its lean
-const SPILLS: f64 = 0.3; // the share of what its own spin changes that goes across its slide
+const THROWS: f64 = 0.17; // the share of what is missing to its balance that a slide goes outward by
+const DIGS: f64 = 0.4; // how much more of its load than the dirt's grip a sliding tyre gets, for 1 / cos of its lean
+const FROM: f64 = 1.3; // past this one, which is 40 degrees
+const DEEP: f64 = 0.25; // feet into the dirt from which on it gets no stiffer
+const LIGHT: f64 = 20.0; // with fewer pounds on a wheel than this, the ground holds it back less and less
+const THINGS: (f64, f64) = (25000.0, 2500.0); // the hardest anything but dirt pushes back: pounds a foot, and for each foot a second
 
 /// What could not be read straight from a file or a flight, and was fitted to recorded laps instead.
 #[derive(Clone, Debug)]
@@ -62,11 +64,10 @@ pub struct Body {
     pub offset: f64, // the front axle lies so far before the line the bars turn about, feet
     pub chain: f64,  // how much of the drive the chain puts into the swingarm; below nothing, as it runs over the pivot, it squats
     pub caliper: f64, // and the rear brake
-    pub soft: f64,   // a tyre on the ground, pounds a foot
-    pub thud: f64,   // and for each foot a second
+    pub firm: f64,   // pounds with which dirt pushes back on a tyre a foot deep in it; that grows with the fourth power of the depth
+    pub thud: (f64, f64), // and for each foot a second it goes in: so many pounds, and such a share of that push
     pub creep: f64,  // feet a second below which a tyre holds
     pub keeps: f64,  // and the same across the way it slides
-    pub holds: f64,  // how much of its load holds it back along that way, where the dirt can take all of it
     pub haul: f64,   // how much of the ground's drag pulls at the axle, and not only at the tread
     pub last: f64,   // times the ratio of the sprockets, for a recorded lap that was ridden on others
     pub lift: [f64; 2], // and the ground under each wheel lies so much higher than on the track as it is now
@@ -74,7 +75,7 @@ pub struct Body {
     pub boot: Boot,
 }
 
-/// The leg that lifts it: it straightens at a set speed, and as hard as that takes.
+/// The leg that lifts it: it straightens at a set speed, as hard as that takes and as it can.
 #[derive(Clone, Copy, Debug)]
 pub struct Boot {
     pub out: f64,   // the foot stands so far to the side, from under the middle of the frame, feet
@@ -82,15 +83,33 @@ pub struct Boot {
     pub slant: f64, // pounds it pushes to the outside for each pound it pushes up
     pub rate: f64,  // the share of its lean the bike loses in a second
     pub fast: f64,  // and never more than so many radians a second
-    pub most: f64,  // pounds
-    pub walk: [f64; 2], // up to the first speed it is that strong, and from the second on only for a bike that lies far over
-    pub over: f64,  // and then as strong as this share of it
-    pub gone: [f64; 2], // from the first speed on less and less, and at the second not at all
+    pub give: f64,  // so much slower than that, radians a second, it pushes as hard as it can
+    pub most: f64,  // which is so many pounds at a walk
+    pub walk: [f64; 2], // up to the first speed, and less and less up to the second
+    pub steers: f64, // and so many times that while the rider steers into the lean, for a bike on its side
+    pub bars: [f64; 2], // beginning with the bars at the first angle, radians, and all of it at the second
+    pub fades: [f64; 2], // from the first speed on less, and none from the second on
+    pub left: f64,  // the share it has left just before that
 }
 
 impl Default for Body {
     fn default() -> Body {
-        Body { offset: OFFSET, chain: -0.18, caliper: 0.5, soft: 25000.0, thud: 2500.0, creep: 0.1, keeps: 0.002, holds: 0.98, haul: 0.5, last: 1.0, lift: [0.0; 2], rise: -0.15, boot: Boot { out: 1.3, ahead: 0.25, slant: 0.15, rate: 2.05, fast: 0.43, most: 330.0, walk: [1.0, 5.0], over: 0.6, gone: [9.0, 17.0] } }
+        Body { offset: OFFSET, chain: -0.2, caliper: 0.5, firm: 1.6e6, thud: (100.0, 0.2), creep: 0.1, keeps: 0.0002, haul: 0.5, last: 1.0, lift: [0.0; 2], rise: -0.15, boot: Boot { out: 1.3, ahead: 0.25, slant: 0.15, rate: 2.05, fast: 0.51, give: 0.1, most: 330.0, walk: [3.0, 8.0], steers: 4.3, bars: [0.265, 0.565], fades: [7.0, 15.0], left: 0.45 } }
+    }
+}
+
+impl Body {
+    /// What dirt does to a tyre so many feet deep in it: pounds, how fast those grow, and pounds for each foot a second.
+    pub fn dirt(&self, deep: f64) -> (f64, f64, f64) {
+        // no recorded landing goes deeper than a quarter of a foot; a wheel in a cliff meets a spring from there on
+        let (soft, more) = (deep.clamp(0.0, DEEP), (deep - DEEP).max(0.0));
+        let (push, stiff) = (self.firm * soft.powi(4), 4.0 * self.firm * soft.powi(3));
+        (push + stiff * more, stiff, self.thud.0 + self.thud.1 * push)
+    }
+
+    /// How deep a tyre stands in it with so many pounds on it.
+    pub fn sinks(&self, load: f64) -> f64 {
+        (load / self.firm).sqrt().sqrt()
     }
 }
 
@@ -265,6 +284,11 @@ struct Touch {
     on: bool,
 }
 
+/// Pounds the ground holds a rolling wheel back with.
+fn held(k: &crate::dirt::Kind, v: f64, load: f64) -> f64 {
+    k.roll(v, load) * (load / LIGHT).min(1.0)
+}
+
 /// How a tyre holds on dirt, as recorded laps show it. Once it slides it keeps sliding the same way over the ground: along
 /// that way the ground only holds it back, and across it the tyre stays where it is as if it did not slide.
 struct Tread {
@@ -278,6 +302,7 @@ struct Tread {
     haul: f64,        // pounds that pull the axle back
     slides: bool,     // it did so already
     drags: [f64; 2],  // how hard each row is held, pounds for each foot a second
+    gives: [f64; 2],  // and how many feet a second faster each goes within a part for one pound more
     drifts: [f64; 2], // and from which speed on: what the wheel's own turning adds within a tick
 }
 
@@ -298,16 +323,20 @@ impl Tread {
         let slips = DVec2::new(dot(&t.ways[1], was), dot(&side, was));
         let way = match slid {
             Some(d) => {
-                // over the ground it stays as it was, but for a share of what its surface turned with the wheel
-                let (by, surface, lean) = (dot(&yaw, was) * h, dot(&axle, was) - slips.x, t.up.dot(axis));
-                DVec2::new(d.x - d.y * by, d.y + (d.x + (TURNS + LEANS * lean * lean) * surface) * by).normalize_or(DVec2::X)
+                // Over the ground it stays as it was, but for two things. As the wheel turns, its round tyre touches the ground
+                // elsewhere, where the surface goes another way; and it goes outward where the bike turns harder than it leans.
+                let (by, goes, sine) = (dot(&yaw, was) * h, dot(&axle, was), -t.up.dot(axis));
+                let cosine = (1.0 - sine * sine).max(0.0).sqrt();
+                let round = RING[w] * sine * sine / (RING[w] + TYRE * cosine) * (goes - slips.x) * by;
+                let thrown = THROWS * cosine * (cosine * goes * by + GRAVITY * sine * h);
+                DVec2::new(d.x - d.y * by, d.y + d.x * by + round + thrown).normalize_or(DVec2::X)
             }
             None if slips.length() > SLIDES => slips.normalize(),
             None => DVec2::X,
         };
         Tread {
             rows: [turned(way), turned(way.perp())], way, axle, side, yaw, up: DVec2::new(up.dot(t.up), up.dot(t.along.cross(t.up))),
-            press: up.dot(t.up).max(0.2), slides: slid.is_some(), haul: haul * dot(&axle, was).clamp(-1.0, 1.0), drags: [0.0; 2], drifts: [0.0; 2],
+            press: up.dot(t.up).max(0.2), slides: slid.is_some(), haul: haul * dot(&axle, was).clamp(-1.0, 1.0), drags: [0.0; 2], gives: [0.0; 2], drifts: [0.0; 2],
         }
     }
 
@@ -317,7 +346,12 @@ impl Tread {
         let goes = |r: &Row| (0..3).map(|i| r[i] * now[i]).sum::<f64>();
         let shift = DVec2::new(goes(&self.side), -goes(&self.axle)) * dot(&self.yaw, now) * h;
         self.drifts = if self.slides { [0.0; 2] } else { [self.way.dot(shift), self.way.perp().dot(shift)] };
-        self.drags = std::array::from_fn(|i| most[i] / (dot(&self.rows[i], now) - self.drifts[i]).abs().max(least[i]));
+        self.drags = std::array::from_fn(|i| {
+            // what it takes, from how fast it went with the last ones: as much as there is, unless that stops it
+            let (v, had, gives) = ((dot(&self.rows[i], now) - self.drifts[i]).abs(), self.drags[i], self.gives[i]);
+            let full = most[i] / least[i];
+            if v <= least[i] * (1.0 + (full - had) * gives) { full } else { most[i] * (1.0 - had * gives) / (v - most[i] * gives) }
+        });
     }
 
     /// Pounds from the ground, ahead and to the right.
@@ -326,16 +360,20 @@ impl Tread {
         self.way * f(0) + self.way.perp() * f(1)
     }
 
-    /// Which way it slid, if it did, as it goes on from there: some of what its own spin changed goes over to the side.
-    fn slid(t: &Touch, was: &Row, now: &Row) -> Option<DVec2> {
-        let d = DVec2::new(dot(&t.ways[1], now), dot(&t.ways[2], now));
-        let across = d.normalize_or_zero().perp();
-        (d.length() > SLIDES).then(|| d + across * across.x * SPILLS * (dot(&t.ways[1], now) - dot(&t.ways[1], was)))
+    /// Which way it slid, if it did, as it goes on from there.
+    fn slid(t: &Touch, now: &Row) -> Option<DVec2> {
+        Some(DVec2::new(dot(&t.ways[1], now), dot(&t.ways[2], now))).filter(|d| d.length() > SLIDES)
     }
 
-    fn pressed(&mut self, load: f64, now: &Row) {
+    /// What came of it, pressed on with this load, and how far each row gives in equations that were split.
+    fn pressed(&mut self, load: f64, now: &Row, a: &Square, h: f64) {
         let side = if load > 0.0 { self.force(now).y / load } else { 0.0 };
         self.press = (self.up.x + side * self.up.y).clamp(0.2, 2.5);
+        self.gives = self.rows.map(|r| {
+            let mut x = r;
+            solve(a, &mut x);
+            dot(&r, &x) * h
+        });
     }
 }
 
@@ -374,7 +412,7 @@ impl Bike {
         self.turn = DQuat::from_rotation_y(way) * DQuat::from_rotation_x(pitch);
         let low = self.turn * r;
         self.at = DVec3::new(at.x, 0.0, at.y);
-        self.at.y = g.height(self.at.x + low.x, self.at.z + low.z) + (RING[1] + TYRE - SINK) * (1.0 + pitch * pitch / 2.0) - low.y;
+        self.at.y = g.height(self.at.x + low.x, self.at.z + low.z) + (RING[1] + TYRE - self.body.sinks(ALL / 2.0)) * (1.0 + pitch * pitch / 2.0) - low.y;
     }
 
     /// Sets it going straight ahead with its wheels rolling.
@@ -577,17 +615,20 @@ impl Bike {
         r
     }
 
-    fn touch(&self, s: &Shape, of: Of, at: DVec3, up: DVec3, along: DVec3, deep: f64, (stiff, drag): (f64, f64), grip: Option<f64>) -> Touch {
+    fn touch(&self, s: &Shape, of: Of, at: DVec3, up: DVec3, along: DVec3, (force, stiff, drag): (f64, f64, f64), grip: Option<f64>) -> Touch {
         let back = s.to.transpose();
         let along = (along - up * along.dot(up)).try_normalize().unwrap_or(up.any_orthonormal_vector());
         let across = along.cross(up);
         let from = back * (at - self.at);
-        Touch { of, at, up, along, ways: [up, along, across].map(|d| Self::way(s, of, from, back * d)), force: stiff * deep, stiff, drag, grip, load: 0.0, on: true }
+        Touch { of, at, up, along, ways: [up, along, across].map(|d| Self::way(s, of, from, back * d)), force, stiff, drag, grip, load: 0.0, on: true }
     }
 
-    /// Where a ring of a tyre lies in the ground deepest: once, or twice before a face.
+    /// Where a ring of a tyre lies in the ground deepest: once, or twice before a face. The ground holds the outside of
+    /// the tyre, as round as it is: a wheel rolls as far with every turn however hard it is pressed.
     fn tyre(g: &Ground, middle: DVec3, axis: DVec3, ring: f64, lift: f64, out: &mut Vec<(DVec3, DVec3, f64)>) {
-        if middle.y - g.height(middle.x, middle.z) > 4.0 {
+        let far = ring + TYRE;
+        let (top, wall) = g.around(middle.x, middle.z, far);
+        if middle.y - top > far {
             return;
         }
         let n = g.normal(middle.x, middle.z);
@@ -595,22 +636,25 @@ impl Bike {
         let ahead = down.cross(axis);
         let look = |a: f64| {
             let s = middle + (down * a.cos() + ahead * a.sin()) * ring;
-            let n = g.normal(s.x, s.z);
-            let q = s - n * ((s.y - g.height(s.x, s.z)) * n.y);
-            let n = g.normal(q.x, q.z);
-            let d = (s - DVec3::new(q.x, g.height(q.x, q.z), q.z)).dot(n) - lift;
-            (s - n * (d + SINK), n, TYRE - SINK - d)
+            let (n, d) = if wall { g.off(s, far) } else {
+                let n = g.normal(s.x, s.z);
+                let q = s - n * ((s.y - g.height(s.x, s.z)) * n.y);
+                let n = g.normal(q.x, q.z);
+                (n, (s - DVec3::new(q.x, g.height(q.x, q.z), q.z)).dot(n))
+            };
+            (s - n * TYRE, n, TYRE + lift - d)
         };
         const WIDE: f64 = 10.0 * std::f64::consts::PI / 180.0;
-        let all: [_; 21] = std::array::from_fn(|i| look((i as f64 - 10.0) * WIDE));
-        let deep = |i: usize| all.get(i).map_or(f64::MIN, |t| t.2);
-        for i in 0..21 {
-            if deep(i) <= -0.02 || deep(i) < deep(i.wrapping_sub(1)) || deep(i) <= deep(i + 1) {
+        // its lower half, or all the way round where something may stand beside it
+        let many = if wall { 36 } else { 21 };
+        let all: [_; 36] = std::array::from_fn(|i| if i < many { look((i as f64 - 10.0) * WIDE) } else { (middle, n, f64::MIN) });
+        for i in 0..many {
+            let (a, b, c) = (all[(i + 35) % 36].2, all[i].2, all[(i + 1) % 36].2);
+            if b <= -0.02 || b < a || b <= c {
                 continue;
             }
             let mut best = all[i];
-            if (1..20).contains(&i) {
-                let (a, b, c) = (deep(i - 1), deep(i), deep(i + 1));
+            if a > f64::MIN && c > f64::MIN {
                 let t = look((i as f64 - 10.0 + ((a - c) / (2.0 * (a - 2.0 * b + c)).min(-1e-9)).clamp(-0.5, 0.5)) * WIDE);
                 if t.2 >= best.2 { best = t; }
             }
@@ -629,7 +673,7 @@ impl Bike {
                 let a = i as f64 * 0.17;
                 let p = middle + (down * a.cos() + down.cross(axis) * a.sin()) * RING[w];
                 let n = g.normal(p.x, p.z);
-                TYRE - SINK - (p.y - g.height(p.x, p.z)) * n.y
+                TYRE - (p.y - g.height(p.x, p.z)) * n.y
             }).fold(f64::MIN, f64::max)
         })
     }
@@ -637,6 +681,8 @@ impl Bike {
     fn touches(&self, s: &Shape, g: &Ground, solid: &Solid) -> Vec<Touch> {
         let mut out = Vec::new();
         let world = |p: DVec3| self.at + s.to * p;
+        // of two things that touch, the softer one gives
+        let hard = |deep: f64, a: (f64, f64), b: (f64, f64)| (a.0.min(b.0) * deep, a.0.min(b.0), a.1.min(b.1));
         let mut found = Vec::new();
         for w in 0..2 {
             let (middle, axis) = (world(s.axles[w]), s.to * s.axes[w]);
@@ -644,7 +690,7 @@ impl Bike {
             Self::tyre(g, middle, axis, RING[w], self.body.lift[w], &mut found);
             out.extend(found.iter().map(|&(at, up, deep)| {
                 let along = up.cross(axis).normalize_or(up.any_orthonormal_vector());
-                self.touch(s, Of::Wheel(w), at, up, along, deep, (self.body.soft, self.body.thud), None)
+                self.touch(s, Of::Wheel(w), at, up, along, self.body.dirt(deep), None)
             }));
             for b in solid.near(middle) {
                 let from = b.at - middle;
@@ -653,7 +699,7 @@ impl Bike {
                 let (c, deep) = [far(middle + ring, TYRE), far(middle, 0.5)].into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
                 if deep > 0.0 {
                     let up = (c - b.at).normalize_or(DVec3::Y);
-                    out.push(self.touch(s, Of::Wheel(w), b.at + up * b.radius, up, up.cross(axis), deep, (b.spring.min(self.body.soft), b.damping.min(self.body.thud)), Some(b.friction)));
+                    out.push(self.touch(s, Of::Wheel(w), b.at + up * b.radius, up, up.cross(axis), hard(deep, (b.spring, b.damping), THINGS), Some(b.friction)));
                 }
             }
         }
@@ -661,7 +707,7 @@ impl Bike {
         const FRAME: [(f64, f64, f64); 6] = [(-0.25, -0.1, 0.5), (-0.275, 0.5, 0.5), (0.8, -0.9, 0.84375), (0.6, 1.4, 0.75), (0.6, 2.3, 0.75), (0.7, 0.3, 0.75)];
         const BODY: [(f64, f64, f64); 3] = [(0.5, 0.5, 0.6), (1.0, 0.0, 0.6), (2.0, -0.5, 0.6)];
         let rider = DVec3::new(0.0, self.rider.x, self.rider.y);
-        let balls = FRAME.iter().map(|b| (Of::Frame, DVec3::new(0.0, b.0, b.1), b.2, (25000.0, 2500.0), 0.4))
+        let balls = FRAME.iter().map(|b| (Of::Frame, DVec3::new(0.0, b.0, b.1), b.2, THINGS, 0.4))
             .chain(BODY.iter().filter(|_| !self.empty).map(|b| (Of::Rider, rider + DVec3::new(0.0, b.0, b.1), b.2, (2500.0, 250.0), 0.7)));
         for (of, at, radius, stiff, grip) in balls {
             // a frame is narrower than its balls are round
@@ -675,7 +721,7 @@ impl Bike {
                 }
                 let deep = radius - wide * lean.abs().min(1.0) - (c.y - g.height(c.x, c.z)) * n.y;
                 if deep > 0.0 {
-                    out.push(self.touch(s, of, c - n * (radius - deep), n, self.go, deep, stiff, Some(grip)));
+                    out.push(self.touch(s, of, c - n * (radius - deep), n, self.go, hard(deep, stiff, stiff), Some(grip)));
                 }
             }
             let c = world(at);
@@ -683,7 +729,7 @@ impl Bike {
                 let deep = radius + b.radius - c.distance(b.at);
                 if deep > 0.0 {
                     let up = (c - b.at).normalize_or(DVec3::Y);
-                    out.push(self.touch(s, of, b.at + up * b.radius, up, self.go, deep, (b.spring.min(stiff.0), b.damping.min(stiff.1)), Some(b.friction.min(grip))));
+                    out.push(self.touch(s, of, b.at + up * b.radius, up, self.go, hard(deep, (b.spring, b.damping), stiff), Some(b.friction.min(grip))));
                 }
             }
         }
@@ -692,20 +738,20 @@ impl Bike {
         let wheels: Vec<DVec3> = out.iter().filter(|t| matches!(t.of, Of::Wheel(_))).map(|t| t.at).collect();
         if let (Some(side), false, false, true) = (self.foot, self.empty, wheels.is_empty(), far < 1.45) {
             let (b, v) = (&self.body.boot, self.go.length());
-            // at a walk it is as strong as it gets; from there to ten miles an hour it still helps a bike that lies far over
-            let far_over = b.over * smooth((far - FRAC_PI_4) / 0.2) * (1.0 - smooth((v - b.gone[0]) / (b.gone[1] - b.gone[0])));
-            let most = b.most * (1.0 - smooth((v - b.walk[0]) / (b.walk[1] - b.walk[0]))).max(far_over);
+            // at a walk it holds the bike whatever the rider does; faster than that only while the bars are turned into the lean,
+            // or the bike would steer like one with three wheels
+            let part = |x: f64, [from, to]: [f64; 2]| ((x - from) / (to - from)).clamp(0.0, 1.0);
+            let steers = if v < b.fades[1] { b.steers * far.sin().max(0.0) * part(-self.bars * side, b.bars) * (1.0 - (1.0 - b.left) * part(v, b.fades)) } else { 0.0 };
+            let most = b.most * (1.0 - smooth(part(v, b.walk))).max(steers);
             let n = g.normal(self.at.x, self.at.z);
             let right = (s.to * DVec3::X - n * (s.to * DVec3::X).dot(n)).normalize_or(DVec3::X) * side;
             let p = self.at + right * b.out + n.cross(right) * side * b.ahead;
             let p = DVec3::new(p.x, g.height(p.x, p.z), p.z);
             let up = (n - right * b.slant).normalize();
-            // as fast as that turns the bike up about the line its tyres stand on
-            let arm = wheels.iter().map(|w| (p - *w).dot(right)).sum::<f64>() / wheels.len() as f64 * up.dot(n);
-            let mut leg = self.touch(s, Of::Foot, p, up, self.go, 0.0, (0.0, 4000.0), Some(0.0));
+            let mut leg = self.touch(s, Of::Foot, p, up, self.go, (0.0, 0.0, 0.0), Some(0.0));
             // the rider feels how fast the bike tips, and not how it sinks on its springs
             let tips = -self.spin.z * side;
-            (leg.force, leg.drag) = ((leg.drag * arm * ((b.rate * (far - 0.02)).clamp(0.0, b.fast) + tips)).clamp(0.0, most), 0.0);
+            leg.force = most * (((b.rate * (far - 0.02)).clamp(0.0, b.fast) + tips) / b.give).clamp(0.0, 1.0);
             if most > 1.0 { out.push(leg); }
         }
         out
@@ -715,10 +761,9 @@ impl Bike {
     fn push_on_bars(&self, c: &Controls) -> f64 {
         let (s, v, lean, rate) = (&self.setup, self.go.length(), self.lean(), -self.spin.z);
         let want = if s.reverse { c.steer } else { -c.steer };
-        // too slow to balance, with a foot down, the bars go where the bike should
-        let way = if self.foot.is_some() { smooth((v - 4.0) / 6.0) * 2.0 - 1.0 } else { 1.0 };
+        // the same way at any speed, so at a walk the bike seems to steer the wrong way round, as it does in the simulator
         let own = s.direct * want + (1.0 - s.direct) * ((want * 1.05 - lean) / 0.35).clamp(-1.0, 1.0);
-        let mut t = s.strength * own * way;
+        let mut t = s.strength * own;
         if self.rolls[0] < STEP {
             let slow = if v < s.slow.0 { s.slow.1 } else { 1.0 };
             // past the limit, and only on the way further over: at 25 degrees past it the damping has doubled for a factor of 5
@@ -742,14 +787,16 @@ impl Bike {
             let (g, turns) = (self.gear.unwrap_or(0), self.rates[REAR - 6] * 30.0 / std::f64::consts::PI);
             let (limit, rpm) = (self.engine.limit, turns * self.ratio(g));
             // the next gear must be able to pull at the speed the bike itself has, however fast its wheel spins
-            let ready = |g: usize| v / (RING[1] + TYRE - SINK) * 30.0 / std::f64::consts::PI * self.ratio(g) > limit * 0.4;
-            let next = if self.gear.is_none() || rpm > limit * 0.93 && down && g < top && ready(g + 1) { Some(if self.gear.is_none() { 0 } else { g + 1 }) }
+            let ready = |g: usize| v / (RING[1] + TYRE) * 30.0 / std::f64::consts::PI * self.ratio(g) > limit * 0.36;
+            let pull = |g: usize| self.engine.torque(turns * self.ratio(g), 1.0) * self.ratio(g);
+            let next = if self.gear.is_none() { Some(0) }
+                else if down && g < top && ready(g + 1) && pull(g + 1) > pull(g) { Some(g + 1) }
                 else if g > 0 && rpm < limit * 0.5 && turns * self.ratio(g - 1) < limit * 0.8 { Some(g - 1) } else { None };
             if let Some(n) = next { (self.gear, self.shifted) = (Some(n), 0.0); }
         }
-        // from recorded laps: out below ten miles an hour and past 45 degrees of lean, and for a quarter of a second more
+        // from recorded laps: out below fifteen feet a second and past 45 degrees of lean, and for a quarter of a second more
         let far = lean.abs();
-        let own = s.auto_foot && (v < 10.0 * MPH || v < s.foot_speed && far > FRAC_PI_4);
+        let own = s.auto_foot && (v < 15.0 || v < s.foot_speed && far > FRAC_PI_4);
         self.held = if c.foot || own { if s.sticky_foot { 0.25 } else { 0.0 } } else { self.held - STEP };
         self.foot = (down && (c.foot || own || self.held > 0.0)).then(|| if far > 0.03 || self.foot.is_none() { if lean < 0.0 { -1.0 } else { 1.0 } } else { self.foot.unwrap() });
         let step = |v: &mut f64, to: f64, time: f64| *v += (to - *v).clamp(-STEP / time.max(STEP), STEP / time.max(STEP));
@@ -786,9 +833,9 @@ impl Bike {
             way[k] = by;
             pulls.push(Pull { way, force: -f - d + drag * by * was[k], drag: drag + stiff * h });
         };
-        spring(FORK, 1.0, set.fork.force(self.fork), set.fork.damping(was[FORK]));
+        spring(FORK, 1.0, set.fork.force(self.fork), set.fork.damping(self.fork, was[FORK]));
         let (up, by) = (LONG * (self.arm.sin() - LOW.sin()), LONG * self.arm.cos());
-        spring(ARM, by, set.shock.force(up), set.shock.damping(by * was[ARM]));
+        spring(ARM, by, set.shock.force(up), set.shock.damping(up, by * was[ARM]));
 
         // the rider: up on the pegs or on the seat, forward and back with the stick
         let sit = self.foot.is_some() || self.calm > 0.3 && c.lean < -0.35;
@@ -860,7 +907,7 @@ impl Bike {
             if set.antilock[w] && self.rolls[w] < 0.12 {
                 // what the tyre can hold, less what the ground takes already, and less again once the wheel falls behind
                 let (reach, at) = (RING[w] + TYRE, self.at + s.to * s.axles[w]);
-                let held = g.kind(at.x, at.z).roll(v, self.load[w]) * (self.load[w] / 100.0).min(1.0);
+                let held = held(g.kind(at.x, at.z), v, self.load[w]);
                 let turns = self.rates[FRONT + w - 6] * reach / v.max(3.0);
                 most = most.min((self.hold[w] * 0.95 - held).max(0.0) * reach * ((turns - 0.5) / 0.35).clamp(0.0, 1.0));
             }
@@ -878,7 +925,7 @@ impl Bike {
             if load > 0.0 {
                 // held back by the ground it rolls over
                 let at = self.at + s.to * s.axles[w];
-                rubs.push(Rub { way: s.rolls(w), most: g.kind(at.x, at.z).roll(v, load) * (1.0 - self.body.haul) * (RING[w] + TYRE) * (load / 100.0).min(1.0), slow: 1.0 });
+                rubs.push(Rub { way: s.rolls(w), most: held(g.kind(at.x, at.z), v, load) * (1.0 - self.body.haul) * (RING[w] + TYRE), slow: 1.0 });
             }
         }
         if c.back && self.foot.is_some() && v < 4.0 {
@@ -902,7 +949,7 @@ impl Bike {
         let mut now = was;
         let kinds: Vec<Option<&crate::dirt::Kind>> = touches.iter().map(|t| t.grip.is_none().then(|| g.kind(t.at.x, t.at.z))).collect();
         let mut treads: Vec<Option<Tread>> = touches.iter().zip(&kinds).map(|(t, kind)| match t.of {
-            Of::Wheel(w) => kind.map(|k| Tread::new(&s, w, t, &was, k.roll(v, t.load) * self.body.haul * (t.load / 100.0).min(1.0), self.slid[w], h)),
+            Of::Wheel(w) => kind.map(|k| Tread::new(&s, w, t, &was, held(k, v, t.load) * self.body.haul, self.slid[w], h)),
             _ => None,
         }).collect();
         for _ in 0..4 {
@@ -929,9 +976,9 @@ impl Bike {
                 let across = t.along.cross(t.up);
                 let grip = kind.map_or_else(|| t.grip.unwrap(), |k| k.grip(slip, slip * if (t.along * slide.x + across * slide.y).dot(self.go) < 0.0 { -1.0 } else { 1.0 }));
                 if let Some(d) = tread {
-                    // along its slide a tyre gets no more than what presses on it, across it as much as the track says
-                    let most = d.press * t.load;
-                    d.hold([grip.min(1.0) * self.body.holds * most, grip * most], [self.body.creep, self.body.keeps], &now, h);
+                    // along its slide a tyre gets no more than what presses on it, nor than the dirt takes at that lean
+                    let along = (grip.min(1.0) * d.press).min(grip + DIGS * (1.0 / d.up.x.max(0.3) - FROM).max(0.0));
+                    d.hold([along * t.load, grip * d.press * t.load], [self.body.creep, self.body.keeps], &now, h);
                     add(&d.axle, -d.haul, 0.0);
                     (0..2).for_each(|i| add(&d.rows[i], d.drags[i] * d.drifts[i], d.drags[i]));
                 } else {
@@ -941,12 +988,13 @@ impl Bike {
                 }
             }
             (0..N).for_each(|i| b[i] = b[i] * h + (0..N).map(|j| mass[i][j] * was[j]).sum::<f64>());
-            solve(&mut a, &mut b);
+            split(&mut a);
+            solve(&a, &mut b);
             now = b;
             for (t, tread) in touches.iter_mut().zip(&mut treads) {
                 let f = t.force - (t.drag + t.stiff * h) * dot(&t.ways[0], &now);
                 (t.on, t.load) = (f > 0.0, f.max(0.0));
-                if let Some(d) = tread { d.pressed(t.load, &now); }
+                if let Some(d) = tread { d.pressed(t.load, &now, &a, h); }
             }
         }
 
@@ -956,7 +1004,7 @@ impl Bike {
             match t.of {
                 Of::Wheel(w) => {
                     self.load[w] += t.load;
-                    self.hold[w] += t.load * kind.map_or(t.grip.unwrap_or(1.0), |k| k.grip(1.5, 1.5).min(1.0) * self.body.holds);
+                    self.hold[w] += t.load * kind.map_or(t.grip.unwrap_or(1.0), |k| k.grip(1.5, 1.5).min(1.0));
                     if let Some(d) = tread.as_ref().filter(|_| last && t.load > 0.0) {
                         let flat = |v: DVec2| t.along * v.x + t.along.cross(t.up) * v.y;
                         let slide = flat(DVec2::new(dot(&t.ways[1], &now), dot(&t.ways[2], &now)));
@@ -968,7 +1016,7 @@ impl Bike {
                 Of::Foot => {}
             }
         }
-        self.slid = [0, 1].map(|w| touches.iter().filter(|t| t.of == Of::Wheel(w) && t.load > 0.0).max_by(|a, b| a.load.total_cmp(&b.load)).and_then(|t| Tread::slid(t, &was, &now)));
+        self.slid = [0, 1].map(|w| touches.iter().filter(|t| t.of == Of::Wheel(w) && t.load > 0.0).max_by(|a, b| a.load.total_cmp(&b.load)).and_then(|t| Tread::slid(t, &now)));
         for w in 0..2 {
             self.rolls[w] = if self.load[w] > 0.0 { 0.0 } else { self.rolls[w] + h };
         }

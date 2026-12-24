@@ -5,7 +5,7 @@
 pub struct Engine {
     curve: &'static [(f64, f64)], // turns a minute, pound-feet with the throttle open
     drag: f64,                    // pound-feet with it closed, for each thousand turns a minute above 1,300
-    pub limit: f64,
+    pub limit: f64,               // turns a minute at which it no longer pulls
     pub idle: f64,
     pub inertia: f64, // of the crank, slug feet squared
     pub gears: &'static [f64], // engine turns for a turn of the wheel, on the sprockets it is sold with
@@ -14,9 +14,11 @@ pub struct Engine {
     pub sound: &'static str,
 }
 
+const FADES: f64 = 0.0215; // pound-feet an engine has left for each turn a minute it is short of its limit
+
 const FOUR_450: &[(f64, f64)] = &[
-    (1500.0, 4.2), (2000.0, 5.2), (2500.0, 8.1), (3000.0, 11.5), (3500.0, 14.6), (4000.0, 17.7), (4500.0, 20.4), (5000.0, 23.0), (5500.0, 25.4), (6000.0, 27.7), (6500.0, 29.9),
-    (7000.0, 32.0), (7500.0, 32.5), (8000.0, 32.3), (8500.0, 31.8), (9000.0, 30.4), (9500.0, 28.8), (10000.0, 27.1), (10500.0, 24.8), (11000.0, 21.8), (11500.0, 17.9), (12000.0, 14.7),
+    (1500.0, 4.0), (2000.0, 5.0), (2500.0, 7.7), (3000.0, 10.9), (3500.0, 13.9), (4000.0, 16.6), (4500.0, 19.6), (5000.0, 22.8), (5500.0, 25.9), (6000.0, 28.4), (6500.0, 30.3),
+    (7000.0, 32.0), (7500.0, 32.2), (8000.0, 31.9), (8500.0, 31.2), (9000.0, 29.6), (9500.0, 27.7), (10000.0, 25.5), (10500.0, 23.3), (11000.0, 21.0), (12000.0, 16.0),
 ];
 const FOUR_350: &[(f64, f64)] = &[
     (1500.0, 3.1), (2000.0, 3.9), (3000.0, 8.2), (4000.0, 12.4), (5000.0, 16.2), (6000.0, 19.5), (7000.0, 22.3), (8000.0, 23.7), (9000.0, 24.0), (11000.0, 23.0), (12500.0, 21.0), (13400.0, 17.0),
@@ -53,7 +55,7 @@ impl Engine {
             _ if two => e(TWO_250, 0.4, 10200.0, 0.0058, 225.0, "default250"),
             _ if plain.contains("250") => e(FOUR_250, 0.88, 14000.0, 0.0045, 215.0, "default250f"),
             _ if plain.contains("350") => e(FOUR_350, 0.9, 13400.0, 0.0065, 222.0, "default450f"),
-            _ => e(FOUR_450, 0.93, 12000.0, 0.0082, 231.0, "default450f"),
+            _ => e(FOUR_450, 0.89, 12000.0, 0.0078, 231.0, "default450f"),
         }
     }
 
@@ -63,9 +65,9 @@ impl Engine {
         let (a, b) = (self.curve[k - 1], self.curve[k]);
         let full = a.1 + (b.1 - a.1) * ((rpm - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
         let closed = -self.drag * (rpm - 1300.0).max(0.0) / 1000.0;
-        let open = throttle.clamp(0.0, 1.0) * (0.5 - (rpm - self.limit) / 40.0).clamp(0.0, 1.0);
+        let full = full.min((self.limit - rpm) * FADES).max(closed);
         let idling = ((self.idle + 30.0 - rpm) * 0.02).clamp(0.0, 12.0);
-        closed + (full - closed) * open + idling
+        closed + (full - closed) * throttle.clamp(0.0, 1.0) + idling
     }
 
     /// Engine turns for each turn of the wheel, with so many teeth more on the front and rear sprockets.
