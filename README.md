@@ -87,8 +87,8 @@ It was written from the simulator's file formats, what its maker has explained i
 | Gas closed | 0.005 ft, 0.2° | 0.01 ft, 0.4° | 0.02 ft, 1.3° |
 | On the gas, upright | 0.02 ft, 0.4° | 0.04 ft, 1.4° | 0.11 ft, 4.5° |
 | On the gas, leaning | 0.01 ft, 0.5° | 0.03 ft, 1.8° | 0.09 ft, 6.4° |
-| Foot out, slower than 15 ft/s | 0.02 ft, 0.5° | 0.09 ft, 1.2° | 0.24 ft, 3.7° |
-| Foot out, faster | 0.02 ft, 0.6° | 0.06 ft, 1.9° | 0.19 ft, 7.6° |
+| Foot out, slower than 15 ft/s | 0.02 ft, 0.4° | 0.08 ft, 1.2° | 0.25 ft, 3.3° |
+| Foot out, faster | 0.02 ft, 0.6° | 0.06 ft, 1.8° | 0.19 ft, 7.1° |
 | Taking off | | 0.03 ft, 0.4° | 0.12 ft, 1.1° |
 | Landing | | 0.04 ft, 1.1° | 0.05 ft, 2.3° |
 
@@ -107,8 +107,9 @@ With nothing but the stick, held in the one place that fits best, the bars are 0
 - How hard fork and shock push back over all of their travel, how fast they go in and come out, and where they end. Over 202 landings on the rear wheel the shock goes in as far as recorded to within 0.02 ft on average, however hard they are.
 - What the suspension clicks add, from eleven setups on two bikes. Fifty more clicks add about an eighth to the fork's spring rate, a fifth to the shock's, and half to the damping. The shock's rebound clicks hardly change anything.
 - How deep a tyre sinks into the dirt, by how much presses on it.
-- When a foot goes out, and when and how hard it pushes: always at a walk, from there to 15 ft/s only while the bars are turned into the lean, and not at all when faster.
-- When a knock or the ground throws the rider off.
+- When a foot goes out, and when and how hard it pushes: always at a walk, from there to 15 ft/s only while the bars are turned into the lean, and when faster only a little, once the bars are halfway to their stop.
+- What holds up a bike that is far over: the simulator's own shapes of the frame, the ends of the bars and the rider, lying on the ground. A bike with its rider on mostly comes up again. One without lies about 77° over.
+- What ends a ride: the head pressed to the ground under the bike, or a jerk with the bike more than 66° over. Riders sit out nearly everything else. Ridden on for a fifth of a second from the 17,152 roughest moments of 205 laps, this game ends 32 of the 81 rides that ended there in the recording too, and 5 that went on.
 - The engine half of `stop_wheelies`.
 
 ### Not measured
@@ -126,10 +127,12 @@ These follow the settings, but how much each does is an estimate, or a reading o
 - how fast the ground wears. The laps only show that it is very little
 - where the bike stands behind the starting gate and how long that takes to fall
 - the eyes' place and the `first_person_` settings
-- getting back on after a fall
+- how hard a knock throws the rider off. Up to 26 ft/s within a sixteenth of a second was ridden out, and no lap holds one over 28. Here it takes 45
+- how long a rider stays on a bike that lies there. The longest that came up again in the middle of a lap took 1.3 seconds. Here the ride ends after 2
 
 ### Known differences
 
+- After a fall, the simulator's rider gets back on where the bike lies, some 4 seconds later. Here the bike is put back on the track after 2.5.
 - In a corner, this bike stands up some 2° further in half a second when nobody corrects it.
 - Set off at full gas from a standstill and far over, after a second it is some 13° off in lean and 3 ft/s slower.
 

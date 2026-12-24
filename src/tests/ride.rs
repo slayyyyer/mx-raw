@@ -132,8 +132,8 @@ fn a_rider_who_falls_is_thrown_off_and_gets_back_on_the_track() {
     let mut r = rolling(760.0, 30.0);
     r.laps.next = 1; // the first checkpoint is behind it
     r.bike.at.x = 530.0;
-    r.bike.turn = glam::DQuat::from_rotation_z(-1.6);
-    r.bike.at.y = 6.2;
+    r.bike.turn = glam::DQuat::from_rotation_z(-2.8);
+    r.bike.at.y = 7.6;
     let news = go(&mut r, &Controls::default(), 1.0);
     assert_eq!(news, [News::Down]);
     assert!(r.fall.is_some() && r.bike.empty);
@@ -180,7 +180,8 @@ fn a_hard_landing_is_ridden_out_and_a_wall_is_not() {
     let wall = (0..60).map(|k| Ball { at: DVec3::new(-10.0 + 2.0 * (k % 10) as f64, 1.0 + 2.0 * (k / 10) as f64, 0.0), radius: 1.5, friction: 0.5, spring: 25000.0, damping: 2500.0 }).collect();
     t.props.shapes.push(wall);
     t.props.props.push(Prop { at: Vec3::new(512.0, 5.0, 560.0), turn: 0.0, model: 0, pic: 0, shape: Some(1) });
-    for (speed, news) in [(60.0, vec![News::Down]), (15.0, vec![])] {
+    // no recorded rider was knocked harder than by 28 feet a second at once, and 26 were ridden out
+    for (speed, news) in [(60.0, vec![News::Down]), (50.0, vec![News::Down]), (25.0, vec![]), (15.0, vec![])] {
         let mut r = Ride::new(&t, &config());
         go(&mut r, &Controls::default(), 6.0);
         r.stand(DVec2::new(512.0, 575.0), 0.0);
@@ -190,15 +191,51 @@ fn a_hard_landing_is_ridden_out_and_a_wall_is_not() {
     }
 }
 
+/// Going along the straight with the bike turned over to the right by so many degrees, as low as it can lie then.
+fn over(lean: f64, speed: f64, more: &str) -> Ride {
+    let mut r = rolling(760.0, speed);
+    r.tune(&Config::parse(format!("bike=crf450(2018)\n{more}").as_bytes()));
+    r.bike.turn = glam::DQuat::from_rotation_z(-lean.to_radians());
+    r.bike.at.y = 5.0 + if lean > 120.0 { 2.6 } else { 0.8 };
+    r.back_on();
+    r
+}
+
 #[test]
-fn a_rider_whose_body_touches_the_ground_is_off_at_once() {
-    for (lean, up, news) in [(1.6, 0.65, vec![News::Down]), (3.1, 1.5, vec![News::Down]), (1.05, 2.0, vec![])] {
-        let mut r = rolling(760.0, 30.0);
-        r.bike.turn = glam::DQuat::from_rotation_z(-lean);
-        r.bike.at.y = 5.0 + up;
-        r.back_on();
-        assert_eq!(go(&mut r, &Controls::default(), 0.1), news, "leaning {lean}");
+fn a_rider_stays_on_a_bike_that_lies_on_its_side_and_picks_it_up() {
+    // in recorded laps 233 of the 321 bikes that lay more than 73 degrees over came up again with their riders on
+    for (lean, speed) in [(74.0, 20.0), (78.0, 40.0), (85.0, 40.0), (80.0, 0.0), (90.0, 60.0)] {
+        let mut r = over(lean, speed, "auto_dab=Yes\nmax_dab_speed=60\n");
+        assert!(!go(&mut r, &Controls::default(), 3.0).contains(&News::Down), "from {lean} degrees at {speed} ft/s");
+        assert!(r.bike.lean().to_degrees().abs() < 60.0, "from {lean} degrees at {speed} ft/s it is still {:.0} over", r.bike.lean().to_degrees());
     }
+}
+
+#[test]
+fn a_rider_is_off_once_the_head_is_on_the_ground_below_the_bike() {
+    for lean in [150.0, 180.0] {
+        assert_eq!(go(&mut over(lean, 30.0, ""), &Controls::default(), 0.3), [News::Down], "turned over by {lean}");
+    }
+    // but not by touching it with the bike still above its side
+    assert_eq!(go(&mut over(88.0, 30.0, ""), &Controls::default(), 0.3), [], "on its side");
+}
+
+#[test]
+fn riding_on_from_the_middle_of_a_tumble_does_not_end_the_ride_by_itself() {
+    // the rider goes round with a bike that turns over, and much faster than its middle
+    let mut r = over(88.0, 30.0, "");
+    r.bike.at.y += 6.0;
+    r.bike.spin = DVec3::new(0.0, 0.0, 9.0);
+    r.back_on();
+    assert_eq!(go(&mut r, &Controls::default(), 0.1), []);
+}
+
+#[test]
+fn a_rider_lets_go_of_a_bike_that_does_not_come_up() {
+    // the longest anyone stayed on one in the middle of a recorded lap was 1.3 seconds
+    let mut r = over(80.0, 0.0, "auto_dab=No\n");
+    assert_eq!(go(&mut r, &Controls::default(), 1.5), []);
+    assert_eq!(go(&mut r, &Controls::default(), 1.0), [News::Down]);
 }
 
 #[test]
@@ -223,7 +260,7 @@ fn boards_say_how_it_goes() {
     assert_eq!(shown(&r)[0], (0, 14));
     r = rolling(520.0, 30.0);
     (r.laps.done, r.laps.next) = (1, 0);
-    r.bike.turn = glam::DQuat::from_rotation_z(-1.6);
+    r.bike.turn = glam::DQuat::from_rotation_z(-2.8);
     go(&mut r, &Controls::default(), 1.0);
     assert_eq!(shown(&r)[2], (2, 31), "a yellow flag where someone lies");
 }

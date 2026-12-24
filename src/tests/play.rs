@@ -147,7 +147,7 @@ fn a_fallen_rider_is_watched_from_behind() {
     p.go(0.02, &NONE);
     let own = p.camera(&c, 0.02);
     assert!((own.eye - p.ride.bike.at).length() < 5.0);
-    p.ride.bike.hit = [0.0, 5000.0];
+    p.ride.bike.hit = [0.0, 5000.0, 5000.0];
     p.ride.fall = Some(crate::fall::Fall::new(&p.ride.pose(1.0), |_| DVec3::ZERO));
     let from = p.camera(&c, 0.02);
     assert!((from.eye - p.ride.fall.as_ref().unwrap().middle()).length() > 8.0);

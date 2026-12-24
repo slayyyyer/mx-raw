@@ -93,7 +93,7 @@ impl Rider {
                 let (off, slide) = l.off(me.t, &b);
                 let was = |f: &dyn Fn(&Was) -> f64| l.mix(me.t, f);
                 let (over, nose, fast) = (b.lean() - was(&|w| w.lean), nose(b.turn) - was(&|w| w.nose), b.go.length() - was(&|w| w.fast));
-                miss += (off / 2.0).powi(2) + (slide / 6.0).powi(2) + (over / 0.25).powi(2) + (nose / 0.3).powi(2) + (fast / 4.0).powi(2) + (b.hit[0].max(b.hit[1] * 2.0) / 300.0).min(30.0);
+                miss += (off / 2.0).powi(2) + (slide / 6.0).powi(2) + (over / 0.25).powi(2) + (nose / 0.3).powi(2) + (fast / 4.0).powi(2) + (b.hit[0].max(b.hit[1].max(b.hit[2]) * 2.0) / 300.0).min(30.0);
             }
             if b.lean().abs() > 1.4 { return miss + 1000.0 + 10.0 * (AHEAD - n) as f64 }
         }

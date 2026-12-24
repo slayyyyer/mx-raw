@@ -18,10 +18,13 @@ const STANDS: f64 = 0.87; // radians the starting gate stands up
 const FALLS: f64 = 0.12; // seconds it takes to fall
 const BEHIND: f64 = 6.1; // feet from its hinge to the middle of a bike that waits there
 const RESTS: f64 = 2.5; // seconds a fallen rider lies there
-const KNOCK: f64 = 900.0; // pounds on the rider that end a ride
-// and so does changing speed by so many feet a second in a sixteenth of one, along the bike, or half as many across it: in
-// 750 recorded laps half of those knocks throw the rider off, and no landing does, however hard
-const JOLT: f64 = 42.0;
+// What ends a ride. Recorded riders sit out nearly everything else: hard landings, a body that drags along the ground, a bike
+// on its side. Ridden on for a fifth of a second from the 17,152 roughest moments of 205 recorded laps, these end 32 of the 81
+// rides that ended there in the recording too, and 5 that went on.
+const HEAD: f64 = 500.0; // pounds on the head with the bike past its side
+const YANK: f64 = 15.0; // the rider's speed changing by so many feet a second in one step, with the bike more than 66 degrees over
+const KNOCK: f64 = 45.0; // or by so many in a sixteenth of a second, level with the bike: a guess, as 26 were ridden out and none recorded is over 28
+const LIES: f64 = 2.0; // seconds a bike lies there with its rider on; the longest before one came up in mid-lap was 1.3
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum News {
@@ -138,7 +141,8 @@ impl Ride {
     /// Rides on from wherever the bike has been put.
     pub fn back_on(&mut self) {
         (self.fall, self.lying, self.down, self.was) = (None, 0.0, 0.0, self.bike.state());
-        self.places = std::array::from_fn(|k| self.was.at + self.was.rider - self.bike.go * STEP * (12 - k) as f64);
+        let go = self.bike.riders();
+        self.places = std::array::from_fn(|k| self.was.at + self.was.rider - go * STEP * (12 - k) as f64);
         self.bike.empty = false;
     }
 
@@ -235,14 +239,14 @@ impl Ride {
         }
         let b = &self.bike;
         let over = (b.turn * DVec3::Y).dot(self.ground.normal(b.at.x, b.at.z));
-        self.lying = if b.hit[0].max(b.hit[1]) > 0.0 && over < 0.3 { self.lying + STEP } else { 0.0 };
+        self.lying = if b.hit.iter().any(|h| *h > 0.0) && over < 0.3 { self.lying + STEP } else { 0.0 };
         self.places.rotate_left(1);
         self.places[12] = b.at + b.turn * DVec3::new(0.0, b.rider.x, b.rider.y);
-        let speed = |from: usize| (self.places[from + 4] - self.places[from]) / (4.0 * STEP);
-        let knock = b.turn.inverse() * (speed(8) - speed(0));
-        let jolt = DVec2::new(2.0 * knock.x, knock.z).length() > JOLT;
-        if jolt || b.hit[1] > KNOCK || self.lying > if over < -0.2 || b.hit[1] > 0.0 { 0.0 } else { 0.3 } {
-            let (at, go, spin) = (b.at, if jolt { speed(0) } else { b.go }, b.turn * b.spin);
+        let speed = |from: usize, steps: usize| (self.places[from + steps] - self.places[from]) / (steps as f64 * STEP);
+        let knock = b.turn.inverse() * (speed(8, 4) - speed(0, 4));
+        let thrown = flat(knock).length() > KNOCK || over < 0.4 && (speed(11, 1) - speed(10, 1)).length() > YANK;
+        if thrown || b.hit[2] > HEAD && over < -0.1 || self.lying > LIES {
+            let (at, go, spin) = (b.at, if thrown { speed(0, 4) } else { b.go }, b.turn * b.spin);
             self.fall = Some(Fall::new(&self.riding(1.0), |p| go + spin.cross(p - at)));
             self.bike.empty = true;
             self.news.push(News::Down);
