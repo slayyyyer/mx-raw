@@ -35,22 +35,72 @@ const TUBES: f64 = 27.0 * PI / 180.0; // how far back the fork leans in its mode
 const CLAMPS: (f64, f64) = (2.148, 0.018); // from the front axle, fork out, up along the fork to the middle of its upper part, and back
 const EYE: DVec3 = DVec3::new(0.0, 0.95, 0.1); // from the rider's middle; a little behind the real one, so that the bars can be seen
 const BOW: f64 = 49.0 * PI / 180.0; // how far the rider bends forward
+const WAIST: DVec3 = DVec3::new(0.0, -0.75, 0.0); // what the back bends about
+// the back is a weight on a spring: it swings this fast, comes to rest this soon, and so much of what the bike turns passes it by
+const SWING: f64 = 10.0;
+const REST: f64 = 0.45;
+const PASSES: f64 = 0.65;
+const MOST: DVec3 = DVec3::new(0.6, 0.5, 0.5);
 
 pub const JOINTS: usize = 14;
 
-/// What only the drawing needs to know from one moment to the next: how far each foot is off its peg, left and right.
+/// What only the drawing needs to know from one moment to the next: how far each foot is off its peg, left and right, and
+/// how the back bends. The bike does not feel it.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Limbs {
     pub out: [f64; 2],
+    sway: DVec3, // of the back from its usual place, about the axes of the frame
+    going: DVec3, // how fast it does
+    was: DVec3,  // a step before
+    last: Option<(DVec3, DQuat, DVec3)>, // where the bike and the body on it were
 }
 
 impl Limbs {
-    pub fn step(&mut self, side: Option<f64>, dt: f64) {
+    pub fn step(&mut self, s: Option<&State>, side: Option<f64>, dt: f64) {
         for (k, o) in self.out.iter_mut().enumerate() {
             let want = side.is_some_and(|s| (s > 0.0) == (k == 1)) as u8 as f64;
             *o += (want - *o).clamp(-dt / 0.22, dt / 0.22);
         }
+        self.was = self.sway;
+        let Some(s) = s else {
+            self.last = None;
+            return;
+        };
+        let body = s.turn.inverse() * s.rider;
+        let last = self.last.replace((s.at, s.turn, body));
+        let (rest, dt) = (Limbs::rest(s, body), dt.max(1e-4));
+        let Some((_, turn, was)) = last.filter(|l| l.0.distance(s.at) < 10.0 + 200.0 * dt) else {
+            (self.sway, self.was, self.going) = (rest, rest, DVec3::ZERO);
+            return;
+        };
+        let spin = ((turn.inverse() * s.turn).to_scaled_axis() / dt).clamp_length_max(9.0);
+        // the body goes down and the back bends with it
+        let nods = DVec3::X * (0.09 * (body.y - was.y) / dt).clamp(-0.4, 0.2);
+        let n = (dt * 128.0).ceil().max(1.0);
+        let h = dt / n;
+        for _ in 0..n as usize {
+            self.going += ((rest + nods - self.sway) * SWING * SWING - self.going * 2.0 * REST * SWING) * h;
+            self.sway = (self.sway + (self.going - spin * PASSES) * h).clamp(-MOST, MOST);
+        }
     }
+
+    /// How the back is held when nothing shakes it.
+    fn rest(s: &State, body: DVec3) -> DVec3 {
+        // flat when standing or right at the back, more upright on the seat; and up to a point as it would be on level ground
+        let bow = 0.25 * ((2.3 - body.y) / 0.3).clamp(-1.0, 1.0) - 0.15 * (body.z - 0.5).clamp(-0.7, 0.8);
+        let nose = (s.turn * DVec3::NEG_Z).y.clamp(-1.0, 1.0).asin();
+        DVec3::new(bow - 0.35 * nose.clamp(-0.7, 0.7), 0.35 * s.bars, 0.4 * over(s.turn))
+    }
+
+    /// The same part of the way from the step before last to the last one.
+    pub fn between(&self, part: f64) -> Limbs {
+        Limbs { sway: self.was.lerp(self.sway, part), ..*self }
+    }
+}
+
+/// How far a bike leans to the right.
+fn over(turn: DQuat) -> f64 {
+    f64::atan2(-(turn * DVec3::X).y, (turn * DVec3::Y).y).clamp(-0.9, 0.9)
 }
 
 pub struct Pose {
@@ -115,14 +165,27 @@ impl Pose {
         ];
 
         let body = s.turn.inverse() * s.rider;
-        let torso = about(body, DQuat::from_rotation_x(-BOW), DVec3::ZERO);
+        let waist = body + DQuat::from_rotation_x(-BOW) * WAIST;
+        let mut torso = about(waist, DQuat::from_scaled_axis(limbs.sway) * DQuat::from_rotation_x(-BOW), WAIST);
+        // an arm or a leg that is too short pulls the body along
+        for (k, side) in [-1.0, 1.0, -1.0, 1.0].into_iter().cycle().take(24).enumerate() {
+            let m = |p: DVec3| p * DVec3::new(side, 1.0, 1.0);
+            let (from, long, to) = if k % 4 < 2 {
+                (SHOULDER, SHOULDER.distance(ELBOW) + ELBOW.distance(HAND), parts[UPPER].transform_point3(m(GRIP)))
+            } else {
+                (HIP, HIP.distance(KNEE) + KNEE.distance(SOLE), m(PEG))
+            };
+            let way = to - torso.transform_point3(m(from));
+            torso.translation += way.normalize_or_zero() * (way.length() - long + 0.02).max(0.0);
+        }
+        let over = over(s.turn);
         let mut bones = [torso; 9];
         let fast = { let x = ((speed - 5.0) / 10.0).clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
         for (k, side) in [-1.0, 1.0].into_iter().enumerate() {
             let m = |p: DVec3| p * DVec3::new(side, 1.0, 1.0);
             let shoulder = torso.transform_point3(m(SHOULDER));
             let long = (SHOULDER.distance(ELBOW), ELBOW.distance(HAND));
-            let (elbow, hand, hinge) = bend(shoulder, parts[UPPER].transform_point3(m(GRIP)), long, DVec3::new(side, 0.55, 0.35));
+            let (elbow, hand, hinge) = bend(shoulder, parts[UPPER].transform_point3(m(GRIP)), long, DVec3::new(side, 0.55 + 0.6 * side * -over, 0.35)); // the outer one up
             bones[2 + k] = moved((m(SHOULDER), m(ELBOW), DVec3::Y * side), (shoulder, elbow, hinge));
             bones[k] = moved((m(ELBOW), m(HAND), DVec3::Y * side), (elbow, hand, hinge));
 
@@ -134,13 +197,13 @@ impl Pose {
             to.y = to.y.max(ground(to.x, to.z) + 0.02).max(f64::MIN);
             let to = frame.inverse().transform_point3(to);
             let long = (HIP.distance(KNEE), KNEE.distance(SOLE));
-            let (knee, sole, hinge) = bend(hip, to, long, DVec3::new(side * (0.35 + 0.3 * o), 0.2, -1.0));
+            let (knee, sole, hinge) = bend(hip, to, long, DVec3::new(side * (0.35 + 0.3 * o + 0.6 * (side * over).max(0.0)), 0.2, -1.0));
             bones[6 + k] = moved((m(HIP), m(KNEE), -DVec3::X), (hip, knee, hinge));
             bones[4 + k] = moved((m(KNEE), m(SOLE), -DVec3::X), (knee, sole, hinge));
         }
         // the head stays more upright than the bike, and looks where the bars point
-        let over = f64::atan2(-(s.turn * DVec3::X).y, (s.turn * DVec3::Y).y).clamp(-0.9, 0.9);
-        let head = about(torso.transform_point3(NECK), DQuat::from_rotation_z(0.35 * over) * DQuat::from_rotation_y(0.5 * s.bars) * DQuat::from_rotation_x(-0.12), DVec3::ZERO);
+        let nose = (s.turn * DVec3::NEG_Z).y.clamp(-1.0, 1.0).asin().clamp(-0.7, 0.7);
+        let head = about(torso.transform_point3(NECK), DQuat::from_rotation_z(0.6 * over) * DQuat::from_rotation_y(0.6 * s.bars) * DQuat::from_rotation_x(-0.12 - 0.5 * nose), DVec3::ZERO);
         let eye = frame.transform_point3(body + EYE);
         Pose { parts: parts.map(|p| frame * p), bones: bones.map(|b| frame * b), head: frame * head, eye }
     }

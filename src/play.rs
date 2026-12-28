@@ -60,8 +60,9 @@ impl Play {
             let (up, down) = std::mem::take(&mut self.shift);
             self.ride.step(&Controls { up, down, ..*c });
         }
-        let foot = self.ghostly().and_then(|s| s.foot.then_some(if s.bars > 0.0 { -1.0 } else { 1.0 }));
-        self.other.step(foot, dt);
+        let other = self.ghostly();
+        let foot = other.and_then(|s| s.foot.then_some(if s.bars > 0.0 { -1.0 } else { 1.0 }));
+        self.other.step(other.as_ref(), foot, dt);
         self.says -= dt;
         if self.says <= 0.0 {
             self.said = Default::default();

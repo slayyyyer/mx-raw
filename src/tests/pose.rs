@@ -49,7 +49,7 @@ fn hands_hold_the_grips_and_boots_stand_on_the_pegs_wherever_the_body_goes() {
 
 #[test]
 fn limbs_stay_joined_and_keep_their_shape() {
-    let p = Pose::of(&state(2.02, 0.05, 0.3, 0.2, 0.2), &Limbs { out: [1.0, 0.0] }, 10.0, &|_, _| -9.0);
+    let p = Pose::of(&state(2.02, 0.05, 0.3, 0.2, 0.2), &Limbs { out: [1.0, 0.0], ..Default::default() }, 10.0, &|_, _| -9.0);
     for b in p.bones.iter().chain(&p.parts).chain([&p.head]) {
         assert!((b.matrix3.determinant() - 1.0).abs() < 1e-9 && (b.matrix3.transpose() * b.matrix3 - DMat3::IDENTITY).to_cols_array().iter().all(|v| v.abs() < 1e-9));
     }
@@ -77,28 +77,28 @@ fn elbows_point_out_and_knees_point_ahead() {
 fn a_foot_goes_out_beside_the_front_wheel_and_not_into_the_ground() {
     let s = state(2.02, 0.05, 0.2, 0.2, 0.2);
     let seen = |p: &Pose, k: usize, side: f64| s.turn.inverse() * (p.bones[4 + k].transform_point3(SOLE * DVec3::new(side, 1.0, 1.0)) - s.at);
-    let (on, out) = (Pose::of(&s, &Limbs::default(), 30.0, &|_, _| -9.0), Pose::of(&s, &Limbs { out: [0.0, 1.0] }, 30.0, &|_, _| -9.0));
+    let (on, out) = (Pose::of(&s, &Limbs::default(), 30.0, &|_, _| -9.0), Pose::of(&s, &Limbs { out: [0.0, 1.0], ..Default::default() }, 30.0, &|_, _| -9.0));
     assert!(seen(&out, 1, 1.0).z < seen(&on, 1, 1.0).z - 0.9 && seen(&out, 1, 1.0).x > seen(&on, 1, 1.0).x + 0.2);
     close(seen(&out, 0, -1.0), seen(&on, 0, -1.0), 1e-6);
-    let low = Pose::of(&s, &Limbs { out: [0.0, 1.0] }, 30.0, &|_, _| 8.8);
+    let low = Pose::of(&s, &Limbs { out: [0.0, 1.0], ..Default::default() }, 30.0, &|_, _| 8.8);
     assert!(low.bones[5].transform_point3(SOLE).y > 8.79);
 }
 
 #[test]
 fn limbs_take_a_moment_to_move() {
     let mut l = Limbs::default();
-    l.step(Some(-1.0), 0.05);
+    l.step(None, Some(-1.0), 0.05);
     assert!(l.out[0] > 0.1 && l.out[0] < 0.9 && l.out[1] == 0.0);
-    (0..20).for_each(|_| l.step(Some(-1.0), 0.05));
+    (0..20).for_each(|_| l.step(None, Some(-1.0), 0.05));
     assert_eq!(l.out, [1.0, 0.0]);
-    (0..20).for_each(|_| l.step(None, 0.05));
+    (0..20).for_each(|_| l.step(None, None, 0.05));
     assert_eq!(l.out, [0.0, 0.0]);
 }
 
 #[test]
 fn a_figure_can_be_taken_apart_into_its_joints_and_put_together_again() {
     let s = state(2.5, 0.6, 0.3, 0.2, 0.2);
-    let p = Pose::of(&s, &Limbs { out: [0.6, 0.0] }, 20.0, &|_, _| -9.0);
+    let p = Pose::of(&s, &Limbs { out: [0.6, 0.0], ..Default::default() }, 20.0, &|_, _| -9.0);
     let all = p.joints();
     let mut q = Pose::of(&state(2.02, 0.0, -0.3, 0.0, 0.0), &Limbs::default(), 0.0, &|_, _| -9.0);
     q.hang(&all);
@@ -111,4 +111,87 @@ fn a_figure_can_be_taken_apart_into_its_joints_and_put_together_again() {
     // and it faces the same way
     assert!((q.bones[8].matrix3 * DVec3::NEG_Z).dot(p.bones[8].matrix3 * DVec3::NEG_Z) > 0.99);
     assert!((q.bones[5].matrix3 * DVec3::NEG_Z).dot(p.bones[5].matrix3 * DVec3::NEG_Z) > 0.99);
+}
+
+/// A rider on a bike that stands level, leans or moves as `turn` says at each moment, and what is seen at the end.
+fn ridden(seconds: f64, turn: impl Fn(f64) -> DQuat, up: impl Fn(f64) -> f64) -> (State, Limbs) {
+    let (mut l, mut s) = (Limbs::default(), state(2.4, 0.5, 0.0, 0.2, 0.2));
+    for k in 0..=(seconds * 128.0) as usize {
+        let t = k as f64 / 128.0;
+        s.turn = turn(t);
+        s.rider = s.turn * DVec3::new(0.0, up(t), 0.5);
+        l.step(Some(&s), None, 1.0 / 128.0);
+    }
+    (s, l)
+}
+
+fn back(s: &State, l: &Limbs) -> DMat3 {
+    Pose::of(s, l, 30.0, &|_, _| -9.0).bones[8].matrix3
+}
+
+/// How far over the back is, to the right.
+fn over(m: DMat3) -> f64 {
+    f64::atan2(-m.x_axis.y, DVec3::new(m.y_axis.x, m.y_axis.y, m.y_axis.z).cross(m.x_axis).length() * (1.0 - m.x_axis.y * m.x_axis.y).sqrt())
+}
+
+#[test]
+fn a_bike_moves_about_under_its_rider() {
+    // thrown 0.5 over in a tenth of a second
+    let (s, l) = ridden(0.1, |t| DQuat::from_rotation_z(5.0 * t), |_| 2.4);
+    let stiff = over(back(&s, &Limbs::default()));
+    let loose = over(back(&s, &l));
+    assert!(loose.abs() < stiff.abs() - 0.2, "the back is {loose:.2} over, as good as the bike with {stiff:.2}");
+}
+
+#[test]
+fn the_back_stays_more_upright_than_a_leaning_bike() {
+    for lean in [-0.7, 0.7] {
+        let (s, l) = ridden(3.0, |_| DQuat::from_rotation_z(lean), |_| 2.4);
+        let (stiff, loose) = (over(back(&s, &Limbs::default())), over(back(&s, &l)));
+        assert!(loose * stiff > 0.0 && loose.abs() < stiff.abs() - 0.15 && loose.abs() > stiff.abs() - 0.4, "{loose:.2} of {stiff:.2}");
+    }
+}
+
+#[test]
+fn a_landing_bends_the_back_and_it_comes_up_again() {
+    let bow = |l: &Limbs, s: &State| -back(s, l).y_axis.z;
+    let sinks = |t: f64| 2.7 - 5.0 * t.clamp(0.0, 0.12);
+    let (s, l) = ridden(0.14, |_| DQuat::IDENTITY, sinks);
+    let (r, m) = ridden(3.0, |_| DQuat::IDENTITY, |_| sinks(1.0));
+    assert!(bow(&l, &s) > bow(&m, &r) + 0.08, "{} {}", bow(&l, &s), bow(&m, &r));
+    let (r, n) = ridden(3.5, |_| DQuat::IDENTITY, |_| sinks(1.0));
+    assert!((bow(&n, &r) - bow(&m, &r)).abs() < 1e-3, "it goes on swinging");
+}
+
+#[test]
+fn hands_and_boots_hold_on_however_the_back_bends() {
+    for sway in [DVec3::new(-0.6, 0.5, 0.5), DVec3::new(0.6, -0.5, 0.5), DVec3::new(0.6, 0.5, -0.5), DVec3::new(-0.6, 0.0, -0.5)] {
+        for (up, back, bars) in [(2.02, -0.2, 0.5), (2.66, 1.2, 0.0), (2.3, 1.2, -0.5), (2.66, 0.0, 0.3)] {
+            let p = Pose::of(&state(up, back, bars, 0.3, 0.3), &Limbs { sway, ..Default::default() }, 30.0, &|_, _| -9.0);
+            for (side, k) in [(-1.0, 0), (1.0, 1)] {
+                let m = DVec3::new(side, 1.0, 1.0);
+                close(p.bones[k].transform_point3(HAND * m), p.parts[UPPER].transform_point3(GRIP * m), 0.09);
+                close(p.bones[4 + k].transform_point3(SOLE * m), p.parts[FRAME].transform_point3(PEG * m), 0.07);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bike_put_somewhere_else_does_not_throw_its_rider_about() {
+    let (mut s, mut l) = ridden(3.0, |_| DQuat::IDENTITY, |_| 2.4);
+    let before = l.sway;
+    (s.at, s.turn) = (s.at + DVec3::X * 300.0, DQuat::from_rotation_y(2.0));
+    s.rider = s.turn * DVec3::new(0.0, 2.4, 0.5);
+    l.step(Some(&s), None, 1.0 / 128.0);
+    assert!(l.sway.distance(before) < 0.02, "{} {}", l.sway, before);
+}
+
+#[test]
+fn the_back_does_not_snap_when_an_arm_is_at_full_stretch() {
+    // the body goes back and the bars turn away, a little at a time
+    let limbs = Limbs { sway: DVec3::new(-0.3, 0.1, 0.1), ..Default::default() };
+    let at = |k: i32| { let x = k as f64 / 1000.0; let s = state(2.3 + 0.36 * x, 1.4 * x, -0.6 * x, 0.3, 0.3); (s.turn.inverse() * DQuat::from_mat3(&back(&s, &limbs))).normalize() };
+    let most = (0..1000).map(|k| at(k).angle_between(at(k + 1)).to_degrees()).fold(0.0, f64::max);
+    assert!(most < 0.6, "{most:.1} degrees at once");
 }

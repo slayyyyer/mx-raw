@@ -240,7 +240,7 @@ impl Ride {
         if let Some(f) = &mut self.fall {
             f.step(&self.ground, &self.free);
         }
-        self.limbs.step(self.bike.foot, STEP);
+        self.limbs.step(Some(&self.bike.state()), self.bike.foot, STEP);
         self.tracks();
         self.spray.step(&self.ground);
 
@@ -352,7 +352,7 @@ impl Ride {
     }
 
     fn riding(&self, part: f64) -> Pose {
-        Pose::of(&self.seen(part), &self.limbs, self.bike.go.length(), &|x, z| self.ground.height(x, z))
+        Pose::of(&self.seen(part), &self.limbs.between(part), self.bike.go.length(), &|x, z| self.ground.height(x, z))
     }
 
     /// The bike and its rider, on it or fallen off.
