@@ -1008,11 +1008,54 @@ fn a_helping_rider_brings_it_down_on_its_wheels() {
         b.at.y += 14.0;
         b.go.y = 8.0;
         b.turn *= DQuat::from_rotation_z(-0.5) * DQuat::from_rotation_x(0.45);
-        run(&mut b, &g, &NONE, 0.95);
+        run(&mut b, &g, &NONE, 1.15); // just before it touches
         let n = (b.turn * -DVec3::Z).y.asin();
         (b.lean().abs().to_degrees(), n.abs().to_degrees())
     };
     let (with, without) = (land(0.8), land(0.0));
     assert!(with.0 < 10.0 && with.1 < 12.0, "{with:?}");
     assert!(without.0 > 20.0 && without.1 > 12.0, "{without:?}");
+}
+
+#[test]
+fn a_helping_rider_corners_as_tight_as_the_lean_allows() {
+    let g = flat();
+    for speed in [20.0, 35.0, 50.0] {
+        let mut b = helped(0.8);
+        let all = steered(&mut b, &g, speed, 2.5, |_| 1.0);
+        let (lean, v, way) = (all.last().unwrap().1.to_radians(), b.go.length(), b.go.x.atan2(-b.go.z));
+        let ride = steered_on(&mut b, &g, speed, 0.25, 1.0);
+        let round = ride / (b.go.x.atan2(-b.go.z) - way).rem_euclid(std::f64::consts::TAU);
+        let needs = v * v / (32.0 * lean.tan());
+        assert!(round < needs * 2.0 && round > needs * 0.6, "{speed}: {round} feet around, leaning for {needs}");
+    }
+}
+
+/// Goes on, and gives how many feet.
+fn steered_on(b: &mut Bike, g: &Ground, speed: f64, seconds: f64, stick: f64) -> f64 {
+    (0..(seconds / STEP) as usize).map(|_| {
+        let gas = ((speed - b.go.length()) * 0.5 + 0.15).clamp(0.0, 1.0);
+        b.step(g, &Solid::default(), &Controls { throttle: gas, steer: stick, ..NONE });
+        b.go.length() * STEP
+    }).sum()
+}
+
+#[test]
+fn a_helping_rider_leaves_whips_to_the_player_until_it_comes_down() {
+    let g = flat();
+    let whip = |help: f64| {
+        let mut b = helped(help);
+        rolling(&mut b, &g, 50.0);
+        b.at.y += 25.0;
+        b.go.y = 20.0; // two seconds of flight
+        let (mut bars, mut lean): (f64, f64) = (0.0, 0.0);
+        for k in 0..(1.95 / STEP) as usize {
+            b.step(&g, &Solid::default(), &Controls { steer: if (k as f64) * STEP < 0.7 { 1.0 } else { 0.0 }, ..NONE });
+            if (k as f64) * STEP < 1.2 { (bars, lean) = (bars.max(b.bars.abs()), lean.max(b.lean().abs())); }
+        }
+        (bars.to_degrees(), lean.to_degrees(), b.lean().abs().to_degrees())
+    };
+    let (own, with) = (whip(0.0), whip(0.8));
+    assert!(with.0 > own.0 * 0.8 && with.1 > own.1 * 0.7, "as loose as without: {with:?} {own:?}");
+    assert!(with.2 < 15.0 && with.2 < own.2, "and straight when it lands: {with:?} {own:?}");
 }

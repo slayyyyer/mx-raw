@@ -213,6 +213,7 @@ pub struct Bike {
     shifted: f64, // seconds since
 }
 
+const FURTHEST: f64 = 0.95; // radians of lean
 const TIGHT: f64 = 11.0; // feet, the radius of the tightest corner a helping rider leans for
 
 /// Pushes of the rider: how hard, and how much less for each radian a second.
@@ -222,6 +223,7 @@ struct Help {
     nose: (f64, f64), // up
     yaw: (f64, f64), // to the left
     bars: (f64, f64), // to the left
+    own: f64, // how much is left of what the stick and the handling settings do to them
 }
 
 /// A weight at a point of the bike, and how it goes along as something moves.
@@ -796,6 +798,9 @@ impl Bike {
         let want = if s.reverse { c.steer } else { -c.steer };
         // the same way at any speed, so at a walk the bike seems to steer the wrong way round, as it does in the simulator
         let own = s.direct * want + (1.0 - s.direct) * ((want * 1.05 - lean) / 0.35).clamp(-1.0, 1.0);
+        // a rider who helps stops pushing once it leans as far as the stick, or it would never go round the corner
+        let goal = ((want * Self::furthest(v) - lean) / 0.35).clamp(-1.0, 1.0);
+        let own = if self.rolls[0] < 0.06 { own + (goal - own) * s.help } else { own };
         let mut t = s.strength * own;
         if self.rolls[0] < STEP {
             let slow = if v < s.slow.0 { s.slow.1 } else { 1.0 };
@@ -808,17 +813,24 @@ impl Bike {
         t.clamp(-s.most, s.most)
     }
 
+    /// How far over a helping rider goes at a speed.
+    fn furthest(v: f64) -> f64 {
+        (v * v / (32.0 * TIGHT)).atan().min(FURTHEST)
+    }
+
     /// What the rider does without being told, which the simulator leaves to the player: feet times pounds about the bike's own
     /// axes and on the bars. No recording shows it. It was chosen by how people with a gamepad ride: they see late, and point the
-    /// stick where they want to go.
+    /// stick where they want to go. It holds the bike loosely: bars, rear wheel and flight are its own until a fall is near.
     fn helps(&self, g: &Ground, c: &Controls) -> Help {
         let (v, lean, want) = (self.go.length(), self.lean(), if self.setup.reverse { c.steer } else { -c.steer });
         let flies = self.rolls[0].min(self.rolls[1]) > 0.06;
         let back = self.turn.inverse();
         // the ground it is over, or the one it will come down on
         let (mut at, mut go) = (self.at, self.go);
+        let mut left = 0.0; // seconds until then
         if flies {
             for _ in 0..60 {
+                left += 0.05;
                 (at, go) = (at + go * 0.05, go - DVec3::Y * 1.6);
                 if at.y < g.height(at.x, at.z) + 2.0 { break; }
             }
@@ -826,27 +838,34 @@ impl Bike {
         let up = back * g.normal(at.x, at.z);
         let nose = f64::atan2(-up.z, up.y); // how much further up it points than the ground
         if flies {
-            // upright, along the flight, and with both wheels to the ground, unless the stick says otherwise
+            // free at first; before it lands upright, along the flight, and with both wheels to the ground
+            let near = smooth((0.55 - left) / 0.35);
+            // and caught when it turns over
+            let soon = lean - self.spin.z * 0.2;
+            let caught = near.max(smooth((soon.abs() - 0.8) / 0.5));
             let way = back * self.go;
             let off = if way.z < -5.0 { f64::atan2(-way.x, -way.z) } else { 0.0 };
             return Help {
-                roll: (1500.0 * (0.45 * want - lean).clamp(-0.8, 0.8), 300.0), nose: (1500.0 * (0.05 + 0.3 * c.lean - nose).clamp(-0.6, 0.6), 350.0),
-                yaw: (400.0 * off.clamp(-0.6, 0.6), 160.0), bars: (60.0 * (off - self.bars), 4.0),
+                roll: (caught * 1500.0 * (0.4 * want - lean).clamp(-0.8, 0.8), caught * 300.0), nose: (near * 1500.0 * (0.05 + 0.3 * c.lean - nose).clamp(-0.6, 0.6), near * 350.0),
+                yaw: (near * 400.0 * off.clamp(-0.6, 0.6), near * 160.0), bars: (near * 60.0 * (off - self.bars), near * 4.0), own: 1.0 - near,
             };
         }
         // as far over as the stick, but no further than for the tightest corner there is at this speed
-        let to = want * (v * v / (32.0 * TIGHT)).atan().min(0.95);
+        let to = want * Self::furthest(v);
         // the bars where this lean needs them, or where the stick points at a walk
         let (walks, needs) = (-want * LOCK * 0.8, -(32.0 * 4.9 * lean.sin() / (v * v * 0.88).max(1.0)).clamp(-LOCK, LOCK));
         let bars = walks + (needs - walks) * smooth((v - 5.0) / 12.0);
-        let turns = -32.0 * lean.clamp(-1.0, 1.0).tan() / v.max(12.0) * (self.turn * DVec3::Y).y;
-        let holds = 260.0 * smooth((v - 3.0) / 17.0);
+        // where it will be in a moment, if that is too far
+        let soon = lean - self.spin.z * 0.25;
+        let past = (soon - FURTHEST).max(0.0) + (soon + FURTHEST).min(0.0);
+        // with nothing under the wheels it would only spin the bike
+        let stands = if self.load[0] + self.load[1] > 0.0 { 1.0 } else { 0.0 };
         // and neither over backwards nor over the bars
         let (high, low) = ((nose - 0.45).max(0.0), (nose + 0.3).min(0.0));
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
         Help {
-            roll: (4200.0 * (to - lean).clamp(-0.7, 0.7), 700.0), nose: (-2500.0 * tips, if tips != 0.0 { 300.0 } else { 0.0 }),
-            yaw: (holds * turns.clamp(-3.0, 3.0), holds), bars: (260.0 * (bars - self.bars).clamp(-0.5, 0.5), 14.0),
+            roll: (stands * (2200.0 * (to - lean).clamp(-0.7, 0.7) - 5000.0 * past.clamp(-0.6, 0.6)), if past != 0.0 { 650.0 } else { 250.0 }), nose: (-2500.0 * tips, if tips != 0.0 { 300.0 } else { 0.0 }),
+            yaw: (0.0, 0.0), bars: (60.0 * (bars - self.bars).clamp(-0.5, 0.5), 2.0), own: 0.7,
         }
     }
 
@@ -943,7 +962,7 @@ impl Bike {
         let (mut t, mut stiff) = (400.0 * soft + 6000.0 * hard, if soft != 0.0 { 400.0 } else { 0.0 } + if hard != 0.0 { 6000.0 } else { 0.0 });
         let help = if self.empty || self.lead.is_some() { 0.0 } else { set.help };
         let helps = if help > 0.0 { self.helps(g, c) } else { Help::default() };
-        t -= if self.empty { 0.0 } else { self.push_on_bars(c) * (1.0 - help) + helps.bars.0 * help };
+        t -= if self.empty { 0.0 } else { self.push_on_bars(c) * (1.0 - help * (1.0 - helps.own)) + helps.bars.0 * help };
         // rolling over, the spinning front wheel turns a real bike's bars into the roll. In the simulator it does not
         let (sr, cr) = RAKE.sin_cos();
         let wheel = s.rotors.iter().find(|r| r.ways[1].0 == FRONT).map_or(0.0, |r| r.round);

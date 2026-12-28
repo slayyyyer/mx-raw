@@ -27,6 +27,7 @@ fn main() {
         }
         let Some(t) = &track else { continue };
         c.set("bike", &f.bike);
+        c.set("rider_help", "0"); // where it says nothing there was none yet
         f.settings.iter().for_each(|(k, v)| c.set(k, &v.to_string()));
         args.iter().filter_map(|a| a.split_once('=')).filter(|a| !["last", "from"].contains(&a.0)).for_each(|(k, v)| c.set(k, v));
         let mut r = Ride::new(t, &c);
