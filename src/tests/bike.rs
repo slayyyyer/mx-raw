@@ -1059,3 +1059,131 @@ fn a_helping_rider_leaves_whips_to_the_player_until_it_comes_down() {
     assert!(with.0 > own.0 * 0.8 && with.1 > own.1 * 0.7, "as loose as without: {with:?} {own:?}");
     assert!(with.2 < 15.0 && with.2 < own.2, "and straight when it lands: {with:?} {own:?}");
 }
+
+/// A bowl whose inside leans 38 degrees toward its middle, from 40 feet out to 70.
+fn bowl() -> Ground {
+    ground(|x, z| { let far = DVec2::new(x - 512.0, z - 512.0).length(); 10.0 + 0.78 * (far - 40.0).clamp(0.0, 40.0) })
+}
+
+#[test]
+fn a_helping_rider_leans_into_a_berm_as_far_as_it_holds() {
+    // round it to the left at 50 ft/s, which takes 1.5 g: the lean for that is 56 degrees, past what flat dirt holds
+    let g = bowl();
+    let mut b = helped(0.8);
+    b.place(&g, DVec2::new(512.0 + 39.0, 512.0), 0.0);
+    run(&mut b, &g, &NONE, 0.3);
+    b.push(50.0);
+    let (mut most, mut widest) = (0.0f64, 0.0f64);
+    for _ in 0..(3.0 / STEP) as usize {
+        let gas = ((50.0 - b.go.length()) * 0.5 + 0.2).clamp(0.0, 1.0);
+        b.step(&g, &Solid::default(), &Controls { throttle: gas, steer: -1.0, ..NONE });
+        most = most.max(b.lean().abs());
+        widest = widest.max(DVec2::new(b.at.x - 512.0, b.at.z - 512.0).length());
+    }
+    assert!(most > 1.05 && most < 1.4, "it leans {:.0} degrees", most.to_degrees());
+    assert!(widest < 72.0, "it runs {widest:.0} ft out of a bowl of 80");
+}
+
+/// Flies level for a second and a half, and gives how it went: lean, nose to the right of its flight, and how fast it pitched.
+fn flown(b: &mut Bike, g: &Ground, up: f64, stick: impl Fn(f64) -> f64) -> Vec<(f64, f64, f64)> {
+    rolling(b, g, 50.0);
+    b.at.y += 5.0;
+    b.turn = DQuat::from_rotation_x(up);
+    b.go = DVec3::new(0.0, 22.0, -50.0);
+    b.load = [0.0; 2];
+    let mut o = vec![];
+    while b.load[0] + b.load[1] == 0.0 && o.len() < 400 {
+        b.step(g, &Solid::default(), &Controls { steer: stick(o.len() as f64 * STEP), ..NONE });
+        let w = b.turn.inverse() * b.go;
+        o.push((b.lean(), f64::atan2(-w.x, -w.z), b.spin.x));
+    }
+    o
+}
+
+#[test]
+fn the_stick_whips_a_bike_and_letting_go_brings_it_back() {
+    let g = flat();
+    for side in [-1.0, 1.0] {
+        let way = |t: f64| if t < 0.75 { side } else { 0.0 };
+        let o = flown(&mut helped(0.8), &g, 0.0, way);
+        let (lean, nose) = o.iter().fold((0.0f64, 0.0f64), |m, r| (m.0.max((r.0 * o[60].0.signum()).abs()), m.1.max(r.1.abs())));
+        assert!(lean > 0.45 && nose > 0.5, "leans {:.0} and turns {:.0} degrees", lean.to_degrees(), nose.to_degrees());
+        assert!(o[80].0 * o[80].1 > 0.0, "the nose goes the way it leans");
+        let end = o.last().unwrap();
+        assert!(end.0.abs() < 0.2 && end.1.abs() < 0.2, "it lands leaning {:.0} and {:.0} degrees sideways", end.0.to_degrees(), end.1.to_degrees());
+    }
+}
+
+#[test]
+fn a_helping_rider_brings_the_nose_down_gently() {
+    let g = flat();
+    let o = flown(&mut helped(0.8), &g, 0.5, |_| 0.0);
+    let fast = o.iter().map(|r| r.2.abs()).fold(0.0, f64::max);
+    assert!(fast < 1.0, "the nose goes round at {fast:.1} radians a second");
+}
+
+#[test]
+fn a_brake_grabbed_in_the_air_does_not_put_a_helped_bike_on_its_nose() {
+    let g = flat();
+    let lowest = |help: f64| {
+        let mut b = helped(help);
+        rolling(&mut b, &g, 55.0);
+        b.at.y += 10.0;
+        b.go.y = 40.0; // two and a half seconds of flight
+        let mut low = 0.0f64;
+        for k in 0..(2.4 / STEP) as usize {
+            b.step(&g, &Solid::default(), &Controls { front: 1.0, rear: if k < 60 { 1.0 } else { 0.0 }, ..NONE });
+            low = low.min((b.turn * -DVec3::Z).y.asin().to_degrees());
+        }
+        (low, (b.turn * -DVec3::Z).y.asin().to_degrees())
+    };
+    let (own, with) = (lowest(0.0), lowest(0.8));
+    assert!(own.0 < -60.0, "without help it goes on turning: {own:?}");
+    assert!(with.0 > -40.0 && with.0 < -8.0, "with help it dips and no more: {with:?}");
+    assert!(with.1.abs() < 17.0, "and is near enough level to land: {with:?}");
+}
+
+#[test]
+fn a_helping_rider_catches_a_slide_before_the_rear_comes_round() {
+    let g = flat();
+    let slid = |help: f64| {
+        let mut b = helped(help);
+        steered(&mut b, &g, 45.0, 0.5, |_| 1.0);
+        b.spin.y += b.lean().signum() * -5.0; // kicked out, as by a bump
+        let mut most = 0.0f64;
+        while b.go.length() > 12.0 && b.lean().abs() < 1.45 {
+            b.step(&g, &Solid::default(), &Controls { rear: 1.0, steer: 1.0, ..NONE });
+            let w = b.turn.inverse() * b.go;
+            most = most.max(f64::atan2(w.x, -w.z).abs().to_degrees());
+        }
+        most
+    };
+    let most = slid(0.8);
+    assert!((25.0..62.0).contains(&most), "with the rear wheel locked in a corner it slides {most:.0} degrees");
+}
+
+#[test]
+fn a_helping_rider_does_not_put_every_landing_right() {
+    let g = flat();
+    let land = |turn: DQuat| {
+        let mut b = helped(0.8);
+        rolling(&mut b, &g, 45.0);
+        b.at.y += 14.0;
+        b.go.y = 8.0;
+        b.turn *= turn;
+        run(&mut b, &g, &NONE, 1.15);
+        (b.lean().abs().to_degrees(), (b.turn * -DVec3::Z).y.asin().to_degrees())
+    };
+    // a little crooked stays the player's
+    let (lean, nose) = (land(DQuat::from_rotation_z(-0.13)).0, land(DQuat::from_rotation_x(0.2)).1);
+    assert!((4.0..12.0).contains(&lean) && (4.0..16.0).contains(&nose), "leans {lean:.0}, nose {nose:.0} degrees up");
+}
+
+#[test]
+fn a_helping_rider_leans_well_over_in_slow_corners_too() {
+    // recorded at 15 ft/s: 37 degrees in the middle, 63 at most
+    let g = flat();
+    let all = steered(&mut helped(0.8), &g, 15.0, 2.0, |_| 1.0);
+    let lean = all.last().unwrap().1;
+    assert!((38.0..50.0).contains(&lean), "{lean:.0} degrees at 15 ft/s");
+}

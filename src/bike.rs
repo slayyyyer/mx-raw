@@ -209,12 +209,14 @@ pub struct Bike {
     slid: [Option<DVec2>; 2], // which way each tyre slid over the ground a moment ago, ahead and to the right
     land: f64, // how far landing damping has come up
     calm: f64, // seconds on the ground
+    bank: f64, // how far the ground under it falls away to the right, radians, over the last moments
     held: f64, // seconds for which the foot stays out yet
     shifted: f64, // seconds since
 }
 
 const FURTHEST: f64 = 0.95; // radians of lean
-const TIGHT: f64 = 11.0; // feet, the radius of the tightest corner a helping rider leans for
+const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
+const TIGHT: f64 = 7.0; // feet, the radius of the tightest corner a helping rider leans for
 
 /// Pushes of the rider: how hard, and how much less for each radian a second.
 #[derive(Clone, Copy, Default)]
@@ -410,7 +412,7 @@ impl Bike {
         Bike {
             engine: Engine::of(name), setup, at: DVec3::ZERO, turn: DQuat::IDENTITY, go: DVec3::ZERO, spin: DVec3::ZERO, bars: 0.0, fork: 0.0, arm: LOW, rider: DVec2::new(SEAT, 0.5),
             wheels: [0.0; 2], rates: [0.0; N - 6], gear: Some(1), load: [0.0; 2], prints: vec![], foot: None, hand: 0.0, gas: 0.0, hit: [0.0; 2], empty: false, body: Body::default(), lead: None,
-            hold: [0.0; 2], rolls: [9.0; 2], slid: [None; 2], land: 0.0, calm: 0.0, held: 0.0, shifted: 9.0,
+            hold: [0.0; 2], rolls: [9.0; 2], slid: [None; 2], land: 0.0, calm: 0.0, bank: 0.0, held: 0.0, shifted: 9.0,
         }
     }
 
@@ -799,7 +801,7 @@ impl Bike {
         // the same way at any speed, so at a walk the bike seems to steer the wrong way round, as it does in the simulator
         let own = s.direct * want + (1.0 - s.direct) * ((want * 1.05 - lean) / 0.35).clamp(-1.0, 1.0);
         // a rider who helps stops pushing once it leans as far as the stick, or it would never go round the corner
-        let goal = ((want * Self::furthest(v) - lean) / 0.35).clamp(-1.0, 1.0);
+        let goal = ((want * self.furthest(want.signum()) - lean) / 0.35).clamp(-1.0, 1.0);
         let own = if self.rolls[0] < 0.06 { own + (goal - own) * s.help } else { own };
         let mut t = s.strength * own;
         if self.rolls[0] < STEP {
@@ -813,9 +815,23 @@ impl Bike {
         t.clamp(-s.most, s.most)
     }
 
-    /// How far over a helping rider goes at a speed.
-    fn furthest(v: f64) -> f64 {
-        (v * v / (32.0 * TIGHT)).atan().min(FURTHEST)
+    /// How far over the bike can go to one side, 1 for the right: further into a berm, which holds it.
+    fn limit(&self, side: f64) -> f64 {
+        (FURTHEST + (self.bank * side).max(0.0)).min(1.3)
+    }
+
+    /// How far over a helping rider goes to that side at a speed.
+    pub fn furthest(&self, side: f64) -> f64 {
+        (self.go.length_squared() / (32.0 * TIGHT)).atan().min(self.limit(side))
+    }
+
+    /// How the ground lies under both wheels, across the way it goes.
+    fn feels(&mut self, g: &Ground) {
+        let ahead = self.turn * DVec3::NEG_Z;
+        let ahead = DVec2::new(ahead.x, ahead.z).normalize_or_zero();
+        let n: DVec3 = [-2.0, 2.0].map(|far| g.normal(self.at.x + ahead.x * far, self.at.z + ahead.y * far)).iter().sum();
+        let bank = f64::atan2(n.x * -ahead.y + n.z * ahead.x, n.y);
+        self.bank += (bank - self.bank) * STEP / 0.08;
     }
 
     /// What the rider does without being told, which the simulator leaves to the player: feet times pounds about the bike's own
@@ -839,33 +855,45 @@ impl Bike {
         let nose = f64::atan2(-up.z, up.y); // how much further up it points than the ground
         if flies {
             // free at first; before it lands upright, along the flight, and with both wheels to the ground
-            let near = smooth((0.55 - left) / 0.35);
+            let near = smooth((0.65 - left) / 0.35);
             // and caught when it turns over
             let soon = lean - self.spin.z * 0.2;
             let caught = near.max(smooth((soon.abs() - 0.8) / 0.5));
             let way = back * self.go;
             let off = if way.z < -5.0 { f64::atan2(-way.x, -way.z) } else { 0.0 };
+            // to be there just before it touches, at an even pace; a little crooked stays the player's
+            let pace = |off: f64, most: f64| ((off - off.clamp(-CROOKED, CROOKED)) / (left - 0.05).max(0.12)).clamp(-most, most);
+            // until then the stick lays it over with the nose the same way, as whips go
+            // the nose follows gas and brakes, but not until it is over
+            let tips = smooth(((nose + self.spin.x * 0.3).abs() - 0.45) / 0.35);
+            let (whips, early) = ((1.0 - caught) * want.abs(), tips.max(smooth((0.95 - left) / 0.4)));
             return Help {
-                roll: (caught * 1500.0 * (0.4 * want - lean).clamp(-0.8, 0.8), caught * 300.0), nose: (near * 1500.0 * (0.05 + 0.3 * c.lean - nose).clamp(-0.6, 0.6), near * 350.0),
-                yaw: (near * 400.0 * off.clamp(-0.6, 0.6), near * 160.0), bars: (near * 60.0 * (off - self.bars), near * 4.0), own: 1.0 - near,
+                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (0.75 * want - lean), caught * 400.0 + whips * 170.0),
+                nose: (early * 450.0 * pace(0.05 + 0.3 * c.lean - nose, 1.5), early * 450.0),
+                yaw: (near * 400.0 * pace(off, 3.0) + whips * 900.0 * (off - 0.75 * want), near * 400.0 + whips * 260.0),
+                bars: (near * 60.0 * (off - self.bars), near * 4.0), own: 1.0 - near,
             };
         }
         // as far over as the stick, but no further than for the tightest corner there is at this speed
-        let to = want * Self::furthest(v);
+        let to = want * self.furthest(want.signum());
         // the bars where this lean needs them, or where the stick points at a walk
-        let (walks, needs) = (-want * LOCK * 0.8, -(32.0 * 4.9 * lean.sin() / (v * v * 0.88).max(1.0)).clamp(-LOCK, LOCK));
-        let bars = walks + (needs - walks) * smooth((v - 5.0) / 12.0);
+        let (walks, needs) = (-want * LOCK * 0.8, -(32.0 * 4.9 * lean.clamp(-1.35, 1.35).tan() * (lean - self.bank).cos() / (v * v * 0.88).max(1.0)).clamp(-LOCK, LOCK));
+        // and into a slide, which is caught before the rear comes round
+        let way = back * self.go;
+        let off = f64::atan2(-way.x, -way.z.min(-1.0));
+        let bars = walks + ((needs + off).clamp(-LOCK, LOCK) - walks) * smooth((v - 5.0) / 12.0);
         // where it will be in a moment, if that is too far
         let soon = lean - self.spin.z * 0.25;
-        let past = (soon - FURTHEST).max(0.0) + (soon + FURTHEST).min(0.0);
+        let past = (soon - self.limit(1.0)).max(0.0) + (soon + self.limit(-1.0)).min(0.0);
         // with nothing under the wheels it would only spin the bike
         let stands = if self.load[0] + self.load[1] > 0.0 { 1.0 } else { 0.0 };
+        let slides = stands * smooth((off.abs() - 0.3) / 0.4) * smooth((v - 6.0) / 8.0);
         // and neither over backwards nor over the bars
         let (high, low) = ((nose - 0.45).max(0.0), (nose + 0.3).min(0.0));
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
         Help {
             roll: (stands * (2200.0 * (to - lean).clamp(-0.7, 0.7) - 5000.0 * past.clamp(-0.6, 0.6)), if past != 0.0 { 650.0 } else { 250.0 }), nose: (-2500.0 * tips, if tips != 0.0 { 300.0 } else { 0.0 }),
-            yaw: (0.0, 0.0), bars: (60.0 * (bars - self.bars).clamp(-0.5, 0.5), 2.0), own: 0.7,
+            yaw: (slides * 1400.0 * off.clamp(-0.8, 0.8), slides * 250.0), bars: (60.0 * (bars - self.bars).clamp(-0.5, 0.5), 2.0), own: 0.7,
         }
     }
 
@@ -901,6 +929,7 @@ impl Bike {
     /// One tick of 1/128 s.
     pub fn step(&mut self, g: &Ground, solid: &Solid, c: &Controls) {
         self.habits(c);
+        self.feels(g);
         self.prints.clear();
         self.hit = [0.0; 2];
         let mut load = [0.0; 2];
