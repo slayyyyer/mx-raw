@@ -3,6 +3,7 @@ uniform bool turns = false; // to the camera, as a flat picture of a tree does
 instance uniform vec4 tint = vec4(1.0);
 uniform float leaves = 0.0; // how much sun comes through
 uniform float lift = 1.0; // for trees painted too dark
+uniform bool lively = false; // somebody who watches, and does not stand still
 uniform bool sways = false; // in the wind, as trees and bushes do
 
 void vertex() {
@@ -21,6 +22,13 @@ void vertex() {
 		vec3 back = normalize(vec3(INV_VIEW_MATRIX[2].x, 0.0, INV_VIEW_MATRIX[2].z) + vec3(0.0, 0.0, 0.0001));
 		vec3 across = cross(vec3(0.0, 1.0, 0.0), back);
 		vec3 q = vec3(VERTEX.x * length(MODEL_MATRIX[0].xyz), VERTEX.y * length(MODEL_MATRIX[1].xyz), 0.0);
+		if (lively) {
+			// from foot to foot, and now and then a hop, everybody in their own time
+			vec2 own = fract(sin(vec2(dot(MODEL_MATRIX[3].xz, vec2(12.99, 78.23)), dot(MODEL_MATRIX[3].xz, vec2(39.35, 11.13)))) * 4375.5);
+			q.x += q.y * 0.022 * sin(TIME * (1.1 + own.x) + own.y * 6.3);
+			float now = smoothstep(0.72, 0.8, sin(TIME * (0.35 + 0.25 * own.y) + own.x * 6.3 + MODEL_MATRIX[3].x * 0.05));
+			q.y += now * 0.55 * abs(sin(TIME * (5.5 + own.x) + own.y * 6.3));
+		}
 		VERTEX = (inverse(MODEL_MATRIX) * vec4(MODEL_MATRIX[3].xyz + across * q.x + vec3(0.0, q.y, 0.0), 1.0)).xyz;
 		NORMAL = normalize(inverse(mat3(MODEL_MATRIX)) * vec3(0.0, 1.0, 0.0));
 	}

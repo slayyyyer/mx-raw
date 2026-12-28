@@ -225,7 +225,7 @@ struct Help {
     nose: (f64, f64), // up
     yaw: (f64, f64), // to the left
     bars: (f64, f64), // to the left
-    own: f64, // how much is left of what the stick and the handling settings do to them
+    less: f64, // how much is gone of what the stick and the handling settings do to them
 }
 
 /// A weight at a point of the bike, and how it goes along as something moves.
@@ -839,6 +839,8 @@ impl Bike {
     /// stick where they want to go. It holds the bike loosely: bars, rear wheel and flight are its own until a fall is near.
     fn helps(&self, g: &Ground, c: &Controls) -> Help {
         let (v, lean, want) = (self.go.length(), self.lean(), if self.setup.reverse { c.steer } else { -c.steer });
+        // how much the rider steers for the player, and how much they keep it from falling
+        let (help, catch) = (self.setup.help, self.setup.catches());
         let flies = self.rolls[0].min(self.rolls[1]) > 0.06;
         let back = self.turn.inverse();
         // the ground it is over, or the one it will come down on
@@ -867,11 +869,14 @@ impl Bike {
             // the nose follows gas and brakes, but not until it is over
             let tips = smooth(((nose + self.spin.x * 0.3).abs() - 0.45) / 0.35);
             let (whips, early) = ((1.0 - caught) * want.abs(), tips.max(smooth((0.95 - left) / 0.4)));
+            // the bars are held firmly then, whatever the stick says, or they come down at the stop and throw it over
+            let holds = near * (catch * 2.0).min(1.0);
+            let (caught, early, near, whips) = (caught * catch, early * catch, near * catch, whips * help);
             return Help {
                 roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (0.75 * want - lean), caught * 400.0 + whips * 170.0),
                 nose: (early * 450.0 * pace(0.05 + 0.3 * c.lean - nose, 1.5), early * 450.0),
-                yaw: (near * 400.0 * pace(off, 3.0) + whips * 900.0 * (off - 0.75 * want), near * 400.0 + whips * 260.0),
-                bars: (near * 60.0 * (off - self.bars), near * 4.0), own: 1.0 - near,
+                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - 0.75 * want), near * 550.0 + whips * 260.0),
+                bars: (holds * 120.0 * (off - self.bars), holds * 8.0), less: holds,
             };
         }
         // as far over as the stick, but no further than for the tightest corner there is at this speed
@@ -892,8 +897,9 @@ impl Bike {
         let (high, low) = ((nose - 0.45).max(0.0), (nose + 0.3).min(0.0));
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
         Help {
-            roll: (stands * (2200.0 * (to - lean).clamp(-0.7, 0.7) - 5000.0 * past.clamp(-0.6, 0.6)), if past != 0.0 { 650.0 } else { 250.0 }), nose: (-2500.0 * tips, if tips != 0.0 { 300.0 } else { 0.0 }),
-            yaw: (slides * 1400.0 * off.clamp(-0.8, 0.8), slides * 250.0), bars: (60.0 * (bars - self.bars).clamp(-0.5, 0.5), 2.0), own: 0.7,
+            roll: (stands * (help * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 5000.0 * past.clamp(-0.6, 0.6)), help * 250.0 + if past != 0.0 { catch * 400.0 } else { 0.0 }),
+            nose: (-catch * 2500.0 * tips, if tips != 0.0 { catch * 300.0 } else { 0.0 }),
+            yaw: (help * slides * 1400.0 * off.clamp(-0.8, 0.8), help * slides * 250.0), bars: (help * 60.0 * (bars - self.bars).clamp(-0.5, 0.5), help * 2.0), less: help * 0.3,
         }
     }
 
@@ -991,7 +997,7 @@ impl Bike {
         let (mut t, mut stiff) = (400.0 * soft + 6000.0 * hard, if soft != 0.0 { 400.0 } else { 0.0 } + if hard != 0.0 { 6000.0 } else { 0.0 });
         let help = if self.empty || self.lead.is_some() { 0.0 } else { set.help };
         let helps = if help > 0.0 { self.helps(g, c) } else { Help::default() };
-        t -= if self.empty { 0.0 } else { self.push_on_bars(c) * (1.0 - help * (1.0 - helps.own)) + helps.bars.0 * help };
+        t -= if self.empty { 0.0 } else { self.push_on_bars(c) * (1.0 - helps.less) + helps.bars.0 };
         // rolling over, the spinning front wheel turns a real bike's bars into the roll. In the simulator it does not
         let (sr, cr) = RAKE.sin_cos();
         let wheel = s.rotors.iter().find(|r| r.ways[1].0 == FRONT).map_or(0.0, |r| r.round);
@@ -1008,13 +1014,13 @@ impl Bike {
         let drag = set.bar_damping + if hard != 0.0 { 60.0 } else { 0.0 };
         match self.lead.and_then(|l| l.bars) {
             Some(b) => spring(BAR, 1.0, (3000.0 * (self.bars - b.0), 3000.0), (80.0 * (was[BAR] - b.1), 80.0)),
-            None => spring(BAR, 1.0, (t, stiff), ((drag + helps.bars.1 * help) * was[BAR], drag + helps.bars.1 * help)),
+            None => spring(BAR, 1.0, (t, stiff), ((drag + helps.bars.1) * was[BAR], drag + helps.bars.1)),
         }
         if help > 0.0 {
             for (n, by, (force, drag)) in [(3, 1.0, helps.nose), (4, 1.0, helps.yaw), (5, -1.0, helps.roll)] {
                 let mut way = [0.0; N];
                 way[n] = by;
-                pulls.push(Pull { way, force: force * help, drag: drag * help });
+                pulls.push(Pull { way, force, drag });
             }
         }
         if let Some(to) = self.lead.and_then(|l| l.wheels) {

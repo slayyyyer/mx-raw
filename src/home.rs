@@ -32,7 +32,7 @@ fn fits(name: &str) -> bool {
 /// Settings that say nothing of the rider's help come from the simulator, or from before there was any.
 fn helped(mut c: Config) -> Config {
     if !c.keys().any(|k| k == "rider_help") {
-        c.set("rider_help", "80");
+        c.set("rider_help", "20");
     }
     c
 }

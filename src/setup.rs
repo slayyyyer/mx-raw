@@ -107,6 +107,12 @@ pub struct Setup {
 }
 
 impl Setup {
+    /// How much a helping rider does against falling, 0 to 1: soon much more than they steer, so that the bike is the
+    /// player's until it goes wrong. Three times as much took three of four falls away and left it as loose.
+    pub fn catches(&self) -> f64 {
+        self.help.max((self.help * 3.0).min(0.8))
+    }
+
     pub fn of(c: &Config) -> Setup {
         let n = |k: &str| c.num(k);
         let turn = |k: &str| c.num(k).to_radians();

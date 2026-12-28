@@ -1187,3 +1187,37 @@ fn a_helping_rider_leans_well_over_in_slow_corners_too() {
     let lean = all.last().unwrap().1;
     assert!((38.0..50.0).contains(&lean), "{lean:.0} degrees at 15 ft/s");
 }
+
+#[test]
+fn a_rider_who_helps_little_still_lands_with_the_bars_straight() {
+    // from kept falls: the stick held over in the air, the bars at the stop, and thrown over as it came down
+    let g = flat();
+    let land = |help: f64| {
+        let mut b = helped(help);
+        let o = flown(&mut b, &g, 0.0, |_| 1.0);
+        let w = b.turn.inverse() * b.go;
+        ((b.bars - f64::atan2(-w.x, -w.z)).abs().to_degrees(), o.last().unwrap().0.abs().to_degrees())
+    };
+    let (own, with) = (land(0.0), land(0.2));
+    assert!(own.0 > 30.0, "{own:?}");
+    assert!(with.0 < 25.0 && with.1 < 35.0, "well clear of the stop at 45: {with:?}");
+}
+
+#[test]
+fn a_rider_who_helps_little_does_not_let_it_tip_over_slowly() {
+    let g = flat();
+    let far = |help: f64, speed: f64| steered(&mut helped(help), &g, speed, 3.0, |_| 1.0).iter().map(|a| a.1).fold(0.0, f64::max);
+    for speed in [22.0, 32.0, 50.0] {
+        let (own, with) = (far(0.0, speed), far(0.2, speed));
+        assert!(own > 75.0 && with < 70.0, "{speed}: {own:.0} {with:.0}");
+    }
+}
+
+#[test]
+fn a_rider_who_helps_little_leaves_the_steering_to_the_player() {
+    let g = flat();
+    let lean = |help: f64| steered(&mut helped(help), &g, 35.0, 0.3, |_| 0.5).last().unwrap().1;
+    let (own, little, much) = (lean(0.0), lean(0.2), lean(0.8));
+    assert!((little - own).abs() < (much - own).abs() * 0.5, "{own:.1} {little:.1} {much:.1}");
+    assert!(Setup { help: 0.0, ..setup("") }.catches() == 0.0, "none at all is the simulator's bike");
+}

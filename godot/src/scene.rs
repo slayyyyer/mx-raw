@@ -21,7 +21,7 @@ use rutline::ride::Ride;
 use rutline::track::{Pic, Track, BACKDROP};
 use rutline::view::ahead_of;
 
-use crate::dust::{cloud, colour, soiled, Dust};
+use crate::dust::{cloud, colour, earth, soiled, Dust};
 use crate::grass::Grass;
 use crate::ground::{Ground, Ready};
 use crate::make::{chain, image, linear, texture, v3, Full};
@@ -243,10 +243,10 @@ impl Scene {
         // back at the start it is clean again
         let was = if went < 0.0 { 0.0 } else { self.mud.0 };
         self.mud = (if b.load[1] > 0.0 { soiled(was, b.go.length() * went.clamp(0.0, 0.1)) } else { was }, p.ride.time);
+        let mut rs = RenderingServer::singleton();
+        rs.global_shader_parameter_set("mud_colour", &Vector3::from_array(earth(under).map(linear)).to_variant());
         if !left_out(&self.without, "mud") {
-            let mut rs = RenderingServer::singleton();
             rs.global_shader_parameter_set("mud", &(self.mud.0 as f32).to_variant());
-            rs.global_shader_parameter_set("mud_colour", &Vector3::from_array(under.map(linear)).to_variant());
             rs.global_shader_parameter_set("mud_from", &v3(p.ride.pose(p.part()).parts[REAR].translation - DVec3::Y).to_variant());
         }
         if !left_out(&self.without, "dust") {

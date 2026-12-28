@@ -49,6 +49,14 @@ fn dry([r, g, b]: [f32; 3]) -> f64 {
     ((light - 0.12) / 0.3).clamp(0.12, 1.0) * (1.0 - 0.9 * green)
 }
 
+/// The colour of the dirt where the ground is painted so: under grass it is brown as well.
+pub fn earth(c: [f32; 3]) -> [f32; 3] {
+    let [r, g, b] = c;
+    if r > g * 1.08 { return c; }
+    let light = 0.3 * r + 0.55 * g + 0.15 * b;
+    [light * 1.12, light * 0.94, light * 0.72]
+}
+
 impl Dust {
     pub fn new() -> Dust {
         Dust { all: vec![], owed: [0.0; 2], aloft: 0.0, dice: Dice::new(77), colour: [0.5; 3] }
@@ -63,7 +71,8 @@ impl Dust {
         }
         self.all.retain(|p| p.age < p.lasts);
         let share = (dt * 2.0).min(1.0) as f32;
-        for k in 0..3 { self.colour[k] += (ground[k] - self.colour[k]) * share; }
+        let from = earth(ground);
+        for k in 0..3 { self.colour[k] += (from[k] - self.colour[k]) * share; }
         let (b, much) = (&r.bike, dry(ground));
         let lands = b.load[0] + b.load[1] > 0.0 && self.aloft > 0.35;
         self.aloft = if b.load[0] + b.load[1] > 0.0 { 0.0 } else { self.aloft + dt };
@@ -129,6 +138,16 @@ mod tests {
     fn dry_dirt_gives_more_dust_than_damp_dirt_or_grass() {
         let (sand, loam, grass) = (dry([0.75, 0.62, 0.48]), dry([0.25, 0.18, 0.12]), dry([0.45, 0.55, 0.2]));
         assert!(sand > 0.9 && loam < 0.5 && grass < 0.2, "{sand} {loam} {grass}");
+    }
+
+    #[test]
+    fn dirt_from_under_grass_is_brown() {
+        for grass in [[0.45, 0.55, 0.2], [0.2, 0.3, 0.1], [0.5, 0.52, 0.3]] {
+            let [r, g, b] = earth(grass);
+            assert!(r > g * 1.1 && g > b, "{grass:?} gives {r} {g} {b}");
+        }
+        assert_eq!(earth([0.6, 0.45, 0.3]), [0.6, 0.45, 0.3], "dirt stays what it is");
+        assert_eq!(earth([0.7, 0.62, 0.5]), [0.7, 0.62, 0.5], "and so does sand");
     }
 
     #[test]

@@ -20,6 +20,7 @@ pub struct Ready {
     pub scale: f32,
     tiles: Vec<Vec<u8>>,
     slopes: Vec<u8>,
+    hollows: (usize, Vec<u8>),
     pieces: Vec<(Vec3, Vec3)>,
 }
 
@@ -28,6 +29,26 @@ fn tile(h: &[f32], n: usize, k: usize) -> Vec<u8> {
     let (x0, z0) = (k % across * TILE, k / across * TILE);
     let row = |z: usize| (0..TILE + 3).map(move |x| h[(z0 + z).saturating_sub(1).min(n - 1) * n + (x0 + x).saturating_sub(1).min(n - 1)]);
     (0..TILE + 3).flat_map(row).flat_map(f32::to_le_bytes).collect()
+}
+
+/// How much lower the ground lies than what is around it, a byte for every second height: 128 is level, and each step more is
+/// a 256th of a foot. Water stays there, so the dirt is darker.
+pub fn hollows(h: &[f32], n: usize, scale: f32) -> (usize, Vec<u8>) {
+    let side = (n - 1) / 2;
+    let low: Vec<f32> = (0..side * side).into_par_iter().map(|k| h[k / side * 2 * n + k % side * 2]).collect();
+    // the middle of a slope is as high as its two ends together, so what is left of it are bends
+    let reach = ((2.0 / (2.0 * scale)).round() as usize).max(1);
+    let across = |v: &[f32]| -> Vec<f32> {
+        v.par_chunks_exact(side).flat_map_iter(|row| {
+            (0..side).map(move |x| {
+                let r = reach.min(x).min(side - 1 - x); // as far to either side, also at the edge
+                row[x - r..=x + r].iter().sum::<f32>() / (2 * r + 1) as f32
+            })
+        }).collect()
+    };
+    let over = |v: &[f32]| -> Vec<f32> { (0..side * side).into_par_iter().map(|k| v[k % side * side + k / side]).collect() };
+    let round = over(&across(&over(&across(&low))));
+    (side, round.par_iter().zip(&low).map(|(r, h)| (128.0 + (r - h) * 256.0).round().clamp(0.0, 255.0) as u8).collect())
 }
 
 impl Ready {
@@ -48,7 +69,7 @@ impl Ready {
             let r = PIECE as f32 * s;
             (Vec3::new(x0 as f32 * s, lo - 3.0, z0 as f32 * s), Vec3::new(x0 as f32 * s + r, hi + 3.0, z0 as f32 * s + r))
         }).collect();
-        Ready { n, scale: s, tiles: (0..across * across).into_par_iter().map(|k| tile(h, n, k)).collect(), slopes: chain(n, n, 2, slopes), pieces }
+        Ready { n, scale: s, tiles: (0..across * across).into_par_iter().map(|k| tile(h, n, k)).collect(), slopes: chain(n, n, 2, slopes), hollows: { let (side, all) = hollows(h, n, s); (side, chain(side, side, 1, all)) }, pieces }
     }
 }
 
@@ -92,6 +113,7 @@ impl Ground {
         let mut look = look("ground");
         look.set_shader_parameter("heights", &heights.to_variant());
         look.set_shader_parameter("slopes", &texture(&image(r.n, r.n, Format::RG8, true, &r.slopes)).to_variant());
+        look.set_shader_parameter("hollows", &texture(&image(r.hollows.0, r.hollows.0, Format::R8, true, &r.hollows.1)).to_variant());
         look.set_shader_parameter("grid", &r.scale.to_variant());
         look.set_shader_parameter("side", &(r.n as i64).to_variant());
         let levels: Vec<_> = (0..STRIDES).map(|l| piece(1 << l, r.scale)).collect();
@@ -143,5 +165,23 @@ impl Drop for Ground {
         let mut rs = RenderingServer::singleton();
         self.pieces.iter().for_each(|p| rs.free_rid(p.2));
         rs.free_rid(self.heights);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rut_is_a_hollow_and_a_slope_is_not() {
+        let n = 257;
+        // it climbs one foot in five to the right, with a rut half a foot deep and three wide down the middle
+        let h: Vec<f32> = (0..n * n).map(|k| { let x = (k % n) as f32 * 0.5; x * 0.2 - 0.5 * (1.0 - ((x - 64.0) / 1.5).powi(2)).max(0.0) }).collect();
+        let (side, all) = hollows(&h, n, 0.5);
+        assert_eq!((side, all.len()), (128, 128 * 128));
+        let at = |feet: f32| all[64 * side + feet as usize];
+        assert!(at(64.0) > 150, "the rut: {}", at(64.0));
+        assert!((126..=130).contains(&at(30.0)) && (126..=130).contains(&at(100.0)), "the slope: {} {}", at(30.0), at(100.0));
+        assert!((120..=136).contains(&at(0.0)), "the edge of the map: {}", at(0.0));
     }
 }

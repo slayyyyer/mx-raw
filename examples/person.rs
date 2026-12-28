@@ -1,0 +1,135 @@
+//! A person made of numbers rides by the game's own rules, to see how easily one falls and how loose the bike stays.
+//!
+//! `person TRACK ... [rides=8] [seconds=40] [pace=1] [KEY=VALUE ...]`: they see 0.19 s late, point the stick where the lap goes,
+//! have the gas open or closed, brake late, and throw the bike about in the air. Any other KEY is one of the settings to change.
+//! `falls=20` rides that many kept falls again instead, from `from=2` seconds before each on, with the stick as it was.
+use glam::*;
+use rayon::prelude::*;
+use rutline::{bike::*, crash::Crash, files::{self, Files}, home::{usual, Home}, ride::{News, Ride}, spray::Dice, track::Track};
+use std::collections::VecDeque;
+
+fn flat(p: DVec3) -> DVec2 { DVec2::new(p.x, p.z) }
+
+#[derive(Default, Clone, Copy)]
+struct Sums { time: f64, falls: f64, back: f64, far: f64, wheels: f64, bars: f64, slip: f64, rolls: f64, lands: f64, turned: f64 }
+
+impl Sums {
+    fn add(self, o: Sums) -> Sums {
+        Sums { time: self.time + o.time, falls: self.falls + o.falls, back: self.back + o.back, far: self.far + o.far, wheels: self.wheels + o.wheels, bars: self.bars + o.bars, slip: self.slip + o.slip, rolls: self.rolls + o.rolls, lands: self.lands + o.lands, turned: self.turned + o.turned }
+    }
+}
+
+/// How fast the lap can be ridden where it is, from how it bends ahead.
+fn bend(line: &[DVec2], k: usize) -> f64 {
+    let p = |i: usize| line[(k + i) % line.len()];
+    let (a, b) = (p(15) - p(0), p(30) - p(15));
+    30.0 / 2.0 / a.angle_to(b).abs().max(0.02)
+}
+
+fn rides(t: &Track, r: &mut Ride, seed: u32, seconds: f64, pace: f64) -> Sums {
+    let mut dice = Dice::new(seed.wrapping_mul(7919) + 13);
+    (0..20).for_each(|_| { dice.roll(); });
+    let n = r.line.len();
+    let k = (dice.roll() * n as f64) as usize;
+    let to = r.line[(k + 6) % n] - r.line[k];
+    r.gate = 0.0;
+    r.wait = 0.0;
+    r.bike.place(&r.ground, r.line[k], f64::atan2(-to.x, -to.y));
+    r.bike.push(25.0);
+    r.back_on();
+    let (mut s, mut near, mut seen, mut off, mut whip, mut light) = (Sums::default(), k, VecDeque::new(), 0.0, 0.0, 0);
+    for _ in 0..(seconds / STEP) as usize {
+        let (at, v) = (flat(r.bike.at), r.bike.go.length());
+        let was = near;
+        near = (0..80).map(|i| (near + n + i - 30) % n).min_by(|a, b| r.line[*a].distance_squared(at).total_cmp(&r.line[*b].distance_squared(at))).unwrap();
+        if r.line[near].distance(at) > 60.0 { near = (0..n).min_by(|a, b| r.line[*a].distance_squared(at).total_cmp(&r.line[*b].distance_squared(at))).unwrap(); }
+        let went = (near + n - was) % n;
+        if went < 60 { s.far += went as f64; }
+        off += (dice.roll() - 0.5) * 0.02 - off * 0.01; // nobody aims exactly
+        let aim = r.line[(near + (12.0 + v * 0.5) as usize) % n] - at;
+        let go = if v > 5.0 { flat(r.bike.go) } else { flat(r.bike.turn * DVec3::NEG_Z) };
+        let most = (0..6).map(|i| (32.0 * 1.1 * bend(&r.line, near + (i as f64 * v * 0.2) as usize)).sqrt() + i as f64 * 5.0).fold(68.0, f64::min) * pace;
+        let flies = r.bike.load[0] + r.bike.load[1] == 0.0;
+        if flies && light == 0 { whip = if dice.roll() < 0.5 { (dice.roll() - 0.5) * 2.0 } else { 0.0 }; }
+        light = if flies { light + 1 } else { 0 };
+        let steer = go.angle_to(aim) * 3.0 + off * 3.0 + if light > 12 { whip } else { 0.0 };
+        // a thumb goes to the edge sooner than to the middle
+        let steer = if steer.abs() < 0.08 { 0.0 } else { (steer * 1.3).clamp(-1.0, 1.0) };
+        seen.push_back(Controls { throttle: if v < most { 1.0 } else { 0.0 }, front: if v > most + 6.0 && !flies { 0.8 } else { 0.0 }, rear: if v > most + 6.0 { 0.6 } else { 0.0 }, steer, ..Controls::default() });
+        let c = if seen.len() > 24 { seen.pop_front().unwrap() } else { Controls { throttle: 1.0, ..Controls::default() } };
+        // how loose it is while all is well, and not in the middle of a fall
+        let lean = f64::atan2(-(r.bike.turn * DVec3::X).y, (r.bike.turn * DVec3::Y).y);
+        if light == 0 && !flies && r.fall.is_none() && v > 15.0 && lean.abs() < 0.9 {
+            let way = r.bike.turn.inverse() * r.bike.go;
+            s.wheels += STEP;
+            s.bars += r.bike.bars.powi(2) * STEP;
+            s.slip += f64::atan2(-way.x, -way.z.min(-1.0)).powi(2) * STEP;
+            s.rolls += r.bike.spin.z.powi(2) * STEP;
+        }
+        // how far the bars point off the way it flies
+        let way = r.bike.turn.inverse() * r.bike.go;
+        let (flew, bars) = (light, r.bike.bars - f64::atan2(-way.x, -way.z.min(-1.0)));
+        r.step(&c);
+        if flew > 40 && r.bike.load[0] + r.bike.load[1] > 0.0 {
+            s.lands += 1.0;
+            if bars.abs() > 0.3 { s.turned += 1.0; }
+        }
+        r.dug.clear();
+        for e in r.news.drain(..) {
+            if e == News::Down { s.falls += 1.0; }
+            if e == News::Back { s.back += 1.0; }
+        }
+        s.time += STEP;
+    }
+    let _ = t;
+    s
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let get = |k: &str, usual: f64| args.iter().find_map(|a| a.strip_prefix(k)?.strip_prefix('=')?.parse().ok()).unwrap_or(usual);
+    let (own, game) = files::installed().expect("MX Simulator is not here");
+    let home = Home::open(usual(), Files::open(&own, &game).into());
+    let mut c = home.config();
+    let mine = ["rides", "seconds", "pace", "falls", "from"];
+    let set: Vec<(&str, &str)> = args.iter().filter_map(|a| a.split_once('=')).filter(|a| !mine.contains(&a.0)).collect();
+    if get("falls", 0.0) > 0.0 {
+        let (mut same, mut up, mut n) = (vec![], 0, 0);
+        let mut track: Option<Track> = None;
+        for path in home.crashes().iter().rev().take(get("falls", 0.0) as usize) {
+            let Some(f) = std::fs::read(path).ok().and_then(|d| Crash::read(&d).ok()) else { continue };
+            if track.as_ref().is_none_or(|t| t.name != f.track) { track = Track::load(&home.files, &f.track).ok(); }
+            let Some(t) = &track else { continue };
+            c.set("bike", &f.bike);
+            f.settings.iter().for_each(|(k, v)| c.set(k, &v.to_string()));
+            set.iter().for_each(|(k, v)| c.set(k, v));
+            let mut r = Ride::new(t, &c);
+            (r.wait, r.gate) = (0.0, 0.0);
+            f.ruts(&mut r.ground);
+            let from = f.steps.len().saturating_sub((get("from", 2.0) / STEP) as usize);
+            f.steps[from].put(&mut r.bike);
+            r.back_on();
+            let mut down = false;
+            // and a second longer with the last of it, as a fall put off is not one ridden out
+            for k in from..f.steps.len() + 128 {
+                r.step(&f.steps[k.min(f.steps.len() - 1)].controls());
+                if r.news.contains(&News::Down) { down = true; break; }
+            }
+            n += 1;
+            if down { same.push(path.file_stem().unwrap().to_string_lossy()[8..].to_string()); } else { up += 1; }
+        }
+        println!("{up} of {n} falls stay up; down: {}", same.join(" "));
+        return;
+    }
+    set.iter().for_each(|(k, v)| c.set(k, v));
+    let mut all = Sums::default();
+    let tell = |n: &str, s: Sums| println!("{n:14} falls {:5.2} a minute, back {:4.2}, {:4.1} ft/s | bars {:4.1} slide {:4.1} degrees, rolls {:4.2}/s | {:3.0} landings, bars off the flight in {:2.0}%",
+        s.falls * 60.0 / s.time, s.back * 60.0 / s.time, s.far / s.time, (s.bars / s.wheels).sqrt().to_degrees(), (s.slip / s.wheels).sqrt().to_degrees(), (s.rolls / s.wheels).sqrt(), s.lands, 100.0 * s.turned / s.lands.max(1.0));
+    for name in args.iter().filter(|a| !a.contains('=')) {
+        let t = Track::load(&home.files, name).unwrap();
+        let s = (0..get("rides", 8.0) as u32).into_par_iter().map(|k| rides(&t, &mut Ride::new(&t, &c), k, get("seconds", 40.0), get("pace", 1.0))).reduce(Sums::default, Sums::add);
+        tell(name, s);
+        all = all.add(s);
+    }
+    tell("all", all);
+}

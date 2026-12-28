@@ -1,5 +1,5 @@
 //! What stands beside the track.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use godot::classes::{MeshInstance3D, Node3D, ShaderMaterial, Texture2D};
 use glam::Vec3;
@@ -53,6 +53,11 @@ pub fn lift(px: &[u8]) -> f32 {
     (0.045 / (0.21 * linear(r) + 0.72 * linear(g) + 0.07 * linear(b))).clamp(1.0, 2.5)
 }
 
+/// Whether a flat picture so many feet wide and high is somebody who watches.
+fn watches(wide: f32, high: f32, leafy: bool) -> bool {
+    !leafy && (4.0..8.5).contains(&high) && wide < high
+}
+
 pub struct Stands {
     pics: Vec<Gd<Texture2D>>,
     looks: Vec<(Gd<ShaderMaterial>, Gd<ShaderMaterial>, usize)>, // for each face: on a model, on a board, and the picture it shows
@@ -104,10 +109,19 @@ impl Stands {
                 if all.gate.contains(&k) { gate.push((i.upcast(), at)); }
             }
         }
+        let mut crowd = HashMap::new();
         let boards = all.boards.iter().map(|b| {
             let mut i = MeshInstance3D::new_alloc();
             if let Some((_, Some(m))) = models[0].first() { i.set_mesh(m); }
-            i.set_material_override(&looks[b.pic].1);
+            let l = &looks[b.pic];
+            let lively = watches(b.wide, b.high, pics[l.2].2 > 0.0) && !matches!(all.faces[b.pic], Face::Moving { .. });
+            i.set_material_override(if lively {
+                crowd.entry(b.pic).or_insert_with(|| {
+                    let mut m = l.1.duplicate_resource();
+                    m.set_shader_parameter("lively", &true.to_variant());
+                    m
+                })
+            } else { &l.1 });
             i.set_transform(Transform3D::new(Basis::from_scale(Vector3::new(b.wide, b.high, b.wide)), Vector3::from_array(b.at.into())));
             let t = b.tint.map(|v| v as f32 / 255.0);
             i.set_instance_shader_parameter("tint", &Vector4::new(t[0], t[1], t[2], t[3]).to_variant());
@@ -163,6 +177,15 @@ mod tests {
         assert!(airy(&px([50, 70, 30], 50)));
         assert!(!airy(&px([50, 70, 30], 5)), "a green board");
         assert!(!airy(&px([90, 70, 60], 50)), "people");
+    }
+
+    #[test]
+    fn people_move_and_signs_and_trees_do_not() {
+        assert!(watches(3.0, 6.0, false) && watches(3.2, 6.4, false));
+        assert!(!watches(3.0, 6.0, true), "a bush");
+        assert!(!watches(30.0, 40.0, false), "a tree without leaves");
+        assert!(!watches(12.0, 6.0, false), "a sign");
+        assert!(!watches(1.0, 2.0, false), "a marker");
     }
 
     #[test]

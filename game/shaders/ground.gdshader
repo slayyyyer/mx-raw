@@ -4,6 +4,8 @@ render_mode cull_disabled, specular_disabled;
 
 uniform sampler2DArray heights : filter_nearest, repeat_disable; // tiles of 128 steps, one more all round
 uniform sampler2D slopes : filter_linear_mipmap, repeat_disable;  // of the whole map, for what is far away
+uniform sampler2D hollows : filter_linear_mipmap, repeat_disable; // how much lower it lies than what is around it
+uniform float damp : hint_range(0.0, 1.0) = 1.0; // how dark the dirt is there
 uniform sampler2D far : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D near1 : filter_linear, repeat_disable;
 uniform sampler2D near2 : filter_linear, repeat_disable;
@@ -112,10 +114,14 @@ void fragment() {
 		n += vec3(h - hx, 0.0, h - hz) * bump * 1.5;
 	}
 	vec3 seen = linear(paint);
+	float green = clamp(min((paint.g - paint.r) / max(paint.g, 0.01) + 0.04, (paint.g - paint.b) / max(paint.g, 0.01) - 0.1) * 12.0, 0.0, 1.0);
+	// ruts and hollows stay damp, with an edge that wanders; ridges are left as they are painted
+	float low = texture(hollows, xz / (grid * float(side - 1))).r - 0.502 + 0.09 * (texture(soil, xz / 23.0).b - 0.45);
+	float wet = damp * smoothstep(0.015, 0.26, low) * (1.0 - 0.7 * green);
+	seen *= mix(vec3(1.0), vec3(0.44, 0.42, 0.42), wet);
 	float fine = rough * (1.0 - smoothstep(35.0, 150.0, off));
 	if (fine > 0.0) {
 		vec4 d = dirt(xz);
-		float green = clamp(min((paint.g - paint.r) / max(paint.g, 0.01) + 0.04, (paint.g - paint.b) / max(paint.g, 0.01) - 0.1) * 12.0, 0.0, 1.0);
 		n = normalize(n);
 		n.xz += d.xy * fine * mix(0.3, 0.15, green);
 		seen *= mix(1.0, clamp(0.5 + d.a, 0.5, 1.4), fine * mix(0.6, 0.3, green));

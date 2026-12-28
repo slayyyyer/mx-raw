@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, depth_draw_never, specular_disabled, shadows_disabled;
+render_mode cull_disabled, depth_draw_never, specular_disabled;
 #include "common.gdshaderinc"
 
 uniform sampler2D picture : filter_linear_mipmap, repeat_disable;
