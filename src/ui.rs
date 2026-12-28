@@ -113,6 +113,15 @@ pub struct Menu {
     inside: bool, // a row of the page is chosen, not something in the column beside it
 }
 
+impl Menu {
+    /// It is opened anew: on the same page, but with nothing searched for or half typed.
+    pub fn opened(&mut self) {
+        self.note.clear();
+        self.search.clear();
+        (self.pick, self.typing, self.seen) = (None, None, false);
+    }
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub enum Ask {
     Ride(String),

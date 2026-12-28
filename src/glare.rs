@@ -1,5 +1,5 @@
 //! The glare of the sun and of lamps on the lens: `flare_element`, `flare_vector` and `flare_point` in a track's `lighting`.
-use crate::gpu::Speck;
+use crate::spray::Speck;
 use crate::track::Camera;
 use glam::{DVec2, DVec3};
 

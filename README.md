@@ -6,19 +6,19 @@ It needs MX Simulator installed in its usual place. It reads the simulator's fil
 
 ## Start
 
-With [Rust](https://rustup.rs) installed:
+You need [Rust](https://rustup.rs) and [Godot 4.8](https://godotengine.org/download/archive/4.8-stable/), the standard version for Windows. Godot is only unpacked, into a folder `godot-4.8` inside this one or beside it. `RUTLINE_GODOT` can name its program anywhere else.
 
 ```powershell
-cargo run --release
+cargo build --release
 ```
 
-The first start builds the game, which takes a few minutes. Pick a track from the list, or go straight to one by its folder name:
+The first build takes some minutes. Then start `target\release\rutline.exe` and pick a track from the list, or go straight to one by its folder name:
 
 ```powershell
-cargo run --release -- --track BakerHills
+target\release\rutline.exe --track BakerHills
 ```
 
-The finished program is `target\release\rutline.exe`. It needs no other files.
+The program has to stay where it is, because it uses the `game` folder and Godot.
 
 ## Keys
 
@@ -141,6 +141,12 @@ These follow the settings, but how much each does is an estimate, or a reading o
 - In a corner, this bike stands up some 2° further in half a second when nobody corrects it.
 - Set off at full gas from a standstill and far over, after a second it is some 13° off in lean and 3 ft/s slower.
 
+## The picture
+
+Godot draws it, with Direct3D 12. With Vulkan (`--rendering-driver vulkan`) the picture sometimes stops for good, because the graphics card never reports one as finished; it is not known why.
+
+Three things are made here and are only seen, never felt: clods and pebbles close by (`soil.rs`), grass wherever the ground is painted green (`grass.rs`), and rounder shapes for a rider and bike of few triangles (`smooth.rs`).
+
 ## Not in it
 
 Racing others, online or against the computer; playing back recordings, other than the lap you ride against; the scripts some tracks have (`frills.js`); their TV `cameras`; the lines for computer riders; reflections and `_norm`, `_spec` and `_tnorm` pictures; the look that graphics mods give the simulator.
@@ -153,12 +159,25 @@ cargo test
 
 Some tests also go through your own MX Simulator files if you have any: the config, and every setup, recording, model, moving picture and engine sound, and the gates and ground types of every track.
 
-Four tools, run with `cargo run --example NAME --`, use the simulator's config and laps:
+Where things are:
+
+- `src`: the bike, the ground, the files, the sounds, the menu's pages. It knows nothing of Godot.
+- `godot`: what joins that to Godot, as a library Godot loads.
+- `game`: the Godot project, with the scene and the shaders.
+
+Three tools, run with `cargo run -p rutline --example NAME --`, use the simulator's config and laps:
 
 - `compare` makes the table above
 - `crash` rides your last falls again with the same controls on the same ground, and tells how each came about. A setting given to it shows whether that would have changed anything
 - `lap` has an automatic rider follow recorded laps with the controls a player has
-- `picture` saves a picture of a page of the menu or of a ride, without opening a window
+
+For measuring and for pictures, the game itself takes more after `--`:
+
+```powershell
+godot --path game -- BakerHills auto bench=10
+```
+
+`auto` rides by itself, `bench=SECONDS` times it, `check=SECONDS` prints where a ride at a fixed pace ends, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round` leaves parts out, `eyes` is the rider's view, `ghost` keeps the lap to beat a little ahead, `page=NAME` opens a page of the menu, and `shots=FOLDER at=1.5,6` saves pictures. With `bench`, `check` or `shots` nothing is kept. `cargo run --release -p rutline-godot --example native -- BakerHills 60` is the same ride as `check=60` without Godot.
 
 The game began as the track viewer of [mx-track-builder](https://github.com/slayyyyer/mx-track-builder).
 

@@ -1,0 +1,245 @@
+//! One track as Godot shows it, with everything on it: what is read away from the window, and what follows the ride.
+use std::sync::mpsc::Receiver;
+
+use glam::{DVec2, DVec3};
+use godot::classes::image::Format;
+use godot::classes::viewport::Msaa;
+use godot::classes::{Camera3D, DirectionalLight3D, Node3D, ShaderMaterial, Texture2D, WorldEnvironment};
+use godot::prelude::*;
+use rayon::prelude::*;
+use rutline::config::Config;
+use rutline::demo::Demo;
+use rutline::engine::Engine;
+use rutline::files::Files;
+use rutline::glare;
+use rutline::home::Home;
+use rutline::look::Look;
+use rutline::noise::{engine, Table};
+use rutline::play::Play;
+use rutline::ride::Ride;
+use rutline::track::{Pic, Track, BACKDROP};
+use rutline::view::ahead_of;
+
+use crate::grass::Grass;
+use crate::ground::{Ground, Ready};
+use crate::make::{chain, image, linear, texture, v3, Full};
+use crate::paint::Paint;
+use crate::props::{leaves, soft, Stands};
+use crate::rider::{Dirt, Rider, Suit, Worn};
+use crate::soil;
+
+/// How you and the lap to beat look and sound.
+pub struct Looks {
+    pub missing: Vec<String>, // what the settings name and cannot be shown
+    yours: Worn,
+    other: Option<Worn>, // if its bike is not yours
+    pub sounds: [Option<Table>; 2],
+}
+
+impl Looks {
+    pub fn load(f: &Files, c: &Config, other: Option<&str>, round: bool) -> Looks {
+        let sound = |bike: &str| engine(f, Engine::of(bike).sound);
+        let bike = c.text("bike");
+        let theirs = other.filter(|b| *b != bike).map(|b| {
+            let mut c = c.clone();
+            c.set("bike", b);
+            c.set("bike_texture", "");
+            c
+        });
+        let ((missing, yours), other_look) = rayon::join(|| {
+            let l = Look::load(f, c);
+            (l.missing.clone(), Worn::of(l, round))
+        }, || theirs.map(|c| Worn::of(Look::load(f, &c), round)));
+        Looks { missing, yours, other: other_look, sounds: [sound(bike), other.and_then(sound)] }
+    }
+}
+
+pub struct Loaded {
+    pub track: Track,
+    pub play: Play,
+    pub looks: Looks,
+    ground: Ready,
+    pics: Vec<Full>,
+    props: Vec<(Full, bool, f32)>,
+    bits: Vec<Full>,
+    sky: Vec<Option<Pic>>,
+    soil: Vec<u8>,
+}
+
+impl Loaded {
+    pub fn read(home: &Home, c: &Config, name: &str, without: &str) -> Result<Box<Loaded>, String> {
+        let f = &home.files;
+        let (track, lap): (_, Option<Demo>) = rayon::join(|| Track::load(f, name), || home.lap(name));
+        let (mut track, bike) = (track?, lap.as_ref().map(|l| l.bike().to_string()));
+        let round = !left_out(without, "round");
+        let (play, looks) = rayon::join(|| {
+            let mut p = Play::new(Ride::new(&track, c));
+            p.chase(lap);
+            p
+        }, || Looks::load(f, c, bike.as_deref(), round));
+        let full = |p: Vec<Pic>| p.into_par_iter().map(Full::of).collect::<Vec<_>>();
+        let (pics, bits, props) = (std::mem::take(&mut track.pics), std::mem::take(&mut track.bits), std::mem::take(&mut track.props.pics));
+        let props = props.into_par_iter().map(|p| { let (s, l) = (soft(&p.px), leaves(&p.px)); (Full::of(p), s, l) }).collect();
+        Ok(Box::new(Loaded {
+            soil: chain(soil::SIDE, soil::SIDE, 4, soil::make()), ground: Ready::new(&track.h, track.n, track.scale),
+            pics: full(pics), bits: full(bits), props, sky: std::mem::take(&mut track.sky).into(), track, play, looks,
+        }))
+    }
+}
+
+pub fn left_out(without: &str, what: &str) -> bool {
+    without.split(',').any(|o| o == what)
+}
+
+pub struct Scene {
+    pub track: Track,
+    pub play: Play,
+    pub painted: u32, // pictures drawn since it was built
+    root: Gd<Node3D>, // all that belongs to it
+    ground: Ground,
+    paint: Paint,
+    stands: Stands,
+    suits: [Option<Suit>; 2],
+    rider: Option<Rider>,
+    rival: Option<Rider>,
+    dirt: Dirt,
+    glare: Dirt,
+    grass: Option<Grass>,
+    without: String,
+}
+
+/// The stored colour of light.
+fn stored(c: f32) -> f32 {
+    if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+}
+
+/// Sun, sky and air as the track has them.
+fn light(node: &Gd<Node3D>, l: &mut Loaded, without: &str) {
+    let [way, sun, shade] = l.track.sun;
+    // in full sun and in the shade a white wall is as bright as in the simulator
+    let bright: [f32; 3] = std::array::from_fn(|k| linear(shade[k] + sun[k]) - linear(shade[k]));
+    let most = bright.iter().fold(0.001f32, |a, b| a.max(*b));
+    let mut light = node.get_node_as::<DirectionalLight3D>("Sun");
+    light.set_color(Color::from_rgb(stored(bright[0] / most), stored(bright[1] / most), stored(bright[2] / most)));
+    light.set_param(godot::classes::light_3d::Param::ENERGY, most);
+    let to = Vector3::from_array(way).try_normalized().unwrap_or(Vector3::UP);
+    light.set_basis(Basis::looking_at(-to));
+    let mut air = node.get_node_as::<WorldEnvironment>("Air").get_environment().unwrap();
+    air.set_ambient_light_color(Color::from_rgb(shade[0], shade[1], shade[2]));
+    // half of it comes from where the sky is bright, and all together it is as much as the track's maker wanted
+    let gray = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let seen = l.sky.iter().flatten().map(|p| { let some: Vec<f32> = p.px.chunks_exact(4).step_by(97).map(|c| gray([c[0], c[1], c[2]].map(|v| linear(v as f32 / 255.0)))).collect(); some.iter().sum::<f32>() / some.len().max(1) as f32 });
+    let (sky, want) = (seen.sum::<f32>() / l.sky.iter().flatten().count().max(1) as f32, gray(shade.map(linear)).max(0.001));
+    air.set_ambient_light_energy(((2.6 * want - sky) / want).clamp(0.4, 3.0));
+    let [r, g, b, thick] = l.track.fog;
+    air.set_fog_enabled(thick > 0.0);
+    if thick > 0.0 {
+        air.set_fog_light_color(Color::from_rgb(r, g, b));
+        air.set_fog_density(thick * 0.6); // light adds up here, so a bright haze covers more
+        air.set_fog_sky_affect(0.0);
+        air.set_fog_aerial_perspective(0.0);
+    }
+    let mut sky = air.get_sky().unwrap().get_material().unwrap().cast::<ShaderMaterial>();
+    sky.set_shader_parameter("top", &l.sky[4].is_some().to_variant());
+    for (n, p) in ["north", "east", "south", "west", "above"].iter().zip(std::mem::take(&mut l.sky)) {
+        let p = p.unwrap_or(Pic::dot(BACKDROP));
+        sky.set_shader_parameter(*n, &texture(&image(p.w as usize, p.h as usize, Format::RGBA8, false, &p.px)).to_variant());
+    }
+    light.set_shadow(!left_out(without, "shadow"));
+    air.set_ssao_enabled(!left_out(without, "ssao"));
+    air.set_glow_enabled(!left_out(without, "glow"));
+    if left_out(without, "msaa") { node.get_viewport().unwrap().set_msaa_3d(Msaa::DISABLED); }
+}
+
+impl Scene {
+    pub fn new(node: &mut Gd<Node3D>, mut l: Loaded, without: &str) -> (Scene, Looks) {
+        light(node, &mut l, without);
+        let scenario = node.get_world_3d().unwrap().get_scenario();
+        let mut root = Node3D::new_alloc();
+        node.add_child(&root);
+        let mut ground = Ground::new(l.ground, scenario);
+        ground.look.set_shader_parameter("soil", &texture(&image(soil::SIDE, soil::SIDE, Format::RGBA8, true, &l.soil)).to_variant());
+        ground.look.set_shader_parameter("soil_feet", &soil::FEET.to_variant());
+        for (what, k) in [("grain", "grain"), ("soil", "rough")] {
+            if left_out(without, what) { ground.look.set_shader_parameter(k, &0.0f32.to_variant()); }
+        }
+        let show = |f: &[Full]| f.iter().map(Full::show).collect::<Vec<Gd<Texture2D>>>();
+        let (bare, bits) = (&l.track.bare, show(&l.bits));
+        let bare = texture(&image(bare.w as usize, bare.h as usize, Format::RGBA8, false, &bare.px));
+        let paint = Paint::new(&mut root, l.track.world, bare, show(&l.pics), bits.clone(), &l.track.decals);
+        paint.shown(&mut ground.look);
+        let mut stands = Stands::new(&mut root, &l.track.props, &l.props);
+        if left_out(without, "props") { stands.hide(); }
+        let (dirt, glare) = (Dirt::new(&mut root, "dirt", &bits), Dirt::new(&mut root, "glare", &bits));
+        let s = Scene { track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], rider: None, rival: None, dirt, glare, grass: None, without: without.into() };
+        (s, l.looks)
+    }
+
+    /// Dresses you, and the ghost if there is one.
+    pub fn wear(&mut self, l: Looks) {
+        (self.rider, self.rival) = (None, None);
+        self.suits = [Some(Suit::new(l.yours)), l.other.map(Suit::new)];
+        let [yours, other] = &self.suits;
+        self.rider = yours.as_ref().map(|s| Rider::new(&mut self.root, s, false));
+        self.rival = other.as_ref().or(yours.as_ref()).filter(|_| self.play.ride.ghost.is_some()).map(|s| Rider::new(&mut self.root, s, true));
+    }
+
+    /// Whether the whole map has been painted, which takes a few pictures. Then it is kept with smaller copies of itself.
+    pub fn settles(&mut self) -> bool {
+        self.painted += 1;
+        if self.painted != 4 { return false; }
+        if let Some(mut i) = self.paint.whole() {
+            if !left_out(&self.without, "grass") { self.grass = Some(Grass::new(&i, self.track.world)); }
+            i.generate_mipmaps();
+            self.ground.look.set_shader_parameter("far", &texture(&i).to_variant());
+        }
+        true
+    }
+
+    /// Shows the ride as it is now. Says how many tiles of the ground were sent anew.
+    pub fn follow(&mut self, eye: &mut Gd<Camera3D>, c: &Config, dt: f64, size: Vector2i) -> usize {
+        let p = &mut self.play;
+        let at = p.camera(c, dt);
+        let (ahead, right, up) = at.axes();
+        eye.set_transform(Transform3D::new(Basis::from_cols(v3(right), v3(up), v3(-ahead)), v3(at.eye)));
+        eye.set_fov(at.fov as f32);
+        self.ground.see(at.eye, 2.0 * (at.fov.to_radians() / 2.0).tan() as f32 / size.x.clamp(1, 1920) as f32);
+        let dug = std::mem::take(&mut p.ride.dug);
+        let tiles = self.ground.dug(&p.ride.ground.h, &dug);
+        let mut marks = std::mem::take(&mut p.ride.spray.marks);
+        if left_out(&self.without, "marks") { marks.clear(); }
+        let look: DVec2 = ahead_of(&at);
+        self.paint.follow(look, marks.into_iter().collect(), c.num("treadmark_limit").max(0.0) as usize, &mut self.ground.look);
+        if let Some(g) = &mut self.grass {
+            g.go(&mut self.root, at.eye, &|q| p.ride.ground.height(q.x, q.y));
+        }
+        self.stands.go(&self.track.props, p.clock, p.ride.gate, &p.ride.faces(&self.track.props));
+        if let Some(r) = &mut self.rider { r.go(&p.ride.pose(p.part()), p.inside(), c.on("hide_rider")); }
+        if let Some(r) = &mut self.rival {
+            let there = p.rival(c);
+            r.solid(there.as_ref().map_or(0.0, |r| r.2 as f32));
+            if let Some((_, pose, _)) = there { r.go(&pose, false, false); }
+        }
+        self.dirt.go(&p.ride.spray.specks(p.part(), at.eye), &at);
+        let shape = size.x.max(1) as f64 / size.y.max(1) as f64;
+        let lights = if c.on("lens_flare") { glare::laid(&self.track.glare, &at, shape, |eye: DVec3, way, far| self.track.clear(eye, way, far)) } else { vec![] };
+        let mut kinds: Vec<usize> = lights.iter().map(|l| l.0).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        let lights: Vec<_> = kinds.into_iter().map(|k| (k, lights.iter().filter(|l| l.0 == k).map(|l| l.1).collect())).collect();
+        self.glare.go(&lights, &at);
+        tiles
+    }
+
+    /// Takes everything off the graphics card again.
+    pub fn clear(self) {
+        let mut root = self.root.clone();
+        drop(self);
+        root.queue_free();
+    }
+}
+
+/// Everything that has come in from work done elsewhere.
+pub fn all<T>(from: &Receiver<T>) -> Vec<T> {
+    from.try_iter().collect()
+}

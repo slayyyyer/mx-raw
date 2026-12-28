@@ -1,5 +1,4 @@
 //! Rutline: a motocross game that reads MX Simulator's own files.
-pub mod app;
 pub mod bike;
 pub mod bind;
 pub mod config;
@@ -12,13 +11,11 @@ pub mod files;
 pub mod gates;
 pub mod ghost;
 pub mod glare;
-pub mod gpu;
 pub mod hands;
 pub mod home;
 pub mod jm;
 pub mod look;
 pub mod noise;
-pub mod over;
 pub mod play;
 pub mod pose;
 pub mod props;
@@ -28,6 +25,7 @@ pub mod setup;
 pub mod solve;
 pub mod sound;
 pub mod spray;
+pub mod start;
 pub mod track;
 pub mod ui;
 pub mod view;

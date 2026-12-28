@@ -1,5 +1,5 @@
 //! Where a ride is seen from: behind the bike, or the rider's own eyes.
-use glam::{DQuat, DVec3};
+use glam::{DQuat, DVec2, DVec3};
 
 use crate::config::Config;
 use crate::dirt::Ground;
@@ -47,6 +47,13 @@ pub fn eyes(eye: DVec3, turn: DQuat, c: &Config) -> Camera {
     let turn = turn.slerp(level, c.num("first_person_gimbal").clamp(0.0, 1.0));
     let down = DOWN + c.num("first_person_angle").to_radians();
     Camera::along(eye + turn * DVec3::Y * c.num("first_person_height"), turn * DQuat::from_rotation_x(-down), c.num("fov").clamp(20.0, 160.0))
+}
+
+/// Where the ground is painted finest for a camera: a little ahead of it.
+pub fn ahead_of(c: &Camera) -> DVec2 {
+    let a = c.axes().0;
+    let flat = DVec3::new(a.x, 0.0, a.z).normalize_or_zero() * 60.0;
+    DVec2::new(c.eye.x + flat.x, c.eye.z + flat.z)
 }
 
 #[cfg(test)]

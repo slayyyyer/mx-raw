@@ -1,23 +1,7 @@
 use super::*;
-use winit::keyboard::NamedKey;
 
 fn held(keys: &[&str]) -> Input {
     Input { keys: keys.iter().map(|k| k.to_string()).collect(), ..Default::default() }
-}
-
-#[test]
-fn keys_are_called_what_the_config_calls_them() {
-    let c = |s: &str| Key::Character(s.into());
-    for (code, key, want) in [
-        (KeyCode::KeyW, c("w"), "w"), (KeyCode::KeyW, c("W"), "w"), (KeyCode::Backslash, c("\\"), "\\"), (KeyCode::BracketLeft, c("["), "["), (KeyCode::Period, c("."), "."),
-        (KeyCode::ShiftLeft, Key::Named(NamedKey::Shift), "left shift"), (KeyCode::ControlRight, Key::Named(NamedKey::Control), "right ctrl"), (KeyCode::Space, Key::Named(NamedKey::Space), "space"),
-        (KeyCode::ArrowUp, Key::Named(NamedKey::ArrowUp), "up"), (KeyCode::Pause, Key::Named(NamedKey::Pause), "pause"), (KeyCode::F12, Key::Named(NamedKey::F12), "f12"),
-        (KeyCode::Enter, Key::Named(NamedKey::Enter), "return"), (KeyCode::NumpadEnter, Key::Named(NamedKey::Enter), "enter"), (KeyCode::Numpad8, c("8"), "[8]"), (KeyCode::Numpad8, Key::Named(NamedKey::ArrowUp), "[8]"),
-        (KeyCode::NumpadAdd, c("+"), "[+]"), (KeyCode::PageUp, Key::Named(NamedKey::PageUp), "page up"),
-    ] {
-        assert_eq!(name(code, &key).as_deref(), Some(want));
-    }
-    assert_eq!(name(KeyCode::Fn, &Key::Named(NamedKey::Fn)), None);
 }
 
 #[test]

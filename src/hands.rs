@@ -3,32 +3,10 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use windows::Win32::UI::Input::XboxController::*;
-use winit::keyboard::{Key, KeyCode};
 
 use crate::bike::Controls;
 use crate::bind::{Binding, Input, Pad};
 use crate::config::{Config, Kind, KEYS};
-
-/// A key's name in the config.
-pub fn name(code: KeyCode, key: &Key) -> Option<String> {
-    use KeyCode::*;
-    let digit = |n: usize| ["[0]", "[1]", "[2]", "[3]", "[4]", "[5]", "[6]", "[7]", "[8]", "[9]"][n];
-    Some(match code {
-        Numpad0 => digit(0), Numpad1 => digit(1), Numpad2 => digit(2), Numpad3 => digit(3), Numpad4 => digit(4),
-        Numpad5 => digit(5), Numpad6 => digit(6), Numpad7 => digit(7), Numpad8 => digit(8), Numpad9 => digit(9),
-        NumpadDecimal => "[.]", NumpadDivide => "[/]", NumpadMultiply => "[*]", NumpadSubtract => "[-]", NumpadAdd => "[+]", NumpadEnter => "enter",
-        ShiftLeft => "left shift", ShiftRight => "right shift", ControlLeft => "left ctrl", ControlRight => "right ctrl", AltLeft => "left alt", AltRight => "right alt",
-        SuperLeft => "left super", SuperRight => "right super", ContextMenu => "menu",
-        ArrowUp => "up", ArrowDown => "down", ArrowLeft => "left", ArrowRight => "right", Space => "space", Enter => "return", Escape => "escape", Tab => "tab", Backspace => "backspace",
-        Insert => "insert", Delete => "delete", Home => "home", End => "end", PageUp => "page up", PageDown => "page down", Pause => "pause", CapsLock => "caps lock",
-        NumLock => "numlock", ScrollLock => "scroll lock", PrintScreen => "print screen",
-        F1 => "f1", F2 => "f2", F3 => "f3", F4 => "f4", F5 => "f5", F6 => "f6", F7 => "f7", F8 => "f8", F9 => "f9", F10 => "f10", F11 => "f11", F12 => "f12", F13 => "f13", F14 => "f14", F15 => "f15",
-        _ => match key {
-            Key::Character(c) => return Some(c.to_lowercase()),
-            _ => return None,
-        },
-    }.into())
-}
 
 pub fn pad(g: &XINPUT_GAMEPAD) -> Pad {
     let stick = |v: i16| (v as f64 / 32767.0).max(-1.0);

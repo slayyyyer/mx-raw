@@ -1,3 +1,7 @@
+[workspace]
+members = ["godot"]
+default-members = [".", "godot"]
+
 [package]
 name = "rutline"
 version = "0.1.0"
@@ -8,23 +12,24 @@ description = "A motocross game that rides MX Simulator tracks with the bikes, s
 [dependencies]
 bytemuck = { version = "1", features = ["derive"] }
 egui = "0.31"
-egui-wgpu = "0.31"
-egui-winit = { version = "0.31", default-features = false }
 flate2 = "1"
 glam = { version = "0.29", features = ["bytemuck"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "pnm", "bmp", "tga", "webp"] }
-pollster = "0.4"
 rayon = "1"
 regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
-wgpu = "24"
-windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Media_Audio", "Win32_Media_Multimedia", "Win32_System_Com", "Win32_UI_Input_XboxController"] }
-winit = "0.30"
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Media_Multimedia", "Win32_System_Com", "Win32_UI_Input_XboxController", "Win32_UI_WindowsAndMessaging"] }
 
 # the physics and the pictures are far too slow without it, also in tests
 [profile.dev]
 opt-level = 2
 debug = "line-tables-only"
 
+# Godot's own calls do nothing in a test, so there they need not be fast, only soon built
+[profile.dev.package]
+godot-core.opt-level = 0
+godot-ffi.opt-level = 0
+godot-codegen.opt-level = 0
+
 [profile.release]
-lto = "thin"
+incremental = true
 strip = true

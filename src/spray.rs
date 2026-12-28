@@ -5,7 +5,23 @@ use glam::{DVec2, DVec3};
 
 use crate::bike::{Print, GRAVITY, STEP};
 use crate::dirt::{Ground, Kind, Roost};
-use crate::gpu::{Laid, Speck};
+
+/// A picture laid on the ground: a decal, or the mark of a tyre.
+#[derive(Clone, Copy)]
+pub struct Laid {
+    pub mid: [f32; 2],
+    pub turn: f32,
+    pub size: [f32; 2], // across and along
+}
+
+/// A bit of dirt in the air.
+#[derive(Clone, Copy, Debug)]
+pub struct Speck {
+    pub at: [f32; 3],
+    pub size: f32,
+    pub colour: [u8; 4],
+    pub turn: f32,
+}
 
 const LIFE: f64 = 1.0; // seconds a bit of dirt lasts at most
 const MOST: usize = 30_000;

@@ -94,6 +94,18 @@ fn typing_finds_a_track_and_enter_rides_it() {
 }
 
 #[test]
+fn opened_again_it_waits_for_another_track() {
+    let mut d = Desk::new(Leaf::Ride);
+    d.does(vec![Event::Text("gam".into())]);
+    assert_eq!(d.key(egui::Key::Enter), [Ask::Ride("Gamma".into())]);
+    let _ = d.ctx.run(RawInput::default(), |_| {}); // the ride, without the menu
+    d.menu.opened();
+    d.does(vec![]);
+    d.does(vec![Event::Text("bet".into())]);
+    assert_eq!(d.key(egui::Key::Enter), [Ask::Ride("beta".into())]);
+}
+
+#[test]
 fn a_track_is_listed_by_its_title_and_found_by_that_or_its_folder() {
     let mut d = Desk::new(Leaf::Ride);
     d.rows[3].title = "Aardvark Hill".into();
