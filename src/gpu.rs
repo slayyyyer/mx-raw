@@ -737,9 +737,11 @@ impl Renderer {
                 placed.push(Placed::new(at, *shine, a.solid as f32));
                 parts.push(Batch { corners: &a.dress.corners, index: &a.dress.index, range: range.clone(), pic: &a.dress.pics[*pic], placed: placed.len() as u32 - 1, ghost, casts });
             }
-            for (_, mesh, pic) in &a.dress.figure {
+            for (part, mesh, pic) in &a.dress.figure {
                 let Some(range) = bends.next().flatten() else { continue };
-                placed.push(Placed::new(&DAffine3::IDENTITY, [mesh.shine[0], mesh.shine[1]], a.solid as f32));
+                let mut own = Placed::new(&DAffine3::IDENTITY, [mesh.shine[0], mesh.shine[1]], a.solid as f32);
+                own.look[3] = (*part == Part::Back) as u8 as f32; // its picture does not begin again past its edges
+                placed.push(own);
                 parts.push(Batch { corners: &bent, index: &bent_index, range, pic: &a.dress.pics[*pic], placed: placed.len() as u32 - 1, ghost, casts });
             }
         }

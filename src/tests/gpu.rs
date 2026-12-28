@@ -4,6 +4,11 @@ use crate::{files::Files, jm::Corner, look::Piece};
 /// Draws flat parts four feet before a camera on a flat track with the sun ahead of it. Each part has a colour and is
 /// turned to the camera or away; all lean back by `lean`. Without a graphics card there is nothing to test.
 fn drawn(name: &str, parts: &[([u8; 4], bool)], solid: f64, lean: f64) -> Option<image::RgbImage> {
+    drawn_as(Part::Rigid(0), 0.5, name, parts, solid, lean)
+}
+
+/// The same with parts of another kind, whose pictures are looked up `u` across.
+fn drawn_as(part: Part, u: f32, name: &str, parts: &[([u8; 4], bool)], solid: f64, lean: f64) -> Option<image::RgbImage> {
     let gpu = Gpu::new(&Instance::new(&Default::default()), None).ok()?;
     let at = std::env::temp_dir().join(format!("rutline-gpu-{}-{name}", std::process::id()));
     drop(std::fs::remove_dir_all(&at));
@@ -16,9 +21,16 @@ fn drawn(name: &str, parts: &[([u8; 4], bool)], solid: f64, lean: f64) -> Option
 
     let eye = DVec3::new(16.0, 60.0, 16.0);
     let pieces = parts.iter().enumerate().map(|(pic, (_, toward))| {
-        let corner = |x: f32, y: f32| Corner { at: [x, y, 0.0], out: [0.0, 0.0, if *toward { 1.0 } else { -1.0 }], uv: [0.5, 0.5] };
+        let corner = |x: f32, y: f32| Corner { at: [x, y, 0.0], out: [0.0, 0.0, if *toward { 1.0 } else { -1.0 }], uv: [u, 0.5] };
         let index = if *toward { vec![0, 1, 2, 0, 2, 3] } else { vec![0, 2, 1, 0, 3, 2] };
-        Piece { part: Part::Rigid(0), pic, mesh: Mesh { corners: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)], index, ..Default::default() } }
+        let rigid = matches!(part, Part::Rigid(_));
+        let mut corners = vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)];
+        let (mut bones, mut weights) = (vec![], vec![]);
+        if !rigid {
+            corners.iter_mut().for_each(|c| c.at = (Vec3::from(c.at) + eye.as_vec3() - Vec3::Z * 4.0).into());
+            (bones, weights) = (vec!["torso".into()], vec![1.0; 4]);
+        }
+        Piece { part, pic, mesh: Mesh { corners, index, bones, weights, ..Default::default() } }
     }).collect();
     let look = Look { pieces, pics: parts.iter().map(|p| Pic::dot(p.0)).collect(), missing: vec![] };
     let r = Renderer::new(gpu, TextureFormat::Rgba8Unorm, 1);
@@ -67,4 +79,12 @@ fn the_side_away_from_the_sun_is_in_the_shade() {
 fn a_ghost_does_not_show_its_inside() {
     let (Some(empty), Some(ghost)) = (middle("empty", &[], 1.0), middle("ghost", &[(RED, false)], 0.4)) else { return };
     assert_eq!(empty, ghost);
+}
+
+#[test]
+fn the_number_on_the_back_is_there_once() {
+    let of = |name: &str, u| Some(drawn_as(Part::Back, u, name, &[(RED, true)], 1.0, 0.0)?.get_pixel(32, 32).0);
+    let (Some(on), Some(past), Some(empty)) = (of("once", 0.5), of("past", 1.3), middle("none", &[], 1.0)) else { return };
+    assert!(on[0] > 60 && on[1] < 10, "{on:?}");
+    assert_eq!(past, empty, "the picture began again past its edge");
 }

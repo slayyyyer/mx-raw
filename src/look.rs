@@ -70,10 +70,10 @@ pub fn worn(f: &Files, c: &Config) -> [String; 4] {
 }
 
 /// The model a look has for a part: the longest beginning of its name that has one, up to a dash.
-fn model(f: &Files, part: &str, look: &str) -> Option<Mesh> {
+fn model(f: &Files, part: &str, look: &str) -> Option<Vec<Mesh>> {
     let mut name = look.split('[').next().unwrap_or("").trim();
     loop {
-        if let Some(m) = (!name.is_empty()).then(|| f.read(&f.gear(&format!("{part}-{name}.jm"))?)).flatten().and_then(|d| jm::read(&d)) {
+        if let Some(m) = (!name.is_empty()).then(|| f.read(&f.gear(&format!("{part}-{name}.jm"))?)).flatten().and_then(|d| jm::parts(&d)) {
             return Some(m);
         }
         name = name.rsplit_once('-')?.0;
@@ -150,8 +150,8 @@ impl Look {
             let pic = own.or_else(|| read(&format!("{base}.png")));
             out.pics.push(pic.unwrap_or(Pic::dot([200, 200, 200, 255])));
             for (part, name) in parts {
-                let stock = || f.read(&format!("{name}.jm")).and_then(|d| jm::read(&d));
-                if let Some(mesh) = model(f, &name, look).or_else(stock) {
+                let stock = || f.read(&format!("{name}.jm")).and_then(|d| jm::parts(&d));
+                for mesh in model(f, &name, look).or_else(stock).into_iter().flatten() {
                     let mesh = if part == Part::Arms { forearms(mesh) } else { mesh };
                     out.pieces.push(Piece { part, mesh, pic: out.pics.len() - 1 });
                 }
@@ -160,7 +160,7 @@ impl Look {
         let digits = f.read("numbers.png").and_then(|d| decode(&d, "numbers.png"));
         out.pics.push(digits.map_or(Pic::dot([0; 4]), |d| number(&d.into_rgba8(), c.num("number").max(0.0) as u32)));
         for (part, name) in [rigid(UPPER, &of("front_plate")), rigid(FRAME, &of("side_plates")), (Part::Back, "rider_plate".into())] {
-            if let Some(mesh) = f.read(&format!("{name}.jm")).and_then(|d| jm::read(&d)) {
+            for mesh in f.read(&format!("{name}.jm")).and_then(|d| jm::parts(&d)).into_iter().flatten() {
                 out.pieces.push(Piece { part, mesh, pic: out.pics.len() - 1 });
             }
         }

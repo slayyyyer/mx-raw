@@ -160,7 +160,7 @@ fn only_what_can_be_seen_is_offered() {
 fn a_figure_moves_with_its_bones() {
     let mesh = Mesh {
         corners: [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]].map(|at| Corner { at, out: [0.0, 1.0, 0.0], uv: [0.0; 2] }).to_vec(),
-        index: vec![], bones: vec!["torso".into(), "armlowerleft".into()], weights: vec![1.0, 0.0, 0.5, 0.5], shine: [0.0; 5],
+        index: vec![], bones: vec!["torso".into(), "armlowerleft".into()], weights: vec![1.0, 0.0, 0.5, 0.5], shine: [0.0; 5], mirror: 0.0,
     };
     let mut bones = [DAffine3::IDENTITY; 9];
     bones[8] = DAffine3::from_translation(DVec3::Y * 3.0);
@@ -174,7 +174,7 @@ fn a_figure_moves_with_its_bones() {
 #[test]
 fn only_the_forearms_are_kept_for_your_own_eyes() {
     let corner = Corner { at: [0.0; 3], out: [0.0, 1.0, 0.0], uv: [0.0; 2] };
-    let mesh = Mesh { corners: vec![corner; 4], index: vec![0, 1, 2, 1, 2, 3], bones: vec!["armlowerleft".into(), "armupperleft".into()], weights: vec![1.0, 0.0, 0.6, 0.4, 0.5, 0.5, 0.0, 1.0], shine: [0.0; 5] };
+    let mesh = Mesh { corners: vec![corner; 4], index: vec![0, 1, 2, 1, 2, 3], bones: vec!["armlowerleft".into(), "armupperleft".into()], weights: vec![1.0, 0.0, 0.6, 0.4, 0.5, 0.5, 0.0, 1.0], shine: [0.0; 5], mirror: 0.0 };
     assert_eq!(forearms(mesh).index, [0, 1, 2]);
 }
 

@@ -19,34 +19,62 @@ pub struct Mesh {
     pub bones: Vec<String>,
     pub weights: Vec<f32>, // for each corner, how much each bone moves it
     pub shine: [f32; 5],
+    pub mirror: f32, // how much of the sky shows in it
 }
 
 /// There are three kinds. `JM1` has a line about its shine, how many corners and triangles, then those. The oldest begins
 /// with the numbers of corners and triangles. `JM2` names its bones, and each corner ends with a share for every one.
-pub fn read(data: &[u8]) -> Option<Mesh> {
-    let mut words = data.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).map(|w| std::str::from_utf8(w).unwrap_or(""));
-    let mut m = Mesh { shine: [1.0, 1.0, 1.0, 0.0, 0.0], ..Default::default() };
+/// The two newer kinds can go on with further parts, each from its shine to its triangles. A copy of an earlier part with
+/// a shine below nothing seems to say how much of the sky that part mirrors: a guess from many models.
+pub fn parts(data: &[u8]) -> Option<Vec<Mesh>> {
+    let mut words = data.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).map(|w| std::str::from_utf8(w).unwrap_or("")).peekable();
     let first = words.next()?;
-    let n: usize = match first {
-        "JM1" | "JM2" => {
-            if first == "JM2" {
-                let count: usize = words.next()?.parse().ok()?;
-                m.bones = words.next()?.split(',').map(String::from).collect();
-                if m.bones.len() != count {
-                    return None;
-                }
-            }
-            for v in &mut m.shine {
-                let Some(w) = words.next() else { return Some(m) }; // nothing is drawn from this far away
-                *v = w.parse().ok()?;
-            }
-            let Some(n) = words.next() else { return Some(m) };
-            n.parse().ok()?
+    if !matches!(first, "JM1" | "JM2") {
+        let m = Mesh { shine: [1.0, 1.0, 1.0, 0.0, 0.0], ..Default::default() };
+        return Some(vec![part(m, first.parse().ok()?, &mut words, data.len())?]);
+    }
+    let mut bones = vec![];
+    if first == "JM2" {
+        let count: usize = words.next()?.parse().ok()?;
+        bones = words.next()?.split(',').map(String::from).collect();
+        if bones.len() != count {
+            return None;
         }
-        n => n.parse().ok()?,
-    };
+    }
+    let mut out = vec![];
+    loop {
+        let mut m = Mesh { shine: [1.0, 1.0, 1.0, 0.0, 0.0], bones: bones.clone(), ..Default::default() };
+        for v in &mut m.shine {
+            let Some(w) = words.next() else { break };
+            *v = w.parse().ok()?;
+        }
+        // nothing at all is drawn from far away
+        let m = match words.next() { Some(n) => part(m, n.parse().ok()?, &mut words, data.len())?, None => m };
+        let same = |o: &&mut Mesh| o.index == m.index && o.corners.len() == m.corners.len() && o.corners.iter().zip(&m.corners).all(|(a, b)| a.at == b.at);
+        match out.iter_mut().find(same).filter(|_| m.shine[0] < 0.0) {
+            Some(o) => o.mirror = m.shine[1],
+            None => out.push(m),
+        }
+        if words.peek().is_none() {
+            return Some(out);
+        }
+    }
+}
+
+/// All parts of a model as one, which shines as its first does.
+pub fn read(data: &[u8]) -> Option<Mesh> {
+    parts(data)?.into_iter().reduce(|mut all, m| {
+        let from = all.corners.len() as u32;
+        all.index.extend(m.index.iter().map(|k| k + from));
+        all.corners.extend(m.corners);
+        all.weights.extend(m.weights);
+        all
+    })
+}
+
+fn part<'a>(mut m: Mesh, n: usize, words: &mut impl Iterator<Item = &'a str>, most: usize) -> Option<Mesh> {
     let faces: usize = words.next()?.parse().ok()?;
-    if n.checked_add(faces)? > data.len() {
+    if n.checked_add(faces)? > most {
         return None; // each takes at least one byte
     }
     m.corners.reserve(n);

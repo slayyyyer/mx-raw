@@ -26,6 +26,34 @@ fn bones_have_a_share_of_every_corner() {
 }
 
 #[test]
+fn a_model_can_have_several_parts_that_shine_differently() {
+    let text = format!("JM1\n50 1 1 1 1\n3 1\n{TRIANGLE}7 0.5 1 1 1\n3 2\n{TRIANGLE}2 1 0\n");
+    let all = parts(text.as_bytes()).unwrap();
+    assert_eq!(all.iter().map(|m| (m.shine[0], m.corners.len(), m.index.len())).collect::<Vec<_>>(), [(50.0, 3, 3), (7.0, 3, 6)]);
+    let one = read(text.as_bytes()).unwrap();
+    assert_eq!((one.corners.len(), &one.index[..]), (6, &[0u32, 1, 2, 3, 4, 5, 5, 4, 3][..]), "or all of it as one");
+    assert!(read(format!("JM1\n50 1 1 1 1\n3 1\n{TRIANGLE}7 1 1 1 1\n3 1\n0 0 0").as_bytes()).is_none(), "a part of it is missing");
+}
+
+#[test]
+fn a_part_there_twice_tells_how_much_it_mirrors() {
+    let other = TRIANGLE.replace("1 0 0 0 1 0 1 0", "2 0 0 0 1 0 1 0");
+    let text = format!("JM1\n50 1 1 1 1\n3 1\n{TRIANGLE}9 1 1 1 1\n3 1\n{other}-1 0.25 1 1 1\n3 1\n{TRIANGLE}-1 0.5 1 1 1\n3 0\n0 0 0 0 1 0 0 0\n0 0 0 0 1 0 0 0\n0 0 0 0 1 0 0 0\n");
+    let all = parts(text.as_bytes()).unwrap();
+    assert_eq!(all.iter().map(|m| (m.shine[0], m.mirror)).collect::<Vec<_>>(), [(50.0, 0.25), (9.0, 0.0), (-1.0, 0.0)], "what is no copy stays a part");
+}
+
+#[test]
+fn every_part_of_a_figure_has_the_same_bones() {
+    let row = "0 0 0 0 1 0 0 0 0 1\n";
+    let text = format!("JM2\n2\ntorso,armupperleft\n1 1 1 1 1\n3 1\n{row}{row}{row}0 1 2\n2 1 1 1 1\n3 1\n{row}{row}{row}2 1 0\n");
+    let all = parts(text.as_bytes()).unwrap();
+    assert_eq!(all.len(), 2);
+    assert!(all.iter().all(|m| m.bones.len() == 2 && m.weights == [0.0, 1.0, 0.0, 1.0, 0.0, 1.0]));
+    assert_eq!(read(text.as_bytes()).unwrap().weights.len(), 12);
+}
+
+#[test]
 fn a_model_can_be_empty_to_vanish_from_afar() {
     for s in ["JM1\n", "JM1\n0 0 0 0 0", "JM1\n0 0 0 0 0\n0 0\n"] {
         assert!(read(s.as_bytes()).unwrap().corners.is_empty(), "{s:?}");

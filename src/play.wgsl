@@ -69,6 +69,7 @@ fn covered(p: vec3f, near: f32) -> f32 {
 @fragment fn part_f(p: Part, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let c = textureSample(picture, how, p.uv);
     if (c.a < 0.02 || !front && p.look.z < 0.99) { discard; } // a ghost would show its inside
+    if (p.look.w > 0.5 && any(abs(p.uv - 0.5) > vec2f(0.5))) { discard; }
     let o = normalize(p.out) * select(-1.0, 1.0, front);
     let lit = max(dot(o, s.way.xyz), 0.0) * (1.0 - covered(p.place + o * 0.09, 0.08));
     // a little of the sky's light from above, so that what the sun misses still has a shape
