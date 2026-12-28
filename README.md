@@ -35,21 +35,24 @@ The simulator's keys for recordings have work here too:
 | Key in the config | What it does |
 |---|---|
 | `pause_key`, `step_key` | Stops the ride, and goes on one tick at a time |
-| `rewind_key` | Puts you back on the track where you left it |
+| `rewind_key` | Puts you back on the track beside where you are |
 | `skip_key` | Back to the starting gate |
 | `prev_key`, `next_key` | The setup before or after this one |
 | `screenshot_key` | Saves a picture |
 
 ## Where things are kept
 
-The game's own folder is `Saved Games\Rutline`; set `RUTLINE_HOME` to have it elsewhere. Everything in it is in the simulator's formats:
+The game's own folder is `Saved Games\Rutline`; set `RUTLINE_HOME` to have it elsewhere. Everything in it but the falls is in the simulator's formats:
 
 - `config`: taken from the simulator on the first start, without your registration key. After that each game has its own. "Take the simulator's settings again" on the Setups page copies it anew.
 - `setups\`: setups saved here. The list shows the simulator's as well.
 - `<track>\fastlap.mxdemo`: your best lap. You ride against the faster of this one and the simulator's own.
 - `screenshots\`
+- `crashes\`: the last eight seconds before each of your last 60 falls: what you did with the controls, how the bike went, and the ruts there. Only this folder has them. This format is the game's own.
 
 ## Settings
+
+One setting is this game's own: `rider_help`, "Rider help" on the Rider aids page, from 0 to 100, and 80 to begin with. In the simulator the stick pushes the bars, and balancing the bike is up to you. With help the rider balances, leans as far as you point the stick, stands the bike up when you let go, straightens it in the air for the landing, and puts it back on the track when it is stuck. The more of it there is, the less `steering_strength`, `leveling`, `roll_damping` and the other handling settings do; suspension, brakes, engine and the rider's own springs always work in full. At 0 the bike is the measured one described below. It is only in the game's own `config`, never in a setup.
 
 All 167 settings of the simulator's config are read and written with the same names, units and order. A line you don't change is written back exactly as it was, so a config or setup can go back and forth.
 
@@ -87,8 +90,8 @@ It was written from the simulator's file formats, what its maker has explained i
 | Gas closed | 0.005 ft, 0.2° | 0.01 ft, 0.4° | 0.02 ft, 1.3° |
 | On the gas, upright | 0.02 ft, 0.4° | 0.04 ft, 1.4° | 0.11 ft, 4.5° |
 | On the gas, leaning | 0.01 ft, 0.5° | 0.03 ft, 1.8° | 0.09 ft, 6.4° |
-| Foot out, slower than 15 ft/s | 0.02 ft, 0.4° | 0.08 ft, 1.2° | 0.25 ft, 3.3° |
-| Foot out, faster | 0.02 ft, 0.6° | 0.06 ft, 1.8° | 0.19 ft, 7.1° |
+| Foot out, slower than 15 ft/s | 0.02 ft, 0.5° | 0.09 ft, 1.2° | 0.24 ft, 3.7° |
+| Foot out, faster | 0.02 ft, 0.6° | 0.06 ft, 1.9° | 0.19 ft, 7.6° |
 | Taking off | | 0.03 ft, 0.4° | 0.12 ft, 1.1° |
 | Landing | | 0.04 ft, 1.1° | 0.05 ft, 2.3° |
 
@@ -107,10 +110,11 @@ With nothing but the stick, held in the one place that fits best, the bars are 0
 - How hard fork and shock push back over all of their travel, how fast they go in and come out, and where they end. Over 202 landings on the rear wheel the shock goes in as far as recorded to within 0.02 ft on average, however hard they are.
 - What the suspension clicks add, from eleven setups on two bikes. Fifty more clicks add about an eighth to the fork's spring rate, a fifth to the shock's, and half to the damping. The shock's rebound clicks hardly change anything.
 - How deep a tyre sinks into the dirt, by how much presses on it.
-- When a foot goes out, and when and how hard it pushes: always at a walk, from there to 15 ft/s only while the bars are turned into the lean, and when faster only a little, once the bars are halfway to their stop.
-- What holds up a bike that is far over: the simulator's own shapes of the frame, the ends of the bars and the rider, lying on the ground. A bike with its rider on mostly comes up again. One without lies about 77° over.
-- What ends a ride: the head pressed to the ground under the bike, or a jerk with the bike more than 66° over. Riders sit out nearly everything else. Ridden on for a fifth of a second from the 17,152 roughest moments of 205 laps, this game ends 32 of the 81 rides that ended there in the recording too, and 5 that went on.
+- When a foot goes out, and when and how hard it pushes: always at a walk, from there to 15 ft/s only while the bars are turned into the lean, and not at all when faster.
+- What a spinning front wheel does to the bars when the bike rolls over. It turns a real bike's bars into the roll, which holds against the rider. The recorded bars do not do that, in the air or on the ground, so a full stick leans the bike over as fast at speed as when it is slow. In the air the recordings ask for somewhat more of this than on the ground; what is used here fits the ground.
+- Which knocks and tumbles a rider sits out. Ridden on for a fifth of a second from the roughest moments of 202 laps, this game ends 31 of the 77 rides that ended there in the recording too, and 30 that went on.
 - The engine half of `stop_wheelies`.
+- Where a timing gate is: its point is the middle, it is ridden along its direction, and it reaches as far as its size to either side. 98 of 119 whole recorded laps go through every gate that way, and 16 through all but one.
 
 ### Not measured
 
@@ -127,12 +131,13 @@ These follow the settings, but how much each does is an estimate, or a reading o
 - how fast the ground wears. The laps only show that it is very little
 - where the bike stands behind the starting gate and how long that takes to fall
 - the eyes' place and the `first_person_` settings
+- getting back on after a fall: here it is on the lap beside where the bike lies, after two and a half seconds
+- what missed timing gates cost. Here the first one in a lap is let go, each after it adds 5 seconds, and with the fifth the lap does not count
 - how hard a knock throws the rider off. Up to 26 ft/s within a sixteenth of a second was ridden out, and no lap holds one over 28. Here it takes 45
-- how long a rider stays on a bike that lies there. The longest that came up again in the middle of a lap took 1.3 seconds. Here the ride ends after 2
 
 ### Known differences
 
-- After a fall, the simulator's rider gets back on where the bike lies, some 4 seconds later. Here the bike is put back on the track after 2.5.
+- A bike that goes down and is not up again after half a second ends the ride. In the recordings many riders get one up again later than that.
 - In a corner, this bike stands up some 2° further in half a second when nobody corrects it.
 - Set off at full gas from a standstill and far over, after a second it is some 13° off in lean and 3 ft/s slower.
 
@@ -148,9 +153,10 @@ cargo test
 
 Some tests also go through your own MX Simulator files if you have any: the config, and every setup, recording, model, moving picture and engine sound, and the gates and ground types of every track.
 
-Three tools, run with `cargo run --example NAME --`, use the simulator's config and laps:
+Four tools, run with `cargo run --example NAME --`, use the simulator's config and laps:
 
 - `compare` makes the table above
+- `crash` rides your last falls again with the same controls on the same ground, and tells how each came about. A setting given to it shows whether that would have changed anything
 - `lap` has an automatic rider follow recorded laps with the controls a player has
 - `picture` saves a picture of a page of the menu or of a ride, without opening a window
 

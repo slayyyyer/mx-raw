@@ -24,14 +24,14 @@ fn lap(g: &Ground, off: f64) -> Demo {
     Demo::new("crf450(2018)", records)
 }
 
-const GATES: &str = "startinggate:\ncheckpoints:\n20 [500 0 700] [20 0 0]\n20 [500 0 500] [20 0 0]\n20 [500 0 300] [20 0 0]\nfirstlap:\n1 2\nnormallap:\n1 2 0\n";
+const GATES: &str = "startinggate:\ncheckpoints:\n10 [510 0 700] [0 0 -10]\n10 [510 0 500] [0 0 -10]\n10 [510 0 300] [0 0 -10]\nfirstlap:\n1 2\nnormallap:\n1 2 0\n";
 
 #[test]
 fn its_lap_counts_from_the_finish_and_not_from_its_first_record() {
     let (g, gates) = (ground(), Gates::read(GATES));
     let ghost = Ghost::new(lap(&g, 0.0), &g, &gates, 3.0, WORLD).unwrap();
     // it was 2 feet past the finish when its record began
-    assert!((ghost.splits[0] - 5.0).abs() < 0.02 && (ghost.splits[1] - 10.0).abs() < 0.02, "{:?}", ghost.splits);
+    assert!((ghost.splits[0].unwrap() - 5.0).abs() < 0.02 && (ghost.splits[1].unwrap() - 10.0).abs() < 0.02, "{:?}", ghost.splits);
     let s = ghost.at(5.0).unwrap();
     assert!((s.at.z - 500.0).abs() < 0.5 && (s.at.x - 510.0).abs() < 0.01, "{}", s.at);
     assert!(ghost.at(200.0).is_none());

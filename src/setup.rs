@@ -85,6 +85,7 @@ pub struct Setup {
     pub slow: (f64, f64),       // below this speed, so many times as much
     pub land: (f64, f64, f64),  // seconds up, seconds down, so many times as much
     pub lock: (f64, f64, f64),  // from this speed on less, least at this one, and that much
+    pub help: f64, // how much the rider does by themselves, 0 to 1. The simulator has none
     pub arcade: bool,
     pub antilock: [bool; 2],
     pub no_loop: bool,  // cuts the engine while the front wheel rises
@@ -114,7 +115,7 @@ impl Setup {
             bar_damping: n("steering_damping").max(0.1), strength: n("steering_strength"), most: n("max_steering_force").max(0.0), direct: n("direct_steering").clamp(0.0, 1.0),
             slow: (n("slow_damping_speed"), n("slow_damping_factor")), land: (n("land_damping_rampup"), n("land_damping_falloff"), n("land_damping_factor")),
             lock: (n("full_lock_speed"), n("restricted_lock_speed"), turn("restricted_lock")),
-            arcade: c.on("arcade"), antilock: [c.text("front_brake") != "Normal", c.text("rear_brake") != "Normal"],
+            help: n("rider_help").clamp(0.0, 100.0) / 100.0, arcade: c.on("arcade"), antilock: [c.text("front_brake") != "Normal", c.text("rear_brake") != "Normal"],
             no_loop: c.on("stop_wheelies"), no_endo: c.text("stop_wheelies") != "No",
             auto_shift: c.on("auto_shift"), auto_foot: c.on("auto_dab"), auto_align: c.on("auto_align"), sticky_foot: c.on("sticky_dab"), reverse: c.on("reverse_steering"),
             clutch: n("auto_clutch_rpms"), brakes: [n("brake_torque").max(0.0), n("rear_brake_torque").max(0.0)], foot_speed: n("max_dab_speed") * MPH,

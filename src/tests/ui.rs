@@ -216,7 +216,7 @@ fn a_pad_reaches_every_row_changes_it_and_gets_out_again() {
         d.key(egui::Key::ArrowDown);
     }
     asked.dedup();
-    let names = ["arcade", "front_brake", "rear_brake", "stop_wheelies", "auto_shift", "auto_align", "max_dab_speed"]; // the others say Yes already
+    let names = ["rider_help", "arcade", "front_brake", "rear_brake", "stop_wheelies", "auto_shift", "auto_align", "max_dab_speed"]; // the others say Yes already
     assert_eq!(asked, names.map(Ask::Changed));
     assert_eq!((d.config.text("arcade"), d.config.text("stop_wheelies")), ("Yes", "Front Only"));
     assert_eq!(d.key(egui::Key::Escape), [], "out of the page, not of the menu");

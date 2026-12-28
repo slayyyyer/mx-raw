@@ -3,10 +3,11 @@ use glam::{DVec2, DVec3};
 
 use crate::bike::{Bike, Controls, Print, Solid, STEP};
 use crate::config::Config;
+use crate::crash::{Crash, Recorder, Why};
 use crate::demo::{Demo, Record, State};
 use crate::dirt::{Ground, Push};
 use crate::fall::Fall;
-use crate::gates::{Gates, Lap, Laps};
+use crate::gates::{costs, Gates, Lap, Laps};
 use crate::ghost::Ghost;
 use crate::pose::{Limbs, Pose};
 use crate::props::Props;
@@ -18,20 +19,22 @@ const STANDS: f64 = 0.87; // radians the starting gate stands up
 const FALLS: f64 = 0.12; // seconds it takes to fall
 const BEHIND: f64 = 6.1; // feet from its hinge to the middle of a bike that waits there
 const RESTS: f64 = 2.5; // seconds a fallen rider lies there
-// What ends a ride. Recorded riders sit out nearly everything else: hard landings, a body that drags along the ground, a bike
-// on its side. Ridden on for a fifth of a second from the 17,152 roughest moments of 205 recorded laps, these end 32 of the 81
-// rides that ended there in the recording too, and 5 that went on.
-const HEAD: f64 = 500.0; // pounds on the head with the bike past its side
+const STUCK: f64 = 2.0; // seconds of gas that get it nowhere, after which a rider who helps puts it back on the track
+const ASIDE: f64 = 40.0; // feet beside the lap from which on it is somewhere else
+// What ends a ride. Recorded riders sit out hard landings and a body that drags along the ground.
 const YANK: f64 = 15.0; // the rider's speed changing by so many feet a second in one step, with the bike more than 66 degrees over
 const KNOCK: f64 = 45.0; // or by so many in a sixteenth of a second, level with the bike: a guess, as 26 were ridden out and none recorded is over 28
-const LIES: f64 = 2.0; // seconds a bike lies there with its rider on; the longest before one came up in mid-lap was 1.3
+const LIES: f64 = 0.5; // seconds from touching down on its side until a bike that is not up again ends the ride
+const DOWN: f64 = 0.3; // it goes down with less of its own way up than this along the ground's, which is 73 degrees over
+const UP: f64 = 0.5; // and is up again with more than this, at 60 degrees
+const TURNED: f64 = -0.34; // nobody stayed on one that touched down with less than this, 110 degrees over
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum News {
     Gate,       // it fell
     Lap(Lap),
     Split(f64), // seconds behind the ghost at a checkpoint
-    Missed,     // rode past a checkpoint
+    Missed(usize), // rode past a checkpoint, and so many in this lap
     Down,       // the rider fell
     Back,       // and is on the track again
 }
@@ -54,6 +57,8 @@ pub struct Ride {
     pub dug: Vec<Area>, // where the ground has changed, until someone takes them
     pub news: Vec<News>,
     pub made: Option<Demo>, // the last whole lap
+    pub crash: Option<Crash>, // the last fall, until someone takes it
+    recorder: Recorder,
     density: f64,
     name: String, // of the bike
     pub line: Vec<DVec2>, // the lap, a point every foot
@@ -65,9 +70,12 @@ pub struct Ride {
     tape: Vec<Record>, // of this lap
     ticks: u32,
     places: [DVec3; 13], // of the rider after the last steps, in turn
-    lying: f64, // seconds the bike has been on its side
+    lying: f64, // seconds since the bike went down on its side
     down: f64,  // and the rider off it
-    missed: bool,
+    on: Option<usize>, // the point of the lap it was last beside, on the bike
+    way: f64, // it last went
+    rode: Option<(DVec2, f64)>, // where a rider who fell or got stuck still went well, and which way
+    stuck: f64, // seconds
     dice: Dice,
 }
 
@@ -82,9 +90,9 @@ impl Ride {
         let bike = Bike::new(c.text("bike"), Setup::of(c));
         let mut r = Ride {
             ground: Ground::new(t.h.clone(), t.n, t.scale, t.cells.clone(), t.kinds.clone()), was: bike.state(), bike, laps: Laps::new(&t.gates), gates: t.gates.clone(),
-            time: 0.0, gate: 0.0, wait: 0.0, limbs: Limbs::default(), fall: None, ghost: None, spray: Spray::default(), dug: vec![], news: vec![], made: None,
+            time: 0.0, gate: 0.0, wait: 0.0, limbs: Limbs::default(), fall: None, ghost: None, spray: Spray::default(), dug: vec![], news: vec![], made: None, crash: None, recorder: Recorder::default(),
             density: 1.0, name: String::new(), line: t.lap.clone().unwrap_or_default(), free: Solid::new(free), held: Solid::new(held), lowest: t.lowest, world: t.world,
-            tape: vec![], ticks: 0, places: [DVec3::ZERO; 13], lying: 0.0, down: 0.0, missed: false, dice: Dice::default(),
+            tape: vec![], ticks: 0, places: [DVec3::ZERO; 13], lying: 0.0, down: 0.0, on: None, way: 0.0, rode: None, stuck: 0.0, dice: Dice::default(),
         };
         r.tune(c);
         r.start();
@@ -99,6 +107,7 @@ impl Ride {
             self.bike.carry(&was);
         }
         self.bike.setup = setup;
+        self.recorder.tune(c);
         self.name = c.text("bike").into();
         self.density = c.num("roost_density").max(0.0) / 100.0;
     }
@@ -135,6 +144,7 @@ impl Ride {
 
     fn stand(&mut self, at: DVec2, way: f64) {
         self.bike.place(&self.ground, at, way);
+        self.way = way;
         self.back_on();
     }
 
@@ -144,31 +154,71 @@ impl Ride {
         let go = self.bike.riders();
         self.places = std::array::from_fn(|k| self.was.at + self.was.rider - go * STEP * (12 - k) as f64);
         self.bike.empty = false;
+        (self.on, self.rode, self.stuck) = (None, None, 0.0);
+        self.recorder.clear();
     }
 
-    /// Puts it on the track again, near where it is but never past a checkpoint it has yet to ride through.
+    /// The rider gets back on, on the lap beside where the bike lies.
     pub fn back(&mut self) {
-        let next = self.laps.toward(&self.gates);
-        if self.line.is_empty() || self.laps.done + self.laps.next == 0 && !self.gates.start.is_empty() {
+        if self.gate > 0.0 {
             self.start();
             return;
         }
-        let n = self.line.len();
-        let nearest = |p: DVec2| (0..n).map(|k| (k, self.line[k].distance(p))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
         let at = flat(self.bike.at);
-        let mut k = nearest(if at.is_finite() { at } else { self.line[0] }).0;
-        if let Some((to, _)) = next.map(|g| nearest(self.gates.middle(g))).filter(|t| t.1 < 30.0) {
-            let from = self.laps.behind(&self.gates).map(|g| nearest(self.gates.middle(g))).filter(|f| f.1 < 30.0).map_or((to + n - 200.min(n)) % n, |f| f.0);
-            let on = |a: usize, b: usize| (b + n - a) % n;
-            let long = on(from, to).max(1);
-            // the stretch it may be put on ends well before the next checkpoint
-            let end = long.saturating_sub(15).max(long / 2);
-            let here = on(from, k);
-            k = (from + if here <= long { here.clamp(2.min(end), end) } else if here - long < n - here { end } else { 2.min(end) }) % n;
-        }
-        let (at, way) = self.along(k);
+        let lies = at.is_finite() && at.min_element() > 5.0 && at.max_element() < self.world - 5.0;
+        // where it slid to since the fall is no other part of the lap
+        let near = match self.on {
+            _ if self.line.is_empty() => None,
+            Some(k) if lies => Some(self.nearest(at, k)),
+            Some(k) => Some((k, 0.0)),
+            None => self.anywhere(at),
+        };
+        // the straight from the start often is not part of the lap
+        let began = self.laps.done + self.laps.next > 0;
+        let (at, way) = match near {
+            Some((k, far)) if began || far < ASIDE || !lies => self.along(k),
+            // where it slid to there may be something in the way
+            _ if lies => self.rode.unwrap_or((at, self.way)),
+            _ => return self.start(),
+        };
         self.stand(at, way);
         self.news.push(News::Back);
+    }
+
+    fn rode(&self) -> Option<(DVec2, f64)> {
+        self.recorder.before().map(|(at, go)| (flat(at), f64::atan2(-go.x, -go.z)))
+    }
+
+    /// The point of the lap nearest to a place, not far along it from another, and how far off that is. The lap often comes by
+    /// close to itself.
+    fn nearest(&self, p: DVec2, from: usize) -> (usize, f64) {
+        let n = self.line.len();
+        let round = 100.min(n / 2);
+        (0..=2 * round).map(|i| (from + n + i - round) % n).map(|k| (k, self.line[k].distance(p))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap()
+    }
+
+    fn anywhere(&self, p: DVec2) -> Option<(usize, f64)> {
+        self.line.iter().map(|l| l.distance(p)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// Keeps up with where on the lap it is and which way it goes.
+    fn follows(&mut self) {
+        let (at, go) = (flat(self.bike.at), flat(self.bike.go));
+        if go.length() > 5.0 {
+            self.way = f64::atan2(-go.x, -go.y);
+        }
+        if self.line.is_empty() {
+            return;
+        }
+        let near = self.on.map(|k| self.nearest(at, k));
+        self.on = match near {
+            Some((k, far)) if far < ASIDE => Some(k),
+            // it has left that part of the lap, and may be on another
+            _ => {
+                let any = self.anywhere(at);
+                near.filter(|n| any.is_none_or(|a| n.1 < a.1 + 15.0)).or(any).map(|n| n.0)
+            }
+        };
     }
 
     pub fn step(&mut self, c: &Controls) {
@@ -182,6 +232,9 @@ impl Ride {
         } else {
             self.gate = (self.gate - STANDS * STEP / FALLS).max(0.0);
             self.time += STEP;
+        }
+        if self.fall.is_none() && self.gate == 0.0 {
+            self.recorder.step(&self.bike, c);
         }
         self.bike.step(&self.ground, if self.gate > STANDS * 0.4 { &self.held } else { &self.free }, c);
         if let Some(f) = &mut self.fall {
@@ -197,8 +250,16 @@ impl Ride {
             return;
         }
         self.falls();
+        if self.fall.is_none() {
+            self.follows();
+        }
         self.round(from, flat(at));
-        if self.down > RESTS {
+        let stands = self.fall.is_none() && self.gate == 0.0 && self.bike.go.length() < 2.0 && c.throttle > 0.5 && c.clutch < 0.5 && c.front < 0.1 && c.rear < 0.1;
+        self.stuck = if stands && self.bike.setup.help > 0.0 { self.stuck + STEP } else { 0.0 };
+        if self.stuck > STUCK {
+            self.rode = self.rode();
+            self.back();
+        } else if self.down > RESTS {
             self.back();
         }
     }
@@ -217,6 +278,7 @@ impl Ride {
             }
         }
         self.bike.prints = prints;
+        self.recorder.dug(self.ground.undo.drain(..));
     }
 
     fn changed(&mut self, a: Area) {
@@ -239,13 +301,19 @@ impl Ride {
         }
         let b = &self.bike;
         let over = (b.turn * DVec3::Y).dot(self.ground.normal(b.at.x, b.at.z));
-        self.lying = if b.hit.iter().any(|h| *h > 0.0) && over < 0.3 { self.lying + STEP } else { 0.0 };
+        // from touching down until it is up again, however it bounces
+        let touches = b.hit.iter().any(|h| *h > 0.0);
+        self.lying = if over > UP { 0.0 } else if self.lying > 0.0 || touches && over < DOWN { self.lying + STEP } else { 0.0 };
         self.places.rotate_left(1);
         self.places[12] = b.at + b.turn * DVec3::new(0.0, b.rider.x, b.rider.y);
         let speed = |from: usize, steps: usize| (self.places[from + steps] - self.places[from]) / (steps as f64 * STEP);
         let knock = b.turn.inverse() * (speed(8, 4) - speed(0, 4));
-        let thrown = flat(knock).length() > KNOCK || over < 0.4 && (speed(11, 1) - speed(10, 1)).length() > YANK;
-        if thrown || b.hit[2] > HEAD && over < -0.1 || self.lying > LIES {
+        let (knock, yank) = (flat(knock).length(), (speed(11, 1) - speed(10, 1)).length());
+        let thrown = knock > KNOCK || over < 0.4 && yank > YANK;
+        if thrown || touches && over < TURNED || self.lying > LIES {
+            let what = if knock > KNOCK { "a knock" } else if thrown { "thrown off, leaning far over" } else if self.lying > LIES { "on its side" } else { "upside down" };
+            self.rode = self.rode();
+            self.crash = Some(self.recorder.crash(&self.name, Why { what: what.into(), knock, yank, over, lying: self.lying }, &self.ground));
             let (at, go, spin) = (b.at, if thrown { speed(0, 4) } else { b.go }, b.turn * b.spin);
             self.fall = Some(Fall::new(&self.riding(1.0), |p| go + spin.cross(p - at)));
             self.bike.empty = true;
@@ -255,20 +323,18 @@ impl Ride {
 
     /// Checkpoints and laps.
     fn round(&mut self, from: DVec2, to: DVec2) {
-        let (next, began) = (self.laps.next, self.laps.since);
-        if self.laps.missed(&self.gates, from, to) && !self.missed {
-            self.missed = true;
-            self.news.push(News::Missed);
-        }
+        let (next, missed, began) = (self.laps.next, self.laps.missed, self.laps.since);
         if let Some(lap) = self.laps.step(&self.gates, from, to, self.time - STEP, STEP) {
             let tape = std::mem::take(&mut self.tape);
-            self.made = lap.time.map(|_| Demo::new(&self.name, tape));
+            // one with a penalty is not kept to ride against: it was shorter than its time
+            self.made = lap.time.filter(|_| costs(lap.missed) == 0.0).map(|_| Demo::new(&self.name, tape));
             self.news.push(News::Lap(lap));
-            (self.missed, self.ticks) = (false, 0);
+            self.ticks = 0;
         } else if self.laps.next != next {
-            self.missed = false;
-            if let Some((t, s)) = began.zip(self.ghost.as_ref().and_then(|g| g.splits.get(next))) {
-                self.news.push(News::Split(self.time - t - s));
+            if self.laps.missed > missed {
+                self.news.push(News::Missed(self.laps.missed));
+            } else if let Some((t, s)) = began.zip(self.ghost.as_ref().and_then(|g| *g.splits.get(next)?)) {
+                self.news.push(News::Split(self.time + costs(missed) - t - s));
             }
         }
         if self.laps.since.is_some() {

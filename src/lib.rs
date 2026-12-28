@@ -3,6 +3,7 @@ pub mod app;
 pub mod bike;
 pub mod bind;
 pub mod config;
+pub mod crash;
 pub mod demo;
 pub mod dirt;
 pub mod engine;

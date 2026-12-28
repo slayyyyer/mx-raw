@@ -7,7 +7,7 @@ use glam::Vec3;
 
 const DIRT: &str = "name dirt\nfriction 0.8 0\nfriction 0.7 15\nroll_resist 40 60 0\nerode_depth 20\nroost count=2 slip_threshold=1\ntreadmark texture=@a.png size=4 aspect=0.25 spacing=3\naddtile\n";
 const GATES: &str = "startinggate:\n[508 0 900] 0 @g.jm @g.png @g.shp\n[512 0 900] 0 @g.jm @g.png @g.shp\n[516 0 900] 0 @g.jm @g.png @g.shp\ncheckpoints:\n\
-    20 [500 0 800] [24 0 0]\n20 [500 0 700] [24 0 0]\n20 [500 0 500] [24 0 0]\n20 [500 0 300] [24 0 0]\nfirstlap:\n0 1\nnormallap:\n2 3 1\n";
+    12 [512 0 800] [0 0 -12]\n12 [512 0 700] [0 0 -12]\n12 [512 0 500] [0 0 -12]\n12 [512 0 300] [0 0 -12]\nfirstlap:\n0 1\nnormallap:\n2 3 1\n";
 
 /// Flat ground at a height of 5, 2 at its lowest, with a straight that is ridden north.
 pub(crate) fn track() -> Track {
@@ -92,7 +92,7 @@ fn laps_are_timed_and_kept() {
     while r.bike.at.z > 690.0 {
         news.extend(go(&mut r, &Controls { throttle: 0.4, ..Default::default() }, 0.05));
     }
-    assert_eq!(news, [News::Lap(Lap { number: 1, time: None })]);
+    assert_eq!(news, [News::Lap(Lap { number: 1, time: None, missed: 0 })]);
     // back round to the finish at 700 by way of 500 and 300
     let began = r.laps.since.unwrap();
     for (from, to) in [(520.0, 490.0), (320.0, 290.0), (720.0, 690.0)] {
@@ -103,7 +103,7 @@ fn laps_are_timed_and_kept() {
             news.extend(go(&mut r, &Controls { throttle: 0.4, ..Default::default() }, 0.05));
         }
     }
-    let Some(News::Lap(Lap { number: 2, time: Some(took) })) = news.last() else { panic!("{news:?}") };
+    let Some(News::Lap(Lap { number: 2, time: Some(took), missed: 0 })) = news.last() else { panic!("{news:?}") };
     assert!((r.laps.since.unwrap() - began - took).abs() < 1e-9);
     let made = r.made.as_ref().expect("the lap");
     assert!((made.length() - took).abs() < 0.07, "{} in a lap of {took}", made.length());
@@ -132,8 +132,8 @@ fn a_rider_who_falls_is_thrown_off_and_gets_back_on_the_track() {
     let mut r = rolling(760.0, 30.0);
     r.laps.next = 1; // the first checkpoint is behind it
     r.bike.at.x = 530.0;
-    r.bike.turn = glam::DQuat::from_rotation_z(-2.8);
-    r.bike.at.y = 7.6;
+    r.bike.turn = glam::DQuat::from_rotation_z(-1.6);
+    r.bike.at.y = 6.2;
     let news = go(&mut r, &Controls::default(), 1.0);
     assert_eq!(news, [News::Down]);
     assert!(r.fall.is_some() && r.bike.empty);
@@ -146,17 +146,34 @@ fn a_rider_who_falls_is_thrown_off_and_gets_back_on_the_track() {
 }
 
 #[test]
-fn going_back_never_skips_a_checkpoint() {
-    let mut r = rolling(600.0, 0.0);
-    (r.laps.done, r.laps.next) = (1, 0); // the one at 500 is next
-    for (z, low, high) in [(600.0, 595.0, 605.0), (350.0, 501.0, 530.0), (800.0, 680.0, 700.0)] {
-        r.bike.at.z = z;
+fn a_rider_gets_back_on_where_they_fell() {
+    // before the first checkpoint of the ride, between two, and past one that was missed
+    for (done, next, z) in [(0, 0, 850.0), (0, 1, 760.0), (1, 0, 600.0), (1, 0, 420.0), (1, 2, 720.0)] {
+        let mut r = rolling(z, 0.0);
+        (r.laps.done, r.laps.next) = (done, next);
         r.back();
-        assert!((low..high).contains(&r.bike.at.z), "from {z} to {}", r.bike.at.z);
+        assert!((r.bike.at.z - z).abs() < 5.0 && r.gate == 0.0, "lap {done}, checkpoint {next}: from {z} to {}", r.bike.at.z);
     }
-    (r.laps.done, r.laps.next) = (0, 0);
+}
+
+#[test]
+fn before_the_gate_falls_it_starts_again() {
+    let mut r = ride();
+    go(&mut r, &Controls::default(), 0.5);
     r.back();
-    assert!(r.bike.at.z > 900.0 && r.gate > 0.5, "nothing ridden through yet: back to the start");
+    assert!(r.bike.at.z > 900.0 && r.gate > 0.5);
+}
+
+#[test]
+fn without_a_lap_or_far_from_it_the_bike_is_picked_up_where_it_lies() {
+    let mut r = rolling(860.0, 30.0);
+    r.bike.at.x = 600.0; // on the way from a start that stands beside the lap
+    r.back();
+    assert!((r.bike.at.x - 600.0).abs() < 5.0 && (r.bike.turn * DVec3::Z).z > 0.95, "and it still points the way it went: {}", r.bike.at);
+    let mut r = rolling(600.0, 30.0);
+    r.line.clear();
+    r.back();
+    assert!((r.bike.at.z - 600.0).abs() < 5.0 && r.gate == 0.0, "{}", r.bike.at);
 }
 
 #[test]
@@ -192,50 +209,50 @@ fn a_hard_landing_is_ridden_out_and_a_wall_is_not() {
 }
 
 /// Going along the straight with the bike turned over to the right by so many degrees, as low as it can lie then.
-fn over(lean: f64, speed: f64, more: &str) -> Ride {
+fn over(lean: f64, speed: f64) -> Ride {
     let mut r = rolling(760.0, speed);
-    r.tune(&Config::parse(format!("bike=crf450(2018)\n{more}").as_bytes()));
     r.bike.turn = glam::DQuat::from_rotation_z(-lean.to_radians());
-    r.bike.at.y = 5.0 + if lean > 120.0 { 2.6 } else { 0.8 };
+    r.bike.at.y = 5.0 + if lean > 110.0 { 1.6 } else { 0.8 };
     r.back_on();
     r
 }
 
 #[test]
-fn a_rider_stays_on_a_bike_that_lies_on_its_side_and_picks_it_up() {
-    // in recorded laps 233 of the 321 bikes that lay more than 73 degrees over came up again with their riders on
-    for (lean, speed) in [(74.0, 20.0), (78.0, 40.0), (85.0, 40.0), (80.0, 0.0), (90.0, 60.0)] {
-        let mut r = over(lean, speed, "auto_dab=Yes\nmax_dab_speed=60\n");
-        assert!(!go(&mut r, &Controls::default(), 3.0).contains(&News::Down), "from {lean} degrees at {speed} ft/s");
-        assert!(r.bike.lean().to_degrees().abs() < 60.0, "from {lean} degrees at {speed} ft/s it is still {:.0} over", r.bike.lean().to_degrees());
-    }
+fn a_bike_that_goes_down_ends_the_ride_soon_but_not_at_the_first_touch() {
+    // half of the recorded riders who came off had done so 0.19 seconds after touching down, and many who touched stayed on
+    let mut r = over(85.0, 30.0);
+    while r.bike.hit == [0.0; 2] { r.step(&Controls::default()); }
+    assert_eq!(go(&mut r, &Controls::default(), 0.4), []);
+    assert_eq!(go(&mut r, &Controls::default(), 0.2), [News::Down]);
+    assert_eq!(go(&mut over(60.0, 30.0), &Controls::default(), 0.1), [], "leaning far is not lying there");
 }
 
 #[test]
-fn a_rider_is_off_once_the_head_is_on_the_ground_below_the_bike() {
-    for lean in [150.0, 180.0] {
-        assert_eq!(go(&mut over(lean, 30.0, ""), &Controls::default(), 0.3), [News::Down], "turned over by {lean}");
+fn a_bike_that_bounces_along_on_its_side_is_down_all_the_same() {
+    let mut r = over(85.0, 30.0);
+    while r.bike.hit == [0.0; 2] { r.step(&Controls::default()); }
+    let mut news = vec![];
+    for _ in 0..4 {
+        news.extend(go(&mut r, &Controls::default(), 0.16));
+        if r.fall.is_none() { (r.bike.go.y, r.bike.spin) = (2.5, DVec3::ZERO); }
     }
-    // but not by touching it with the bike still above its side
-    assert_eq!(go(&mut over(88.0, 30.0, ""), &Controls::default(), 0.3), [], "on its side");
+    assert_eq!(news, [News::Down]);
+}
+
+#[test]
+fn nobody_stays_on_a_bike_that_comes_down_well_past_its_side() {
+    // more than 110 degrees over none did
+    for lean in [125.0, 178.0] { assert_eq!(go(&mut over(lean, 30.0), &Controls::default(), 0.15), [News::Down], "turned over by {lean}"); }
 }
 
 #[test]
 fn riding_on_from_the_middle_of_a_tumble_does_not_end_the_ride_by_itself() {
     // the rider goes round with a bike that turns over, and much faster than its middle
-    let mut r = over(88.0, 30.0, "");
+    let mut r = over(88.0, 30.0);
     r.bike.at.y += 6.0;
     r.bike.spin = DVec3::new(0.0, 0.0, 9.0);
     r.back_on();
     assert_eq!(go(&mut r, &Controls::default(), 0.1), []);
-}
-
-#[test]
-fn a_rider_lets_go_of_a_bike_that_does_not_come_up() {
-    // the longest anyone stayed on one in the middle of a recorded lap was 1.3 seconds
-    let mut r = over(80.0, 0.0, "auto_dab=No\n");
-    assert_eq!(go(&mut r, &Controls::default(), 1.5), []);
-    assert_eq!(go(&mut r, &Controls::default(), 1.0), [News::Down]);
 }
 
 #[test]
@@ -260,7 +277,39 @@ fn boards_say_how_it_goes() {
     assert_eq!(shown(&r)[0], (0, 14));
     r = rolling(520.0, 30.0);
     (r.laps.done, r.laps.next) = (1, 0);
-    r.bike.turn = glam::DQuat::from_rotation_z(-2.8);
+    r.bike.turn = glam::DQuat::from_rotation_z(-1.6);
     go(&mut r, &Controls::default(), 1.0);
     assert_eq!(shown(&r)[2], (2, 31), "a yellow flag where someone lies");
+}
+
+#[test]
+fn beside_the_lap_a_fallen_rider_gets_back_on_where_they_still_rode() {
+    let mut r = rolling(860.0, 40.0);
+    r.bike.place(&r.ground, DVec2::new(600.0, 860.0), 0.0); // a start that stands beside the lap
+    r.bike.push(40.0);
+    r.back_on();
+    go(&mut r, &GAS, 1.5);
+    let rode = r.bike.at.z;
+    let mut news = vec![];
+    while !news.contains(&News::Down) {
+        news = go(&mut r, &Controls { steer: 1.0, ..GAS }, STEP);
+    }
+    let fell = r.bike.at;
+    go(&mut r, &Controls::default(), 2.6);
+    assert!(r.fall.is_none() && (r.bike.at.x - 600.0).abs() < 3.0, "clear of where it slid to: {} after {fell}", r.bike.at);
+    assert!(r.bike.at.z < 859.0 && r.bike.at.z > fell.z && (r.bike.at.z - rode).abs() < 60.0 && (r.bike.turn * DVec3::Z).z > 0.95, "{} {rode}", r.bike.at);
+}
+
+#[test]
+fn a_helping_rider_who_gets_nowhere_is_put_back_on_the_track() {
+    let stuck = |help: &str| {
+        let mut r = rolling(600.0, 0.0);
+        r.tune(&Config::parse(format!("bike=crf450(2018)\nrider_help={help}\n").as_bytes()));
+        // a wall right before the front wheel
+        r.free = Solid::new((0..40).map(|k| Ball { at: DVec3::new(507.0 + (k % 20) as f64 * 0.5, 5.7 + (k / 20) as f64, 595.8), radius: 0.6, friction: 0.5, spring: 9000.0, damping: 250.0 }).collect());
+        r.news.clear();
+        go(&mut r, &GAS, 4.0)
+    };
+    assert_eq!(stuck("80"), [News::Back]);
+    assert_eq!(stuck("0"), []);
 }

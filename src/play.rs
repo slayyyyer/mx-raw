@@ -5,6 +5,7 @@ use glam::{DVec2, DVec3};
 use crate::bike::{Controls, LOCK, STEP};
 use crate::config::Config;
 use crate::demo::{Demo, State};
+use crate::gates::{costs, LOST};
 use crate::pose::{Limbs, Pose};
 use crate::ride::{News, Ride};
 use crate::sound::{Heard, Voice};
@@ -84,12 +85,22 @@ impl Play {
             match n {
                 News::Gate | News::Back => self.says = 0.0,
                 News::Down => self.say("Down".into(), String::new(), 2.5),
-                News::Missed => self.say("Missed a gate".into(), "This lap will not count".into(), 4.0),
+                News::Missed(1) => {} // the first is let go
+                News::Missed(n) => {
+                    let more = if n >= LOST { "This lap will not count".into() } else if self.ride.laps.since.is_some() { format!("{:.0} seconds penalty", costs(n)) } else { String::new() };
+                    self.say(format!("Missed {n} gates"), more, 4.0);
+                }
                 News::Split(s) => self.say(format!("{s:+.2}"), String::new(), 2.5),
                 News::Lap(l) => {
-                    let Some(time) = l.time else { continue };
+                    let Some(time) = l.time else {
+                        if l.missed >= LOST && l.number > 1 {
+                            self.say("Lap missed".into(), format!("{} gates missed", l.missed), 4.0);
+                        }
+                        continue;
+                    };
                     let made = self.ride.made.take();
                     let more = match self.beat {
+                        _ if costs(l.missed) > 0.0 => format!("With {:.0} seconds penalty", costs(l.missed)),
                         Some(b) if time >= b => format!("{:+.2}", time - b),
                         Some(b) => format!("Fastest lap, by {:.2}", b - time),
                         None => "The lap to beat".into(),
@@ -150,7 +161,7 @@ impl Play {
     pub fn hud(&self, c: &Config, fps: f64) -> Hud<'_> {
         let (r, b) = (&self.ride, &self.ride.bike);
         let wants = |k: &str| c.num(k) > 0.0;
-        let time = r.laps.since.map_or(r.time, |s| r.time - s);
+        let time = r.laps.since.map_or(r.time, |s| r.time - s + costs(r.laps.missed));
         let best = [r.laps.best, self.beat].into_iter().flatten().min_by(f64::total_cmp);
         Hud {
             gear: b.gear.map(|g| g as u8 + 1), rpm: b.rpm(), limit: b.engine.limit,

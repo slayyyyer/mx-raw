@@ -59,7 +59,7 @@ fn while_still_only_single_steps_are_taken() {
 #[test]
 fn what_happens_is_said_for_a_while() {
     let mut p = play();
-    p.ride.news.push(News::Lap(Lap { number: 1, time: Some(62.3456) }));
+    p.ride.news.push(News::Lap(Lap { number: 1, time: Some(62.3456), missed: 0 }));
     p.go(0.01, &NONE);
     let c = Config::default();
     assert_eq!(p.hud(&c, 60.0).said.0, "1:02.346");
@@ -71,13 +71,27 @@ fn what_happens_is_said_for_a_while() {
 }
 
 #[test]
+fn missed_gates_are_said_from_the_second_on() {
+    let mut p = play();
+    p.ride.laps.since = Some(0.0);
+    let mut said = |n: News| { p.says = 0.0; p.said = Default::default(); p.ride.news.push(n); p.go(0.01, &NONE); p.said.clone() };
+    let two = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(said(News::Missed(1)), two("", ""));
+    assert_eq!(said(News::Missed(2)), two("Missed 2 gates", "5 seconds penalty"));
+    assert_eq!(said(News::Missed(5)), two("Missed 5 gates", "This lap will not count"));
+    assert_eq!(said(News::Lap(Lap { number: 3, time: None, missed: 6 })), two("Lap missed", "6 gates missed"));
+    assert_eq!(said(News::Lap(Lap { number: 1, time: None, missed: 0 })), two("", ""));
+    assert_eq!(said(News::Lap(Lap { number: 3, time: Some(70.0), missed: 3 })), two("1:10.000", "With 10 seconds penalty"));
+}
+
+#[test]
 fn a_faster_lap_is_handed_on_and_becomes_the_one_to_beat() {
     let mut p = play();
     p.chase(Some(lap(20.0, 512.0)));
     let beat = p.beat.unwrap();
     assert!(beat >= 20.0 && beat < 60.0, "{beat}");
     let mut done = |seconds: f64, long: f64| {
-        p.ride.news.push(News::Lap(Lap { number: 1, time: Some(seconds) }));
+        p.ride.news.push(News::Lap(Lap { number: 1, time: Some(seconds), missed: 0 }));
         p.ride.made = Some(lap(long, 512.0));
         let got = p.go(0.01, &NONE);
         (got.is_some(), p.hud(&Config::default(), 0.0).said.1.to_string())
@@ -91,7 +105,7 @@ fn a_faster_lap_is_handed_on_and_becomes_the_one_to_beat() {
 #[test]
 fn the_first_whole_lap_is_the_fastest() {
     let mut p = play();
-    p.ride.news.push(News::Lap(Lap { number: 1, time: Some(30.0) }));
+    p.ride.news.push(News::Lap(Lap { number: 1, time: Some(30.0), missed: 0 }));
     p.ride.made = Some(lap(30.0, 512.0));
     assert!(p.go(0.01, &NONE).is_some() && p.beat == Some(30.0));
 }
@@ -147,7 +161,7 @@ fn a_fallen_rider_is_watched_from_behind() {
     p.go(0.02, &NONE);
     let own = p.camera(&c, 0.02);
     assert!((own.eye - p.ride.bike.at).length() < 5.0);
-    p.ride.bike.hit = [0.0, 5000.0, 5000.0];
+    p.ride.bike.hit = [0.0, 5000.0];
     p.ride.fall = Some(crate::fall::Fall::new(&p.ride.pose(1.0), |_| DVec3::ZERO));
     let from = p.camera(&c, 0.02);
     assert!((from.eye - p.ride.fall.as_ref().unwrap().middle()).length() > 8.0);

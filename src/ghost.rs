@@ -15,7 +15,7 @@ pub struct Ghost {
     up: f64,   // what its heights lack to those of the ground
     lead: f64, // seconds from the finish to its first record
     pub time: f64, // of the whole lap
-    pub splits: Vec<f64>, // seconds from the finish to each checkpoint but the last, which is the finish again
+    pub splits: Vec<Option<f64>>, // seconds from the finish to each checkpoint but the last, which is the finish again; none for one it missed
 }
 
 fn flat(p: DVec3) -> DVec2 {
@@ -47,8 +47,8 @@ impl Ghost {
 
         let (mut splits, mut from) = (Vec::new(), 0);
         for &k in gates.lap.split_last().map_or(&[][..], |l| l.1) {
-            let Some((i, u)) = (from..all.len() - 1).find_map(|i| Some((i, gates.passed(k, flat(all[i].at), flat(all[i + 1].at))?))) else { break };
-            splits.push(lead + all[i].time + (all[i + 1].time - all[i].time) * u - first.time);
+            let Some((i, u)) = (from..all.len() - 1).find_map(|i| Some((i, gates.passed(k, flat(all[i].at), flat(all[i + 1].at))?))) else { splits.push(None); continue };
+            splits.push(Some(lead + all[i].time + (all[i + 1].time - all[i].time) * u - first.time));
             from = i;
         }
         Some(Ghost { time: lead + demo.length() + tail, demo, world, up, lead, splits })

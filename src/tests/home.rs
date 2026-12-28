@@ -45,7 +45,7 @@ fn it_starts_from_the_simulators_settings_and_keeps_its_own_beside_them() {
     h.keep(&c).unwrap();
     assert_eq!(t.home().config().num("stability"), 31.0);
     assert_eq!(std::fs::read(t.sim("config")).unwrap(), theirs);
-    assert_eq!(std::fs::read(t.0.join("saved/config")).unwrap(), b"xres=1920\r\nname=Someone\r\nstability=31.000000\r\nmade_up=7\r\n");
+    assert_eq!(std::fs::read(t.0.join("saved/config")).unwrap(), b"xres=1920\r\nname=Someone\r\nstability=31.000000\r\nmade_up=7\r\nrider_help=80\r\n");
     assert_eq!(h.theirs().num("stability"), 24.0, "and can be taken over anew");
 }
 
@@ -54,6 +54,22 @@ fn without_any_settings_the_usual_ones_hold() {
     let t = Tmp::new("none");
     assert_eq!((t.home().config().num("fov"), t.home().config().text("bike")), (90.0, "yz125"));
     assert!(t.home().setups().is_empty());
+}
+
+#[test]
+fn the_rider_helps_until_told_not_to() {
+    let t = Tmp::new("help");
+    std::fs::write(t.sim("config"), "stability=24\n").unwrap();
+    let h = t.home();
+    assert_eq!((h.config().num("rider_help"), h.theirs().num("rider_help")), (80.0, 80.0));
+    std::fs::create_dir_all(t.0.join("saved")).unwrap();
+    std::fs::write(t.0.join("saved/config"), "stability=30\n").unwrap();
+    assert_eq!((h.config().num("rider_help"), h.config().num("stability")), (80.0, 30.0), "also with settings kept before there was such a thing");
+    let mut c = h.config();
+    c.set_num("rider_help", 0.0);
+    h.keep(&c).unwrap();
+    assert_eq!(h.config().num("rider_help"), 0.0);
+    assert!(!String::from_utf8(c.setup().bytes()).unwrap().contains("rider_help"), "setups stay the simulator's");
 }
 
 #[test]
@@ -104,6 +120,19 @@ fn every_screenshot_has_a_name_of_its_own() {
     std::fs::write(&a, b"x").unwrap();
     let b = h.shot().unwrap();
     assert!(a != b && b.extension().unwrap() == "png" && b.starts_with(t.0.join("saved")));
+}
+
+#[test]
+fn the_last_falls_are_kept_and_nothing_else_is_touched() {
+    let t = Tmp::new("falls");
+    let h = t.home();
+    let fall = |k: usize| Crash { track: String::new(), bike: "crf450".into(), settings: vec![], why: crate::crash::Why { knock: k as f64, ..Default::default() }, steps: vec![], ground: vec![(k as u32, 1.5, 0.5)] };
+    h.keep_crash("Track", fall(0)).unwrap();
+    std::fs::write(t.0.join("saved/crashes/crash of mine.txt"), b"x").unwrap();
+    (1..FALLS + 5).for_each(|k| h.keep_crash("Track", fall(k)).unwrap());
+    let all: Vec<Crash> = h.crashes().iter().map(|p| Crash::read(&std::fs::read(p).unwrap()).unwrap()).collect();
+    assert_eq!((all.len(), all[0].why.knock, all[FALLS - 1].why.knock, &all[0].track[..]), (FALLS, 5.0, FALLS as f64 + 4.0, "Track"));
+    assert!(t.0.join("saved/crashes/crash of mine.txt").exists());
 }
 
 #[test]

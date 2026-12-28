@@ -75,6 +75,7 @@ enum Got {
     Ready(Res<Box<Ready>>),
     Looks(u32, Box<Looks>),
     Shot(Res<PathBuf>),
+    Fell(Res<()>),
 }
 
 struct Shown {
@@ -320,6 +321,8 @@ impl App {
             Got::Looks(n, l) => if n == self.looks { self.wear(*l) },
             Got::Shot(Ok(p)) => self.say(format!("Saved {}", p.display())),
             Got::Shot(Err(e)) => self.say(format!("No screenshot: {e}")),
+            Got::Fell(Ok(())) => {}
+            Got::Fell(Err(e)) => self.say(format!("The fall could not be saved: {e}")),
             Got::Ready(got) => {
                 let name = self.loading.take().unwrap_or_default();
                 let scene = got.and_then(|g| {
@@ -389,6 +392,7 @@ impl App {
             p.ride.start();
         }
         let better = p.go(dt, &c);
+        let fell = p.ride.crash.take();
         if let (Some(lap), Some(home), Some(s)) = (better, &self.home, &self.scene) {
             let kept = home.keep_lap(&s.track.name, lap, &self.config);
             if let Err(e) = kept {
@@ -396,6 +400,10 @@ impl App {
             }
             self.list();
             self.redress(); // the ghost rides your bike now
+        }
+        if let (Some(crash), Some(home), Some(s)) = (fell, self.home.clone(), &self.scene) {
+            let track = s.track.name.clone();
+            self.away(move || Got::Fell(home.keep_crash(&track, crash)));
         }
         if before || after {
             self.turn_over(if before { -1 } else { 1 });

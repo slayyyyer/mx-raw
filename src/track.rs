@@ -134,7 +134,7 @@ pub fn re(s: &str) -> Regex {
 
 /// A line through the checkpoints of a lap, a point every foot.
 fn lap(gates: &Gates) -> Option<Vec<DVec2>> {
-    let g: Vec<(DVec2, DVec2)> = gates.lap.iter().map(|&k| gates.posts[k]).map(|(p, d)| (p + d / 2.0, d.normalize_or_zero())).collect();
+    let g: Vec<(DVec2, DVec2)> = gates.lap.iter().map(|&k| (gates.middle(k), gates.way(k))).collect();
     let mut raw = Vec::new();
     for (i, &(a, u)) in g.iter().enumerate() {
         let (b, v) = g[(i + 1) % g.len()];

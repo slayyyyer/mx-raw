@@ -227,11 +227,15 @@ pub fn kinds(text: &str) -> Vec<Kind> {
 }
 
 /// The ground the bike rides on.
+/// One of the heights: which, how high, and how far it has gone down.
+pub type Height = (u32, f32, f32);
+
 pub struct Ground {
     pub h: Vec<f32>,
     pub n: usize,
     pub scale: f64,
     pub worn: Vec<f32>, // how far each height has gone down; empty until something digs
+    pub undo: Vec<Height>, // as they were before each change, until someone takes them
     cells: Vec<u8>,
     side: usize, // cells across
     kinds: Vec<Kind>,
@@ -270,7 +274,7 @@ impl Ground {
     pub fn new(h: Vec<f32>, n: usize, scale: f64, cells: Vec<u8>, kinds: Vec<Kind>) -> Ground {
         let kinds = if kinds.is_empty() { vec![Kind::default()] } else { kinds };
         let side = cells.len().isqrt().max(1);
-        Ground { h, n, scale, worn: vec![], cells: if cells.is_empty() { vec![0] } else { cells }, side, kinds }
+        Ground { h, n, scale, worn: vec![], undo: vec![], cells: if cells.is_empty() { vec![0] } else { cells }, side, kinds }
     }
 
     fn cell(&self, x: f64, z: f64) -> (usize, f64, f64) {
@@ -408,6 +412,7 @@ impl Ground {
         }
         for (c, take, put) in moved {
             let by = put / share * out - take;
+            self.undo.push((c as u32, self.h[c], self.worn[c]));
             self.h[c] = (self.h[c] as f64 + by) as f32;
             self.worn[c] = (self.worn[c] as f64 - by) as f32;
         }

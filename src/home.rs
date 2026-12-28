@@ -5,10 +5,13 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::config::Config;
+use crate::crash::Crash;
 use crate::demo::Demo;
 use crate::files::Files;
 use crate::look::worn;
 use crate::track::Res;
+
+const FALLS: usize = 60; // recordings of falls it holds on to
 
 #[derive(Clone)]
 pub struct Home {
@@ -24,6 +27,14 @@ pub fn usual() -> PathBuf {
 /// Whether a file or folder can be called that.
 fn fits(name: &str) -> bool {
     !name.trim().is_empty() && name.len() < 100 && name.trim() == name && !name.ends_with('.') && !name.chars().any(|c| c.is_control() || "\\/:*?\"<>|".contains(c))
+}
+
+/// Settings that say nothing of the rider's help come from the simulator, or from before there was any.
+fn helped(mut c: Config) -> Config {
+    if !c.keys().any(|k| k == "rider_help") {
+        c.set("rider_help", "80");
+    }
+    c
 }
 
 impl Home {
@@ -44,14 +55,14 @@ impl Home {
 
     /// The settings to play with.
     pub fn config(&self) -> Config {
-        std::fs::read(self.at.join("config")).map_or_else(|_| self.theirs(), |d| Config::parse(&d))
+        std::fs::read(self.at.join("config")).map_or_else(|_| self.theirs(), |d| helped(Config::parse(&d)))
     }
 
     /// The simulator's, without its key.
     pub fn theirs(&self) -> Config {
         let data = self.files.read("config").unwrap_or_default();
         let lines = data.split_inclusive(|&b| b == b'\n').filter(|l| !l.starts_with(b"regkey"));
-        Config::parse(&lines.collect::<Vec<_>>().concat())
+        helped(Config::parse(&lines.collect::<Vec<_>>().concat()))
     }
 
     pub fn keep(&self, c: &Config) -> Res<()> {
@@ -93,6 +104,22 @@ impl Home {
         }
         lap.sign(track, &worn(&self.files, c), c.num("number").max(0.0) as u32, c.text("name"));
         self.write(&format!("{track}/fastlap.mxdemo"), &lap.write())
+    }
+
+    /// The falls it has kept, the oldest first.
+    pub fn crashes(&self) -> Vec<PathBuf> {
+        let all = std::fs::read_dir(self.at.join("crashes")).into_iter().flatten().flatten().map(|e| e.path());
+        let mut all: Vec<(u32, PathBuf)> = all.filter_map(|p| Some((p.file_name()?.to_str()?.strip_prefix("crash")?.strip_suffix(".crash")?.parse().ok()?, p))).collect();
+        all.sort();
+        all.into_iter().map(|c| c.1).collect()
+    }
+
+    /// Keeps the last seconds before a fall, in place of the oldest when there are many.
+    pub fn keep_crash(&self, track: &str, crash: Crash) -> Res<()> {
+        let all = self.crashes();
+        let last = all.last().and_then(|p| p.file_stem()?.to_str()?.strip_prefix("crash")?.parse::<u32>().ok()).unwrap_or(0);
+        self.write(&format!("crashes/crash{:05}.crash", last + 1), &Crash { track: track.into(), ..crash }.write())?;
+        all.iter().take((all.len() + 1).saturating_sub(FALLS)).try_for_each(std::fs::remove_file).map_err(|e| e.to_string())
     }
 
     /// How fast a track has been ridden, and when it last was.
