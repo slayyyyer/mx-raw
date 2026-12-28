@@ -293,7 +293,8 @@ impl Renderer {
         let placed = VertexBufferLayout { array_stride: 64, step_mode: VertexStepMode::Instance,
             attributes: &vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4] };
         let over = Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-        let part = make(&play, "part_v", "part_f", &[&scene, &picture], format, &[corner.clone(), placed.clone()], list, over, Some((true, CompareFunction::Greater, Some(Face::Back))), samples);
+        // both sides of a part show, and what lies exactly on another, as a number on a jersey, is over it
+        let part = make(&play, "part_v", "part_f", &[&scene, &picture], format, &[corner.clone(), placed.clone()], list, over, Some((true, CompareFunction::GreaterEqual, None)), samples);
         let most = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Max };
         let cast = make(&play, "cast_v", "cast_f", &[&area], TextureFormat::R16Float, &[corner, placed], list, Some(BlendState { color: most, alpha: most }), None, 1);
         let dot = VertexBufferLayout { array_stride: 24, step_mode: VertexStepMode::Instance,
@@ -943,3 +944,7 @@ pub fn ahead_of(c: &Camera) -> DVec2 {
     let flat = DVec3::new(a.x, 0.0, a.z).normalize_or_zero() * 60.0;
     DVec2::new(c.eye.x + flat.x, c.eye.z + flat.z)
 }
+
+#[cfg(test)]
+#[path = "tests/gpu.rs"]
+mod tests;
