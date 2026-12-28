@@ -73,7 +73,8 @@ pub const KEYS: &[Key] = &[
     kept("slot35", "Empty"), kept("slot36", "Empty"), kept("slot37", "Empty"), kept("slot38", "Empty"), kept("slot39", "Empty"),
     key("ghost_fade_distance", "10.000000", num(0.0, 100.0, 1.0), View, "Ghost fades within", "Feet from you at which the ghost of your lap begins to fade."),
     kept("time_trial_abort", "Yes"),
-    // the only one that is not the simulator's; setups begin after it
+    // the only two that are not the simulator's; setups begin after them
+    key("motion_blur", "0", num(0.0, 100.0, 10.0), View, "Motion blur", "How much the ground smears as it rushes past. You and your bike stay sharp. 0 is none."),
     key("rider_help", "0", num(0.0, 100.0, 5.0), Help, "Rider help", "At 20 the bike is yours, and the rider catches it before most falls. Higher, they also steer, balance and straighten it for you. 0 is the simulator's way: all of that is up to you."),
     key("bike", "yz125", Kind::Text, Look, "Bike", ""),
     key("name", "", Kind::Text, Look, "Name", ""),

@@ -1221,3 +1221,52 @@ fn a_rider_who_helps_little_leaves_the_steering_to_the_player() {
     assert!((little - own).abs() < (much - own).abs() * 0.5, "{own:.1} {little:.1} {much:.1}");
     assert!(Setup { help: 0.0, ..setup("") }.catches() == 0.0, "none at all is the simulator's bike");
 }
+
+/// Rides into a corner, is knocked, and gives the farthest lean and the farthest slide of what follows, in degrees.
+fn knocked(help: f64, knock: DVec3, seconds: f64, after: Controls) -> (f64, f64) {
+    let g = flat();
+    let mut b = helped(help);
+    steered(&mut b, &g, 45.0, 0.5, |_| 1.0);
+    b.spin += knock * b.lean().signum();
+    (0..(seconds / STEP) as usize).fold((0.0f64, 0.0f64), |most, _| {
+        b.step(&g, &Solid::default(), &after);
+        let w = b.turn.inverse() * b.go;
+        (most.0.max(b.lean().abs().to_degrees()), most.1.max(f64::atan2(w.x, -w.z).abs().to_degrees()))
+    })
+}
+
+#[test]
+fn a_rider_who_helps_little_gets_it_up_again_from_far_over_in_a_corner() {
+    // simulated falls lay down this far on rough ground and skated on with the stick held
+    let g = flat();
+    let after = |help: f64, lean: f64, seconds: f64| {
+        let mut b = helped(help);
+        steered(&mut b, &g, 40.0, 0.5, |_| 1.0);
+        b.turn *= DQuat::from_rotation_z(b.lean() - lean);
+        for _ in 0..(seconds / STEP) as usize { b.step(&g, &Solid::default(), &Controls { steer: 1.0, throttle: 0.5, ..NONE }); }
+        b.lean().to_degrees()
+    };
+    let (soon, later) = (after(0.2, 1.3, 0.4), after(0.2, 1.3, 1.0));
+    assert!(soon < 66.0 && (45.0..61.0).contains(&later), "from 74 degrees over to {soon:.0}, and {later:.0} after a second");
+}
+
+#[test]
+fn a_rider_who_helps_little_leaves_slides_alone_until_they_go_round() {
+    let brakes = Controls { rear: 1.0, steer: 1.0, ..NONE };
+    let (own, with) = (knocked(0.0, DVec3::NEG_Y * 5.0, 0.8, brakes).1, knocked(0.2, DVec3::NEG_Y * 5.0, 0.8, brakes).1);
+    assert!(with < 62.0 && own > with + 8.0, "one that goes round is caught: {own:.0} without, {with:.0} with");
+    // the rear steps out a little on the gas; nobody but the player takes it back
+    let little = |help: f64, kick: f64| {
+        let g = flat();
+        let mut b = helped(help);
+        steered(&mut b, &g, 35.0, 0.25, |_| 0.4);
+        b.spin.y -= kick * b.lean().signum();
+        (0..32).fold(0.0f64, |most, _| {
+            b.step(&g, &Solid::default(), &Controls { throttle: 1.0, steer: 0.4, ..NONE });
+            let w = b.turn.inverse() * b.go;
+            most.max(f64::atan2(w.x, -w.z).abs().to_degrees())
+        })
+    };
+    let far = little(0.2, 5.0);
+    assert!((28.0..40.0).contains(&far), "one of thirty degrees stays the player's to play with: {far:.0}");
+}

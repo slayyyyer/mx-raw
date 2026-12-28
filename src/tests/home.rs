@@ -45,7 +45,7 @@ fn it_starts_from_the_simulators_settings_and_keeps_its_own_beside_them() {
     h.keep(&c).unwrap();
     assert_eq!(t.home().config().num("stability"), 31.0);
     assert_eq!(std::fs::read(t.sim("config")).unwrap(), theirs);
-    assert_eq!(std::fs::read(t.0.join("saved/config")).unwrap(), b"xres=1920\r\nname=Someone\r\nstability=31.000000\r\nmade_up=7\r\nrider_help=20\r\n");
+    assert_eq!(std::fs::read(t.0.join("saved/config")).unwrap(), b"xres=1920\r\nname=Someone\r\nstability=31.000000\r\nmade_up=7\r\nrider_help=20\r\nmotion_blur=40\r\n");
     assert_eq!(h.theirs().num("stability"), 24.0, "and can be taken over anew");
 }
 

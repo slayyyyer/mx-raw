@@ -11,11 +11,11 @@ use std::collections::VecDeque;
 fn flat(p: DVec3) -> DVec2 { DVec2::new(p.x, p.z) }
 
 #[derive(Default, Clone, Copy)]
-struct Sums { time: f64, falls: f64, back: f64, far: f64, wheels: f64, bars: f64, slip: f64, rolls: f64, lands: f64, turned: f64 }
+struct Sums { time: f64, falls: f64, back: f64, far: f64, wheels: f64, bars: f64, slip: f64, rolls: f64, lands: f64, turned: f64, why: [f64; 5], slow: f64, wide: f64, held: f64, mild: f64, spun: f64 }
 
 impl Sums {
     fn add(self, o: Sums) -> Sums {
-        Sums { time: self.time + o.time, falls: self.falls + o.falls, back: self.back + o.back, far: self.far + o.far, wheels: self.wheels + o.wheels, bars: self.bars + o.bars, slip: self.slip + o.slip, rolls: self.rolls + o.rolls, lands: self.lands + o.lands, turned: self.turned + o.turned }
+        Sums { time: self.time + o.time, falls: self.falls + o.falls, back: self.back + o.back, far: self.far + o.far, wheels: self.wheels + o.wheels, bars: self.bars + o.bars, slip: self.slip + o.slip, rolls: self.rolls + o.rolls, lands: self.lands + o.lands, turned: self.turned + o.turned, why: std::array::from_fn(|i| self.why[i] + o.why[i]), slow: self.slow + o.slow, wide: self.wide + o.wide, held: self.held + o.held, mild: self.mild + o.mild, spun: self.spun + o.spun }
     }
 }
 
@@ -38,7 +38,9 @@ fn rides(t: &Track, r: &mut Ride, seed: u32, seconds: f64, pace: f64) -> Sums {
     r.bike.push(25.0);
     r.back_on();
     let (mut s, mut near, mut seen, mut off, mut whip, mut light) = (Sums::default(), k, VecDeque::new(), 0.0, 0.0, 0);
-    for _ in 0..(seconds / STEP) as usize {
+    // the last landing: when, how crooked, and the speed it cost
+    let (mut since, mut crooked, mut lost, mut before, mut fast) = (9.0, false, 0.0, [0.0f64; 16], [0.0f64; 128]);
+    for tick in 0..(seconds / STEP) as usize {
         let (at, v) = (flat(r.bike.at), r.bike.go.length());
         let was = near;
         near = (0..80).map(|i| (near + n + i - 30) % n).min_by(|a, b| r.line[*a].distance_squared(at).total_cmp(&r.line[*b].distance_squared(at))).unwrap();
@@ -63,7 +65,10 @@ fn rides(t: &Track, r: &mut Ride, seed: u32, seconds: f64, pace: f64) -> Sums {
             let way = r.bike.turn.inverse() * r.bike.go;
             s.wheels += STEP;
             s.bars += r.bike.bars.powi(2) * STEP;
-            s.slip += f64::atan2(-way.x, -way.z.min(-1.0)).powi(2) * STEP;
+            let off = f64::atan2(-way.x, -way.z.min(-1.0)).abs();
+            s.slip += off.powi(2) * STEP;
+            // a slide to play with, and one that has gone round
+            if off < 0.6 { s.held += STEP; s.mild += off.powi(2) * STEP; } else { s.spun += STEP; }
             s.rolls += r.bike.spin.z.powi(2) * STEP;
         }
         // how far the bars point off the way it flies
@@ -73,10 +78,20 @@ fn rides(t: &Track, r: &mut Ride, seed: u32, seconds: f64, pace: f64) -> Sums {
         if flew > 40 && r.bike.load[0] + r.bike.load[1] > 0.0 {
             s.lands += 1.0;
             if bars.abs() > 0.3 { s.turned += 1.0; }
+            (since, lost, crooked) = (0.0, 0.0, bars.abs() > 0.3 || lean.abs() > 0.5 || f64::atan2(-way.x, -way.z.min(-1.0)).abs() > 0.35);
         }
+        if since < 0.25 { lost = before.iter().fold(0.0f64, |a, b| a.max(b - r.bike.go.length())).max(lost); }
+        before[tick % 16] = v;
+        fast[tick % 128] = v;
+        since += STEP;
+        if r.fall.is_none() && v < 12.0 { s.slow += STEP; }
+        if r.line[near].distance(at) > 14.0 { s.wide += STEP; }
         r.dug.clear();
         for e in r.news.drain(..) {
-            if e == News::Down { s.falls += 1.0; }
+            if e == News::Down {
+                s.falls += 1.0;
+                s.why[if since > 1.6 { if fast[(tick + 1) % 128] < 20.0 { 0 } else { 1 } } else if lost > 14.0 { 2 } else if crooked { 3 } else { 4 }] += 1.0;
+            }
             if e == News::Back { s.back += 1.0; }
         }
         s.time += STEP;
@@ -132,4 +147,7 @@ fn main() {
         all = all.add(s);
     }
     tell("all", all);
+    let share = |v: f64| 100.0 * v / all.falls.max(1.0);
+    println!("falls: slowly {:.0}%, at speed {:.0}%, after a landing that cost over 14 ft/s {:.0}%, after a crooked one {:.0}%, after a good one {:.0}%; slower than 12 ft/s {:.1}% of the time, over 14 ft off the line {:.1}%; slides under 35 degrees {:.1}, over that {:.1}% of the time",
+        share(all.why[0]), share(all.why[1]), share(all.why[2]), share(all.why[3]), share(all.why[4]), 100.0 * all.slow / all.time, 100.0 * all.wide / all.time, (all.mild / all.held).sqrt().to_degrees(), 100.0 * all.spun / all.wheels);
 }

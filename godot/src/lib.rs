@@ -1,5 +1,6 @@
 //! Rutline's own bike, ground and files, drawn by Godot.
 mod auto;
+mod blur;
 mod dust;
 mod game;
 mod grass;
@@ -10,6 +11,7 @@ mod over;
 mod paint;
 mod props;
 mod rider;
+mod roost;
 mod scene;
 mod smooth;
 mod soil;

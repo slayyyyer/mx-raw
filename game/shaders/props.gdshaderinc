@@ -6,6 +6,15 @@ uniform float lift = 1.0; // for trees painted too dark
 uniform bool lively = false; // somebody who watches, and does not stand still
 uniform bool sways = false; // in the wind, as trees and bushes do
 
+global uniform float clear_to; // feet before the camera as far as you, or 0 when it looks through your eyes
+
+// What stands between the camera and you is left out, grain by grain where that begins.
+bool between(vec2 px, vec3 at) {
+	float off = length(at.xy) / 3.2;
+	float gone = (1.0 - smoothstep(0.88, 1.0, off)) * (1.0 - smoothstep(clear_to * 0.88, clear_to, -at.z));
+	return gone > 0.001 + 0.998 * fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+
 void vertex() {
 	if (sways) {
 		vec3 foot = MODEL_MATRIX[3].xyz;

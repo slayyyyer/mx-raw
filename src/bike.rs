@@ -887,19 +887,24 @@ impl Bike {
         let way = back * self.go;
         let off = f64::atan2(-way.x, -way.z.min(-1.0));
         let bars = walks + ((needs + off).clamp(-LOCK, LOCK) - walks) * smooth((v - 5.0) / 12.0);
+        // with nothing under the wheels it would only spin the bike
+        let stands = if self.load[0] + self.load[1] > 0.0 { 1.0 } else { 0.0 };
         // where it will be in a moment, if that is too far
         let soon = lean - self.spin.z * 0.25;
         let past = (soon - self.limit(1.0)).max(0.0) + (soon + self.limit(-1.0)).min(0.0);
-        // with nothing under the wheels it would only spin the bike
-        let stands = if self.load[0] + self.load[1] > 0.0 { 1.0 } else { 0.0 };
-        let slides = stands * smooth((off.abs() - 0.3) / 0.4) * smooth((v - 6.0) / 8.0);
+        let slide = |from: f64, over: f64| stands * smooth((off.abs() - from) / over) * smooth((v - 6.0) / 8.0);
+        // a slide is the player's to play with, until it is about to go round
+        let (slides, spins) = (slide(0.3, 0.4), slide(0.6, 0.3));
+        // in either trouble the bars go where they bring it back, whatever the stick says
+        let worry = (spins + stands * smooth(past.abs() / 0.2)).min(1.0) * catch;
         // and neither over backwards nor over the bars
         let (high, low) = ((nose - 0.45).max(0.0), (nose + 0.3).min(0.0));
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
         Help {
-            roll: (stands * (help * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 5000.0 * past.clamp(-0.6, 0.6)), help * 250.0 + if past != 0.0 { catch * 400.0 } else { 0.0 }),
+            roll: (stands * (help * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), help * 250.0 + if past != 0.0 { catch * 800.0 } else { 0.0 }),
             nose: (-catch * 2500.0 * tips, if tips != 0.0 { catch * 300.0 } else { 0.0 }),
-            yaw: (help * slides * 1400.0 * off.clamp(-0.8, 0.8), help * slides * 250.0), bars: (help * 60.0 * (bars - self.bars).clamp(-0.5, 0.5), help * 2.0), less: help * 0.3,
+            yaw: ((help * slides * 1400.0 + catch * spins * 3000.0) * off.clamp(-0.8, 0.8), help * slides * 250.0 + catch * spins * 540.0),
+            bars: ((help + worry) * 60.0 * (bars - self.bars).clamp(-0.5, 0.5), (help + worry) * 2.0), less: (help * 0.3).max(worry),
         }
     }
 

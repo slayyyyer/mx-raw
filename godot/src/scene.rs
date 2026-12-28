@@ -1,10 +1,10 @@
 //! One track as Godot shows it, with everything on it: what is read away from the window, and what follows the ride.
 use std::sync::mpsc::Receiver;
 
-use glam::{DVec2, DVec3};
+use glam::{DMat3, DVec2, DVec3};
 use godot::classes::image::Format;
 use godot::classes::viewport::Msaa;
-use godot::classes::{Camera3D, DirectionalLight3D, Node3D, RenderingServer, ShaderMaterial, Texture2D, WorldEnvironment};
+use godot::classes::{Camera3D, DirectionalLight3D, MeshInstance3D, Node3D, QuadMesh, RenderingServer, ShaderMaterial, Texture2D, WorldEnvironment};
 use godot::prelude::*;
 use rayon::prelude::*;
 use rutline::pose::REAR;
@@ -21,13 +21,15 @@ use rutline::ride::Ride;
 use rutline::track::{Pic, Track, BACKDROP};
 use rutline::view::ahead_of;
 
+use crate::blur::before;
 use crate::dust::{cloud, colour, earth, soiled, Dust};
 use crate::grass::Grass;
 use crate::ground::{Ground, Ready};
-use crate::make::{chain, image, linear, texture, v3, Full};
+use crate::make::{chain, image, linear, look, texture, v3, Full};
 use crate::paint::Paint;
 use crate::props::{airy, leaves, lift, soft, Stands};
 use crate::rider::{Dirt, Rider, Suit, Worn};
+use crate::roost::{lump, Roost};
 use crate::soil;
 
 /// How you and the lap to beat look and sound.
@@ -107,11 +109,28 @@ pub struct Scene {
     dirt: Dirt,
     glare: Dirt,
     dust: (Dust, Dirt),
+    roost: (Roost, Dirt),
+    blur: (Gd<MeshInstance3D>, Gd<ShaderMaterial>),
+    was: Option<(DVec3, DMat3)>, // where the camera was, and its axes
     soil: Gd<Texture2D>,
     map: (usize, Vec<u8>), // the whole of it painted, small
     mud: (f64, f64), // how dirty you are, and when that was
     grass: Option<Grass>,
     without: String,
+}
+
+const SHUTTER: f64 = 1.0 / 50.0; // seconds it is open at most
+
+/// A picture over the whole view, before all that can be seen through.
+fn whole(root: &mut Gd<Node3D>, shader: &str) -> (Gd<MeshInstance3D>, Gd<ShaderMaterial>) {
+    let mut m = look(shader);
+    m.set_render_priority(-128);
+    let mut n = MeshInstance3D::new_alloc();
+    n.set_mesh(&QuadMesh::new_gd());
+    n.set_material_override(&m);
+    n.set_custom_aabb(Aabb::new(Vector3::ONE * -1e5, Vector3::ONE * 2e5));
+    root.add_child(&n);
+    (n, m)
 }
 
 /// The stored colour of light.
@@ -183,7 +202,10 @@ impl Scene {
         let (dirt, glare) = (Dirt::new(&mut root, "dirt", &bits), Dirt::new(&mut root, "glare", &bits));
         let (n, px) = cloud();
         let dust = (Dust::new(), Dirt::new(&mut root, "dust", &[texture(&image(n, n, Format::RGBA8, true, &chain(n, n, 4, px)))]));
-        let s = Scene { dust, soil, map: (0, vec![]), mud: (0.0, 0.0), track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], rider: None, rival: None, dirt, glare, grass: None, without: without.into() };
+        let (n, px) = lump();
+        let roost = (Roost::new(), Dirt::new(&mut root, "dirt", &[texture(&image(n, n, Format::RGBA8, true, &chain(n, n, 4, px)))]));
+        let blur = whole(&mut root, "blur");
+        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], rider: None, rival: None, dirt, glare, grass: None, without: without.into() };
         (s, l.looks)
     }
 
@@ -219,6 +241,16 @@ impl Scene {
         let (ahead, right, up) = at.axes();
         eye.set_transform(Transform3D::new(Basis::from_cols(v3(right), v3(up), v3(-ahead)), v3(at.eye)));
         eye.set_fov(at.fov as f32);
+        let now = (at.eye, DMat3::from_cols(right, up, -ahead));
+        let open = if left_out(&self.without, "blur") { 0.0 } else { c.num("motion_blur").clamp(0.0, 100.0) / 100.0 * SHUTTER };
+        self.blur.0.set_visible(open > 0.0 && !p.still);
+        if let Some(was) = self.was.replace(now).filter(|_| open > 0.0) {
+            let [x, y, z, w] = before(now, was, dt, open).to_cols_array_2d().map(|c| Vector4::new(c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32));
+            self.blur.1.set_shader_parameter("before", &Projection::new([x, y, z, w]).to_variant());
+        }
+        // from behind, up to just before you
+        let to = if p.inside() { 0.0 } else { (p.ride.bike.at.distance(at.eye) - 3.0).max(0.0) };
+        RenderingServer::singleton().global_shader_parameter_set("clear_to", &(to as f32).to_variant());
         self.ground.see(at.eye, 2.0 * (at.fov.to_radians() / 2.0).tan() as f32 / size.x.clamp(1, 1920) as f32);
         let dug = std::mem::take(&mut p.ride.dug);
         let tiles = self.ground.dug(&p.ride.ground.h, &dug);
@@ -254,6 +286,12 @@ impl Scene {
             self.dust.1.go(&[(0, self.dust.0.specks(at.eye))], &at);
         }
         self.dirt.go(&p.ride.spray.specks(p.part(), at.eye), &at);
+        if !left_out(&self.without, "roost") && !p.still {
+            let (r, much, dt) = (&p.ride, c.num("roost_density").clamp(0.0, 300.0) / 100.0, dt.min(0.1));
+            if r.fall.is_none() { r.bike.prints.iter().for_each(|t| self.roost.0.throw(t, r.bike.go, earth(under), much, dt)); }
+            self.roost.0.fall(&|x, z| r.ground.height(x, z), dt);
+        }
+        self.roost.1.go(&[(0, self.roost.0.specks(at.eye))], &at);
         let shape = size.x.max(1) as f64 / size.y.max(1) as f64;
         let lights = if c.on("lens_flare") { glare::laid(&self.track.glare, &at, shape, |eye: DVec3, way, far| self.track.clear(eye, way, far)) } else { vec![] };
         let mut kinds: Vec<usize> = lights.iter().map(|l| l.0).collect();

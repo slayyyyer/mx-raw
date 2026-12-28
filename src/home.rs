@@ -29,10 +29,10 @@ fn fits(name: &str) -> bool {
     !name.trim().is_empty() && name.len() < 100 && name.trim() == name && !name.ends_with('.') && !name.chars().any(|c| c.is_control() || "\\/:*?\"<>|".contains(c))
 }
 
-/// Settings that say nothing of the rider's help come from the simulator, or from before there was any.
+/// Settings that say nothing of the rider's help or the blur come from the simulator, or from before there was any.
 fn helped(mut c: Config) -> Config {
-    if !c.keys().any(|k| k == "rider_help") {
-        c.set("rider_help", "20");
+    for (key, usual) in [("rider_help", "20"), ("motion_blur", "40")] {
+        if !c.keys().any(|k| k == key) { c.set(key, usual); }
     }
     c
 }
