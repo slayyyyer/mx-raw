@@ -82,8 +82,31 @@ pub fn picture(f: &Files, name: &str) -> Option<DynamicImage> {
     decode(&f.read(name)?, name)
 }
 
+/// Some pictures are half as high again as they should be, with a half, a quarter and so on of their size laid below.
+/// What looks like that and is not, a photo say, has something else there.
+pub fn alone(im: image::RgbaImage) -> image::RgbaImage {
+    let (w, h) = im.dimensions();
+    let own = h / 3 * 2;
+    if h % 3 != 0 || w < 8 || own < 8 || !w.is_power_of_two() || !own.is_power_of_two() {
+        return im;
+    }
+    let at = |x: u32, y: u32| { let p = im.get_pixel(x, y).0.map(f64::from); [p[0] * p[3] / 255.0, p[1] * p[3] / 255.0, p[2] * p[3] / 255.0, p[3]] };
+    // some places of the copy, and what should be there
+    let (wide, high) = (w / 2, own / 2);
+    let some: Vec<([f64; 4], [f64; 4])> = (0..high).step_by((high / 64).max(1) as usize).flat_map(|y| (0..wide).step_by((wide / 64).max(1) as usize).map(move |x| (x, y))).map(|(x, y)| {
+        let of = [at(2 * x, 2 * y), at(2 * x + 1, 2 * y), at(2 * x, 2 * y + 1), at(2 * x + 1, 2 * y + 1)];
+        (at(x, own + y), std::array::from_fn(|k| of.iter().map(|p| p[k]).sum::<f64>() / 4.0))
+    }).collect();
+    let n = some.len() as f64;
+    let mean: [f64; 4] = std::array::from_fn(|k| some.iter().map(|s| s.0[k]).sum::<f64>() / n);
+    let differs = |to: &dyn Fn(usize, usize) -> f64| some.iter().enumerate().map(|(i, s)| (0..4).map(|k| (s.0[k] - to(i, k)).abs()).sum::<f64>()).sum::<f64>() / n;
+    // far closer to the picture above it than to plain colour
+    if differs(&|i, k| some[i].1[k]) < 0.6 * differs(&|_, k| mean[k]) { image::imageops::crop_imm(&im, 0, 0, w, own).to_image() } else { im }
+}
+
 /// Colours multiplied by how solid they are, which is how they are averaged and laid.
 pub fn premultiplied(im: image::RgbaImage) -> Pic {
+    let im = alone(im);
     let (w, h) = im.dimensions();
     let mut px = im.into_raw();
     px.par_chunks_mut(1 << 16).for_each(|c| {

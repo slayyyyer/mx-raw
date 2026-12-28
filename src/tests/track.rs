@@ -144,3 +144,22 @@ fn a_camera_looks_the_way_it_is_turned() {
         assert!(got.distance(want) < 1e-9, "{got} is not {want}");
     }
 }
+
+fn drawn(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> image::RgbaImage {
+    image::RgbaImage::from_fn(w, h, |x, y| image::Rgba(f(x, y)))
+}
+
+#[test]
+fn a_picture_with_its_smaller_copies_below_is_only_the_picture() {
+    let look = |x: u32, y: u32| if (x / 8 + y / 8) % 2 == 0 { [200, 30, 10, 255] } else { [20, 90, 200, if x > 40 { 0 } else { 255 }] };
+    let full = drawn(64, 32, look);
+    let sheet = drawn(64, 48, |x, y| if y < 32 { look(x, y) } else if x < 32 { look(x * 2, (y - 32) * 2) } else { [0, 0, 0, 0] });
+    assert_eq!(alone(sheet), full);
+}
+
+#[test]
+fn a_photo_of_the_same_shape_stays_whole() {
+    for photo in [drawn(64, 48, |x, y| [(x * 4) as u8, (y * 5) as u8, 90, 255]), drawn(64, 48, |_, _| [255; 4]), drawn(60, 45, |x, y| [(x * y) as u8, 0, 0, 255])] {
+        assert_eq!(alone(photo.clone()), photo);
+    }
+}

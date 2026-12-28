@@ -1,0 +1,33 @@
+uniform sampler2D picture : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool turns = false; // to the camera, as a flat picture of a tree does
+instance uniform vec4 tint = vec4(1.0);
+uniform float leaves = 0.0; // how much sun comes through
+uniform float lift = 1.0; // for trees painted too dark
+uniform bool sways = false; // in the wind, as trees and bushes do
+
+void vertex() {
+	if (sways) {
+		vec3 foot = MODEL_MATRIX[3].xyz;
+		vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		float high = max(w.y - foot.y, 0.0);
+		// all of it leans with the gusts, and every twig has its own small way
+		float gust = 0.35 + sin(TIME * 1.1 - foot.x * 0.030 - foot.z * 0.022) * 0.6 + sin(TIME * 2.6 + foot.x * 0.11) * 0.22;
+		float twig = min(high * 0.2, 1.0) * 0.05;
+		w.xz += vec2(0.86, 0.5) * gust * 0.0005 * high * high / (1.0 + 0.02 * high);
+		w += vec3(sin(TIME * 4.1 + w.x * 1.7 + w.y * 2.3), 0.5 * sin(TIME * 5.3 + w.z * 2.1), sin(TIME * 4.7 + w.z * 1.9 + w.y * 1.3)) * twig;
+		VERTEX = (inverse(MODEL_MATRIX) * vec4(w, 1.0)).xyz;
+	}
+	if (turns) {
+		vec3 back = normalize(vec3(INV_VIEW_MATRIX[2].x, 0.0, INV_VIEW_MATRIX[2].z) + vec3(0.0, 0.0, 0.0001));
+		vec3 across = cross(vec3(0.0, 1.0, 0.0), back);
+		vec3 q = vec3(VERTEX.x * length(MODEL_MATRIX[0].xyz), VERTEX.y * length(MODEL_MATRIX[1].xyz), 0.0);
+		VERTEX = (inverse(MODEL_MATRIX) * vec4(MODEL_MATRIX[3].xyz + across * q.x + vec3(0.0, q.y, 0.0), 1.0)).xyz;
+		NORMAL = normalize(inverse(mat3(MODEL_MATRIX)) * vec3(0.0, 1.0, 0.0));
+	}
+}
+
+// Leaves have the light of a whole crown, brighter on top and darker underneath. All else is lit as its model says.
+vec3 lit(vec3 c, float up) {
+	c *= lift;
+	return sways ? c * (0.82 + 0.3 * up) : c;
+}

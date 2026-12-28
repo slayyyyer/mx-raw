@@ -1,9 +1,13 @@
 //! What stands beside the track.
+use std::collections::HashSet;
+
 use godot::classes::{MeshInstance3D, Node3D, ShaderMaterial, Texture2D};
+use glam::Vec3;
 use godot::prelude::*;
+use rutline::jm::Corner;
 use rutline::props::{Face, Props};
 
-use crate::make::{look, mesh, Full};
+use crate::make::{Full, linear, look, mesh};
 
 /// How much of a picture is there at all, and how much of that is mostly solid.
 pub fn soft(px: &[u8]) -> bool {
@@ -17,6 +21,38 @@ pub fn leaves(px: &[u8]) -> f32 {
     if gone * 40 > px.len() / 4 && sum[1] * 20 > sum[0] * 19 && sum[1] * 20 > sum[2] * 21 { 0.6 } else { 0.0 }
 }
 
+/// Whether it is a crown or a bush, with much air between the leaves: that has light all round, and moves in the wind.
+pub fn airy(px: &[u8]) -> bool {
+    leaves(px) > 0.0 && px.chunks_exact(4).filter(|p| p[3] < 128).count() * 4 * 7 > px.len()
+}
+
+/// Leaves are a few flat cards, and a card is dark all over once it faces away from the sun. So they are lit as if they
+/// were as round as what they stand for: a tree about the middle of its crown, a bush mostly from above.
+fn rounded(corners: &[Corner]) -> Vec<Corner> {
+    let (lo, hi) = corners.iter().fold((f32::MAX, f32::MIN), |(a, b), c| (a.min(c.at[1]), b.max(c.at[1])));
+    let crown: Vec<_> = corners.iter().filter(|c| c.at[1] > (lo + hi) / 2.0).collect();
+    let mean = |k: usize| crown.iter().map(|c| c.at[k]).sum::<f32>() / crown.len().max(1) as f32;
+    let mid = Vec3::new(mean(0), lo + (hi - lo) * 0.45, mean(2));
+    let above = if hi - lo < 12.0 { 1.5 } else { 0.25 };
+    corners.iter().map(|c| {
+        let away = (Vec3::from(c.at) - mid).normalize_or(Vec3::Y);
+        let own = Vec3::from(c.out);
+        let own = if own.dot(away) < 0.0 { -own } else { own };
+        Corner { out: (away + own * 0.25 + Vec3::Y * above).normalize_or(Vec3::Y).into(), ..*c }
+    }).collect()
+}
+
+/// How much brighter a picture has to be. Some trees are painted so dark that they would be black in the light here:
+/// no leaf or bark gives back as little.
+pub fn lift(px: &[u8]) -> f32 {
+    let solid: Vec<_> = px.chunks_exact(4).filter(|p| p[3] >= 128).collect();
+    let all = px.len() / 4;
+    if solid.is_empty() || (all - solid.len()) * 7 < all { return 1.0; }
+    let [r, g, b] = std::array::from_fn(|k| solid.iter().map(|p| p[k] as f32).sum::<f32>() / solid.len() as f32 / 255.0);
+    if g < r * 0.9 || b > g * 0.97 { return 1.0; } // cloth, boards and people
+    (0.045 / (0.21 * linear(r) + 0.72 * linear(g) + 0.07 * linear(b))).clamp(1.0, 2.5)
+}
+
 pub struct Stands {
     pics: Vec<Gd<Texture2D>>,
     looks: Vec<(Gd<ShaderMaterial>, Gd<ShaderMaterial>, usize)>, // for each face: on a model, on a board, and the picture it shows
@@ -26,7 +62,7 @@ pub struct Stands {
 }
 
 impl Stands {
-    pub fn new(parent: &mut Gd<Node3D>, all: &Props, pics: &[(Full, bool, f32)]) -> Stands {
+    pub fn new(parent: &mut Gd<Node3D>, all: &Props, pics: &[(Full, bool, f32, bool, f32)]) -> Stands {
         let shown: Vec<_> = pics.iter().map(|p| p.0.show()).collect();
         let looks: Vec<_> = (0..all.faces.len()).map(|k| {
             let pic = all.shown(k, 0.0);
@@ -34,15 +70,22 @@ impl Stands {
                 let mut m = look(if pics[pic].1 { "soft" } else { "prop" });
                 m.set_shader_parameter("picture", &shown[pic].to_variant());
                 m.set_shader_parameter("leaves", &pics[pic].2.to_variant());
+                m.set_shader_parameter("sways", &pics[pic].3.to_variant());
+                m.set_shader_parameter("lift", &pics[pic].4.to_variant());
                 m.set_shader_parameter("turns", &turns.to_variant());
                 m
             };
             (make(false), make(true), pic)
         }).collect();
-        let models: Vec<Vec<_>> = all.models.iter().map(|m| m.levels.iter().map(|(far, range)| {
+        let airy: HashSet<usize> = all.props.iter().filter(|p| pics[looks[p.pic].2].3).map(|p| p.model).collect();
+        let models: Vec<Vec<_>> = all.models.iter().enumerate().map(|(k, m)| m.levels.iter().map(|(far, range)| {
             let index = &all.index[range.start as usize..range.end as usize];
             let (lo, hi) = index.iter().fold((u32::MAX, 0), |(a, b), k| (a.min(*k), b.max(*k)));
-            (*far, (lo <= hi).then(|| mesh(&all.corners[lo as usize..=hi as usize], &index.iter().map(|k| k - lo).collect::<Vec<_>>(), None)))
+            (*far, (lo <= hi).then(|| {
+                let own = &all.corners[lo as usize..=hi as usize];
+                let round = airy.contains(&k).then(|| rounded(own));
+                mesh(round.as_deref().unwrap_or(own), &index.iter().map(|k| k - lo).collect::<Vec<_>>(), None)
+            }))
         }).collect()).collect();
         let (mut gate, mut every) = (vec![], vec![]);
         for (k, p) in all.props.iter().enumerate() {
@@ -96,5 +139,40 @@ impl Stands {
         // it lies flat in its model, and stands up about the line it hinges on
         let up = Transform3D::new(Basis::from_axis_angle(Vector3::RIGHT, -gate as f32), Vector3::ZERO);
         for (n, at) in &mut self.gate { n.set_transform(*at * up); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_crown_of_flat_cards_is_lit_all_round() {
+        // two cards of a tree of 40 feet, one across the other, each facing one way only
+        let card = |x: f32, z: f32, out: [f32; 3]| [(-1.0, 0.0), (1.0, 0.0), (-1.0, 40.0), (1.0, 40.0)].map(|(s, y): (f32, f32)| Corner { at: [x * s * 10.0, y, z * s * 10.0], out, uv: [0.0; 2] });
+        let all: Vec<_> = card(1.0, 0.0, [0.0, 0.0, 1.0]).into_iter().chain(card(0.0, 1.0, [1.0, 0.0, 0.0])).collect();
+        for c in rounded(&all).iter().filter(|c| c.at[1] > 20.0) {
+            assert!(c.out[1] > 0.5, "light from above reaches the top");
+            assert!(c.out[0] * c.at[0] + c.out[2] * c.at[2] > 0.0, "and every side faces outwards");
+        }
+    }
+
+    #[test]
+    fn leaves_sway_and_a_board_with_a_hole_does_not() {
+        let px = |c: [u8; 3], holes: usize| (0..100).flat_map(|k| if k < holes { [0; 4] } else { [c[0], c[1], c[2], 255] }).collect::<Vec<u8>>();
+        assert!(airy(&px([50, 70, 30], 50)));
+        assert!(!airy(&px([50, 70, 30], 5)), "a green board");
+        assert!(!airy(&px([90, 70, 60], 50)), "people");
+    }
+
+    #[test]
+    fn trees_painted_nearly_black_are_lifted_and_nothing_else() {
+        let px = |c: [u8; 3], holes: usize| (0..100).flat_map(|k| if k < holes { [0; 4] } else { [c[0], c[1], c[2], 255] }).collect::<Vec<u8>>();
+        assert!((1.8..=2.5).contains(&lift(&px([34, 36, 29], 50))), "dark leaves");
+        assert!(lift(&px([52, 48, 41], 80)) > 1.2, "a tree that is mostly bark");
+        assert_eq!(lift(&px([90, 110, 60], 50)), 1.0, "fresh leaves");
+        assert_eq!(lift(&px([21, 21, 21], 40)), 1.0, "a black cloth");
+        assert_eq!(lift(&px([43, 37, 53], 30)), 1.0, "a black tent");
+        assert_eq!(lift(&px([34, 36, 29], 5)), 1.0, "a dark board");
     }
 }

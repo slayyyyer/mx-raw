@@ -13,7 +13,7 @@ fn chance(p: IVec2, salt: u32) -> f32 {
 }
 
 /// Hills and hollows without a pattern, `n` of them along a side.
-fn noise(p: Vec2, n: i32, salt: u32) -> f32 {
+pub fn noise(p: Vec2, n: i32, salt: u32) -> f32 {
     let q = p * n as f32;
     let (c, f) = (q.floor(), q - q.floor());
     let s = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);

@@ -2,7 +2,7 @@
 //! menu and the display over it.
 //!
 //! After `--`: a track to ride at once. For measuring and for pictures, which keep nothing: `auto` has it ridden, `eyes` is
-//! the rider's own view, `ghost` keeps the lap to beat a little ahead, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round` leaves parts out, `bench=SECONDS`
+//! the rider's own view, `ghost` keeps the lap to beat a little ahead, `pace=FEET` is how fast `auto` goes a second, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round,dust,mud` leaves parts out, `bench=SECONDS`
 //! times it, `check=SECONDS` says where a ride at a fixed pace ends, `shots=FOLDER at=SECONDS,...` saves pictures and
 //! `page=NAME` opens a page of the menu.
 use std::collections::{HashMap, HashSet};
@@ -117,7 +117,7 @@ impl INode3D for Rutline {
 
     fn ready(&mut self) {
         if Machine::singleton().is_editor_hint() { return; }
-        let own = ["auto", "bench", "check", "shots", "at", "off", "eyes", "ghost", "page"];
+        let own = ["auto", "bench", "check", "shots", "at", "off", "eyes", "ghost", "page", "pace"];
         self.first = self.asked.keys().find(|k| !own.contains(&k.as_str())).cloned();
         self.shots = self.asked.get("at").map_or(vec![], |a| a.split(',').filter_map(|v| v.parse().ok()).collect());
         if let Some((_, l)) = self.asked.get("page").and_then(|p| ui::LEAVES.iter().find(|l| l.0.eq_ignore_ascii_case(p))) { self.menu.leaf = *l; }
@@ -416,9 +416,10 @@ impl Rutline {
         let (pause, step, again, start, before, after, menu, shot) = (hit("pause_key"), hit("step_key"), hit("rewind_key"), hit("skip_key"), hit("prev_key"), hit("next_key"), hit("console_key"), hit("screenshot_key"));
         let own = self.hands.controls(i);
         let (ghost, auto, fixed, keeps) = (self.asks("ghost") && self.measured(), self.asks("auto") || self.asks("bench"), self.asks("shots"), !self.measured());
+        let pace = self.asked.get("pace").and_then(|v| v.parse().ok()).unwrap_or(32.0);
         let Some(s) = &mut self.scene else { return };
         let p = &mut s.play;
-        let c = if auto { auto::controls(&p.ride, 32.0) } else { own };
+        let c = if auto { auto::controls(&p.ride, pace) } else { own };
         if pause { p.still = !p.still; }
         if step && p.still { p.one(&c); }
         if again { p.ride.back(); }

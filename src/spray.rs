@@ -39,6 +39,10 @@ impl Default for Dice {
 }
 
 impl Dice {
+    pub fn new(seed: u32) -> Dice {
+        Dice(seed.max(1))
+    }
+
     /// From 0 to just below 1.
     pub fn roll(&mut self) -> f64 {
         self.0 ^= self.0 << 13;

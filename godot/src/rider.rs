@@ -2,7 +2,7 @@
 use glam::{DAffine3, DVec3};
 use godot::classes::multi_mesh::TransformFormat;
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
-use godot::classes::{ArrayMesh, MeshInstance3D, MultiMesh, MultiMeshInstance3D, Node3D, RenderingServer, ShaderMaterial};
+use godot::classes::{ArrayMesh, MeshInstance3D, MultiMesh, MultiMeshInstance3D, Node3D, RenderingServer, ShaderMaterial, Texture2D};
 use godot::prelude::*;
 use rayon::prelude::*;
 use rutline::spray::Speck;
@@ -38,11 +38,13 @@ impl Worn {
 pub struct Suit(Vec<(Part, Gd<ArrayMesh>, Gd<ShaderMaterial>)>);
 
 impl Suit {
-    pub fn new(w: Worn) -> Suit {
+    pub fn new(w: Worn, soil: &Gd<Texture2D>) -> Suit {
         let pics: Vec<_> = w.pics.iter().map(Full::show).collect();
         Suit(w.pieces.iter().map(|p| {
             let mut m = look("part");
             m.set_shader_parameter("picture", &pics[p.pic].to_variant());
+            m.set_shader_parameter("soil", &soil.to_variant());
+            m.set_shader_parameter("stuff", &match p.part { Part::Body | Part::Arms | Part::Back => 1, Part::Head => 2, Part::Rigid(FRONT | REAR) => 3, _ => 0 }.to_variant());
             m.set_shader_parameter("sharp", &p.mesh.shine[0].to_variant());
             m.set_shader_parameter("once", &(p.part == Part::Back).to_variant());
             m.set_shader_parameter("strong", &p.mesh.shine[1].to_variant());
@@ -57,7 +59,7 @@ impl Suit {
 fn faint(m: &Gd<ShaderMaterial>) -> Gd<ShaderMaterial> {
     let (mut first, mut then) = (look("ghost_first"), look("ghost"));
     for k in ["picture", "once"] { first.set_shader_parameter(k, &m.get_shader_parameter(k)); }
-    for k in ["picture", "sharp", "once", "strong", "mirror"] { then.set_shader_parameter(k, &m.get_shader_parameter(k)); }
+    for k in ["picture", "soil", "stuff", "sharp", "once", "strong", "mirror"] { then.set_shader_parameter(k, &m.get_shader_parameter(k)); }
     first.set_render_priority(-1);
     first.set_next_pass(&then);
     first

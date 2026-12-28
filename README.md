@@ -145,7 +145,7 @@ These follow the settings, but how much each does is an estimate, or a reading o
 
 Godot draws it, with Direct3D 12. With Vulkan (`--rendering-driver vulkan`) the picture sometimes stops for good, because the graphics card never reports one as finished; it is not known why.
 
-Three things are made here and are only seen, never felt: clods and pebbles close by (`soil.rs`), grass wherever the ground is painted green (`grass.rs`), and rounder shapes for a rider and bike of few triangles (`smooth.rs`).
+Some things are made here and are only seen, never felt: clods and pebbles close by (`soil.rs`), grass wherever the ground is painted green (`grass.rs`), dust behind the wheels, most over dry ground (`dust.rs`), dirt that gathers on bike and rider until you go back to the start, wind in the leaves, and rounder shapes for a rider and bike of few triangles (`smooth.rs`).
 
 ## Not in it
 
@@ -177,7 +177,7 @@ For measuring and for pictures, the game itself takes more after `--`:
 godot --path game -- BakerHills auto bench=10
 ```
 
-`auto` rides by itself, `bench=SECONDS` times it, `check=SECONDS` prints where a ride at a fixed pace ends, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round` leaves parts out, `eyes` is the rider's view, `ghost` keeps the lap to beat a little ahead, `page=NAME` opens a page of the menu, and `shots=FOLDER at=1.5,6` saves pictures. With `bench`, `check` or `shots` nothing is kept. `cargo run --release -p rutline-godot --example native -- BakerHills 60` is the same ride as `check=60` without Godot.
+`auto` rides by itself (`pace=60` at that many feet a second instead of 32), `bench=SECONDS` times it, `check=SECONDS` prints where a ride at a fixed pace ends, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round,dust,mud` leaves parts out, `eyes` is the rider's view, `ghost` keeps the lap to beat a little ahead, `page=NAME` opens a page of the menu, and `shots=FOLDER at=1.5,6` saves pictures. With `bench`, `check` or `shots` nothing is kept. `cargo run --release -p rutline-godot --example native -- BakerHills 60` is the same ride as `check=60` without Godot.
 
 The game began as the track viewer of [mx-track-builder](https://github.com/slayyyyer/mx-track-builder).
 
