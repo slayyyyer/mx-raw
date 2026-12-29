@@ -1,0 +1,90 @@
+use super::*;
+use crate::pose::{GRIP, PEG, UPPER};
+use crate::rig::{rest_pose, SEAT};
+
+fn of(s: Stuff) -> &'static Piece {
+    figure().iter().find(|p| p.stuff == s).unwrap()
+}
+
+#[test]
+fn every_piece_is_whole_and_not_too_heavy() {
+    let mut all = 0;
+    for p in figure() {
+        assert!(p.points.len() > 300, "{:?} has {} points", p.stuff, p.points.len());
+        let mut edges = std::collections::HashMap::new();
+        for t in p.index.chunks_exact(3) {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                *edges.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+            }
+        }
+        let open = edges.iter().find(|e| *e.1 != 0).map(|e| p.points[e.0.0 as usize].at);
+        assert!(open.is_none(), "{:?} has a hole at {}", p.stuff, open.unwrap());
+        all += p.index.len() / 3;
+        println!("{:?} {} triangles", p.stuff, p.index.len() / 3);
+    }
+    assert!((40_000..260_000).contains(&all), "{all} triangles");
+}
+
+#[test]
+fn every_point_faces_out_and_is_held_by_its_bones() {
+    for p in figure() {
+        for q in &p.points {
+            assert!(q.at.is_finite() && (q.out.length() - 1.0).abs() < 1e-3 && (0.0..=1.0).contains(&q.open));
+            assert!((q.shares.iter().sum::<f32>() - 1.0).abs() < 1e-4 && q.shares.iter().all(|s| *s >= 0.0), "{:?} {:?}", p.stuff, q.shares);
+            assert!(q.panels.iter().chain(&q.print).all(|v| v.is_finite()));
+        }
+        // the triangles go round the way their points face
+        let wrong = p.index.chunks_exact(3).filter(|t| {
+            let [a, b, c] = [0, 1, 2].map(|k| &p.points[t[k] as usize]);
+            (b.at - a.at).cross(c.at - a.at).dot(a.out + b.out + c.out) < 0.0
+        }).count();
+        assert!(wrong * 25 < p.index.len() / 3, "{:?}: {wrong} of {} face in", p.stuff, p.index.len() / 3);
+    }
+}
+
+#[test]
+fn a_bone_of_one_side_never_holds_the_other() {
+    for p in figure() {
+        for q in &p.points {
+            for (b, s) in q.bones.iter().zip(q.shares).filter(|(b, _)| **b as usize >= ARM) {
+                let right = (*b as usize - ARM) % 2 == 1;
+                assert!(s < 0.02 || (q.at.x > 0.0) == right, "{:?} {} {b}", p.stuff, q.at);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_fingers_go_round_the_grips_and_the_soles_are_on_the_pegs() {
+    let p = rest_pose();
+    let grip = p.parts[UPPER].transform_point3(GRIP).as_vec3();
+    let near = |s: Stuff, to: Vec3| of(s).points.iter().map(|q| q.at.distance(to)).fold(9.0, f32::min);
+    assert!((0.03..0.1).contains(&near(Stuff::Gloves, grip)), "{}", near(Stuff::Gloves, grip));
+    // some of the hand is on every side of it
+    for way in [Vec3::Y, Vec3::NEG_Y, Vec3::NEG_Z] {
+        assert!(of(Stuff::Gloves).points.iter().any(|q| (q.at - grip).length() < 0.25 && (q.at - grip).dot(way) > 0.08), "{way}");
+    }
+    let peg = PEG.as_vec3();
+    let low = of(Stuff::Boots).points.iter().filter(|q| q.at.x > 0.0 && (q.at - peg).with_y(0.0).length() < 0.1).map(|q| q.at.y).fold(9.0, f32::min);
+    assert!((low - peg.y).abs() < 0.05, "{low} on {}", peg.y);
+}
+
+#[test]
+fn prints_can_be_read_from_outside() {
+    // from in front of the rider their right hand is on the left, and from behind it is on the right
+    let j = of(Stuff::Jersey);
+    let some = |front: bool| j.points.iter().filter(move |q| (q.face > 0.5) == front && q.face.abs() > 0.5 && q.print.iter().all(|v| (0.0..1.0).contains(v)));
+    assert!(some(true).count() > 100 && some(false).count() > 1000);
+    assert!(some(true).filter(|q| q.at.x.abs() > 0.1).all(|q| (q.print[0] < 0.5) == (q.at.x > 0.0)));
+    assert!(some(false).filter(|q| q.at.x.abs() > 0.1).all(|q| (q.print[0] > 0.5) == (q.at.x > 0.0)));
+}
+
+#[test]
+fn it_has_the_size_of_a_grown_rider() {
+    let long = |s: Stuff, way: Vec3| { let d = of(s).points.iter().filter(|q| q.at.x > 0.0 || HELMET.contains(&s)).map(|q| q.at.dot(way)); d.clone().fold(f32::MIN, f32::max) - d.fold(f32::MAX, f32::min) };
+    assert!((0.95..1.12).contains(&long(Stuff::Boots, Vec3::Z)), "a boot is {:.2} long", long(Stuff::Boots, Vec3::Z));
+    assert!((0.7..0.9).contains(&long(Stuff::Shell, Vec3::X)) && (0.95..1.25).contains(&long(Stuff::Shell, Vec3::Z)), "{} {}", long(Stuff::Shell, Vec3::X), long(Stuff::Shell, Vec3::Z));
+    let least = of(Stuff::Pants).points.iter().filter(|q| q.at.x.abs() < 0.3 && q.at.z > 0.4).map(|q| q.at.y).fold(9.0, f32::min);
+    assert!(least > SEAT as f32 - 0.6, "it would sink into the seat: {least}");
+}

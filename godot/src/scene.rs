@@ -9,7 +9,7 @@ use godot::prelude::*;
 use rayon::prelude::*;
 use mx_raw::pose::REAR;
 use mx_raw::config::Config;
-use mx_raw::demo::Demo;
+use mx_raw::demo::{Demo, State};
 use mx_raw::engine::Engine;
 use mx_raw::files::Files;
 use mx_raw::glare;
@@ -18,7 +18,7 @@ use mx_raw::look::Look;
 use mx_raw::noise::{engine, Table};
 use mx_raw::play::Play;
 use mx_raw::ride::Ride;
-use mx_raw::track::{Pic, Track, BACKDROP};
+use mx_raw::track::{Camera, Pic, Track, BACKDROP};
 use mx_raw::view::ahead_of;
 
 use crate::blur::before;
@@ -28,7 +28,7 @@ use crate::ground::{Ground, Ready};
 use crate::make::{chain, image, linear, look, texture, v3, Full};
 use crate::paint::Paint;
 use crate::props::{airy, shows, tidy, leaves, lift, soft, Stands};
-use crate::rider::{Dirt, Rider, Suit, Worn};
+use crate::rider::{Dirt, Rider, Shapes, Suit, Worn};
 use crate::roost::{lump, Roost};
 use crate::soil;
 
@@ -109,6 +109,7 @@ pub struct Scene {
     paint: Paint,
     stands: Stands,
     suits: [Option<Suit>; 2],
+    shapes: Option<Shapes>,
     rider: Option<Rider>,
     rival: Option<Rider>,
     dirt: Dirt,
@@ -122,6 +123,7 @@ pub struct Scene {
     mud: (f64, f64), // how dirty you are, and when that was
     grass: Option<Grass>,
     without: String,
+    pub close: Option<[f64; 3]>, // for pictures of the rider: degrees round from behind, how far, and how high
 }
 
 const SHUTTER: f64 = 1.0 / 50.0; // seconds it is open at most
@@ -136,6 +138,15 @@ fn whole(root: &mut Gd<Node3D>, shader: &str) -> (Gd<MeshInstance3D>, Gd<ShaderM
     n.set_custom_aabb(Aabb::new(Vector3::ONE * -1e5, Vector3::ONE * 2e5));
     root.add_child(&n);
     (n, m)
+}
+
+/// Beside a bike, looking at its rider.
+fn near(s: State, turn: f64, far: f64, high: f64) -> Camera {
+    let nose = s.turn * DVec3::NEG_Z;
+    let yaw = f64::atan2(nose.x, -nose.z) + turn.to_radians();
+    let to = s.at + DVec3::Y * 1.9;
+    let eye = to + DVec3::new(-yaw.sin() * far, high, yaw.cos() * far);
+    Camera { eye, yaw: yaw.to_degrees(), pitch: f64::atan2(high, far).to_degrees(), roll: 0.0, fov: 40.0 }
 }
 
 /// The stored colour of light.
@@ -217,14 +228,14 @@ impl Scene {
         let (n, px) = lump();
         let roost = (Roost::new(), Dirt::new(&mut root, "dirt", &[texture(&image(n, n, Format::RGBA8, true, &chain(n, n, 4, px)))]));
         let blur = whole(&mut root, "blur");
-        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], rider: None, rival: None, dirt, glare, grass: None, without: without.into() };
+        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], shapes: None, rider: None, rival: None, dirt, glare, grass: None, without: without.into(), close: None };
         (s, l.looks)
     }
 
     /// Dresses you, and the ghost if there is one.
     pub fn wear(&mut self, l: Looks) {
         (self.rider, self.rival) = (None, None);
-        self.suits = [Some(Suit::new(l.yours, &self.soil)), l.other.map(|o| Suit::new(o, &self.soil))];
+        self.suits = [Some(Suit::new(l.yours, &self.soil, &mut self.shapes)), l.other.map(|o| Suit::new(o, &self.soil, &mut self.shapes))];
         let [yours, other] = &self.suits;
         self.rider = yours.as_ref().map(|s| Rider::new(&mut self.root, s, false));
         self.rival = other.as_ref().or(yours.as_ref()).filter(|_| self.play.ride.ghost.is_some()).map(|s| Rider::new(&mut self.root, s, true));
@@ -249,7 +260,8 @@ impl Scene {
     /// Shows the ride as it is now. Says how many tiles of the ground were sent anew.
     pub fn follow(&mut self, eye: &mut Gd<Camera3D>, c: &Config, dt: f64, size: Vector2i) -> usize {
         let p = &mut self.play;
-        let at = p.camera(c, dt);
+        let mut at = p.camera(c, dt);
+        if let Some([turn, far, high]) = self.close { at = near(p.ride.seen(p.part()), turn, far, high); }
         let (ahead, right, up) = at.axes();
         eye.set_transform(Transform3D::new(Basis::from_cols(v3(right), v3(up), v3(-ahead)), v3(at.eye)));
         eye.set_fov(at.fov as f32);
@@ -274,11 +286,11 @@ impl Scene {
             g.go(&mut self.root, at.eye, &|q| p.ride.ground.height(q.x, q.y));
         }
         self.stands.go(&self.track.props, p.clock, p.ride.gate, &p.ride.faces(&self.track.props));
-        if let Some(r) = &mut self.rider { r.go(&p.ride.pose(p.part()), p.inside(), c.on("hide_rider")); }
+        if let Some(r) = &mut self.rider { r.go(&p.ride.pose(p.part()), p.inside(), c.on("hide_rider"), if p.still { 0.0 } else { p.ride.bike.go.length() }); }
         if let Some(r) = &mut self.rival {
             let there = p.rival(c);
             r.solid(there.as_ref().map_or(0.0, |r| r.2 as f32));
-            if let Some((_, pose, _)) = there { r.go(&pose, false, false); }
+            if let Some((_, pose, _)) = there { r.go(&pose, false, false, 0.0); }
         }
         let b = &p.ride.bike;
         let here = DVec2::new(b.at.x, b.at.z);

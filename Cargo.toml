@@ -10,6 +10,7 @@ license-file = "LICENSE"
 description = "A motocross game that rides MX Simulator tracks with the bikes, setups and controls you already have"
 
 [dependencies]
+ab_glyph = "0.2"
 bytemuck = { version = "1", features = ["derive"] }
 egui = "0.31"
 flate2 = "1"

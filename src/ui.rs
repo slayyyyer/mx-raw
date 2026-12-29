@@ -502,6 +502,7 @@ fn picking(ui: &mut Ui, name: &'static str, m: &mut Menu, c: &mut Config, k: &Kn
     if let Some(i) = list(ui, name, (&mut m.search, &mut m.inside, m.seen), "Search", &rows) {
         let to = if name != "bike" && i == 0 { "" } else { rows[i].text };
         c.set(name, to);
+        if ["rider_texture", "head_texture"].contains(&name) { c.set("rider_model", "Simulator"); } // or it would not be seen
         ask.push(Ask::Changed(name));
         m.pick = None;
         m.search.clear();

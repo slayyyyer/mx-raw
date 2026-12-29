@@ -248,6 +248,17 @@ fn a_bike_is_chosen_from_a_list() {
 }
 
 #[test]
+fn choosing_the_simulators_gear_also_puts_it_on() {
+    for (key, worn) in [("rider_texture", "Simulator"), ("head_texture", "Simulator"), ("wheel_texture", "MX Raw")] {
+        let mut d = Desk::new(Leaf::Page(Page::Look));
+        d.click(d.at(("set", key)));
+        d.does(vec![Event::Text("st".into())]);
+        assert_eq!(d.key(egui::Key::Enter), [Ask::Changed(key)]);
+        assert_eq!(d.config.text("rider_model"), worn, "{key}");
+    }
+}
+
+#[test]
 fn setups_are_loaded_with_a_click_and_saved_under_a_name() {
     let mut d = Desk::new(Leaf::Setups);
     assert_eq!(d.click(d.at(("setup", "mx"))), [Ask::Setup("mx".into())]);

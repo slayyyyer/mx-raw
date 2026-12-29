@@ -4,7 +4,8 @@
 //! After `--`: a track to ride at once. For measuring and for pictures, which keep nothing: `auto` has it ridden, `eyes` is
 //! the rider's own view, `ghost` keeps the lap to beat a little ahead, `pace=FEET` is how fast `auto` goes a second, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round,dust,mud` leaves parts out, `bench=SECONDS`
 //! times it, `check=SECONDS` says where a ride at a fixed pace ends, `shots=FOLDER at=SECONDS,...` saves pictures and
-//! `page=NAME` opens a page of the menu.
+//! `page=NAME` opens a page of the menu. `close=DEGREES,FEET,HIGH` looks at the rider from beside,
+//! with `;` between them one after the other for each picture.
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -117,7 +118,7 @@ impl INode3D for MxRaw {
 
     fn ready(&mut self) {
         if Machine::singleton().is_editor_hint() { return; }
-        let own = ["auto", "bench", "check", "shots", "at", "off", "eyes", "ghost", "page", "pace"];
+        let own = ["auto", "bench", "check", "shots", "at", "off", "eyes", "ghost", "page", "pace", "close"];
         self.first = self.asked.keys().find(|k| !own.contains(&k.as_str())).cloned();
         self.shots = self.asked.get("at").map_or(vec![], |a| a.split(',').filter_map(|v| v.parse().ok()).collect());
         if let Some((_, l)) = self.asked.get("page").and_then(|p| ui::LEAVES.iter().find(|l| l.0.eq_ignore_ascii_case(p))) { self.menu.leaf = *l; }
@@ -230,6 +231,12 @@ impl MxRaw {
         self.asked.get("off").cloned().unwrap_or_default()
     }
 
+    /// From where the rider is looked at for the picture after so many.
+    fn close(&self, n: usize) -> Option<[f64; 3]> {
+        let all: Vec<_> = self.asked.get("close")?.split(';').collect();
+        <[f64; 3]>::try_from(all[n % all.len()].split(',').filter_map(|n| n.parse().ok()).collect::<Vec<f64>>()).ok()
+    }
+
     fn load(&mut self, name: String) {
         let Some(home) = self.home.clone() else { return };
         let (c, without) = (self.config.clone(), self.without());
@@ -253,6 +260,7 @@ impl MxRaw {
         let (mut s, looks) = Scene::new(&mut node, l, &without);
         s.play.still = true;
         s.play.eyes = self.asks("eyes");
+        s.close = self.close(0);
         self.config.set("track", &s.track.name);
         self.changed = Some(Instant::now());
         self.scene = Some(s);
@@ -282,7 +290,7 @@ impl MxRaw {
         self.changed = now;
         if let Some(s) = &mut self.scene { s.play.ride.tune(&self.config); }
         if key.is_none_or(|k| known(k).is_some_and(|k| k.kind == Kind::Control)) { self.hands = Hands::new(&self.config); }
-        if key.is_none_or(|k| ["bike", "number"].contains(&k) || k.ends_with("_texture")) { self.undressed = now; }
+        if key.is_none_or(|k| ["bike", "number", "rider_model", "kit"].contains(&k) || k.ends_with("_texture")) { self.undressed = now; }
         if let (true, Some(home)) = (key.is_none_or(|k| k == "bike"), self.home.clone()) {
             let bike = self.config.text("bike").to_string();
             self.away(move || {
@@ -558,6 +566,9 @@ impl MxRaw {
                     if let Err(e) = ::image::save_buffer(format!("{to}/godot_{t}.png"), &px, w, h, ::image::ExtendedColorType::Rgb8) { godot_print!("{e}"); }
                 }
                 self.shots.remove(0);
+                let taken = self.asked.get("at").map_or(0, |a| a.split(',').count()) - self.shots.len();
+                let close = self.close(taken);
+                if let Some(s) = &mut self.scene { s.close = close; }
                 if self.shots.is_empty() { self.base().get_tree().quit(); }
             }
         }

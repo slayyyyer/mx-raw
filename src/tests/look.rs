@@ -64,7 +64,7 @@ fn a_bike_is_the_newest_that_was_made_by_its_year() {
 
 #[test]
 fn everything_is_stock_where_the_config_says_nothing() {
-    let l = Look::load(&Tmp::stock("stock").open(), &Config::parse(b"bike=rm250\n"));
+    let l = Look::load(&Tmp::stock("stock").open(), &Config::parse(b"bike=rm250\nrider_model=Simulator\n"));
     assert_eq!((of(&l, Part::Rigid(pose::FRAME)).1, of(&l, Part::Rigid(pose::FRONT)).1, of(&l, Part::Body).1, of(&l, Part::Head).1), (10, 20, 30, 40));
     assert_eq!(l.pieces.len(), 12);
     assert!(l.missing.is_empty(), "{:?}", l.missing);
@@ -78,7 +78,7 @@ fn gear_comes_with_its_own_models() {
     t.model("rm250_frame-Works.jm", 3.0);
     t.dot("rm250-Works-No 1.png", [78, 0, 0, 255]);
     t.dot("rider_head-alt.png", [79, 0, 0, 255]);
-    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_texture=2014 Fox-Ian [Red & Blue]\nbike_texture=Works-No 1\nhead_texture=alt\n"));
+    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_model=Simulator\nrider_texture=2014 Fox-Ian [Red & Blue]\nbike_texture=Works-No 1\nhead_texture=alt\n"));
     assert_eq!(of(&l, Part::Body), (2.0, 77));
     assert_eq!(of(&l, Part::Rigid(pose::FRAME)), (3.0, 78));
     assert_eq!(of(&l, Part::Rigid(pose::ARM)), (1.0, 78)); // what it has no model for is the stock one
@@ -119,7 +119,7 @@ fn a_model_is_shown_although_its_picture_is_locked() {
     t.put("rider_body-Six-Me.png.scram", b"not for us");
     t.dot("rider_body-Six-Slim-Red.png", [66, 0, 0, 255]);
     t.dot("rider_body-Six-Blue.png", [77, 0, 0, 255]);
-    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_texture=Six-Me\n"));
+    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_model=Simulator\nrider_texture=Six-Me\n"));
     assert_eq!(of(&l, Part::Body), (2.0, 77), "a picture that was painted for the very same model");
     assert_eq!(l.missing, ["Gear \"Six-Me\" is locked by its maker, so its model is shown with another picture"]);
 }
@@ -134,7 +134,7 @@ fn a_model_without_any_picture_is_plain_but_not_all_one_colour() {
     t.put("rm250_frame-Own.jm", format!("JM1\n{}{}{}", part(50.0, 0.1, 1.5), part(7.0, 0.15, 1.6), part(9.0, 0.0, 1.7)).as_bytes());
     t.put("rm250-Own-Me.png.scram", b"not for us");
     t.dot("rm250.png", [200, 30, 20, 255]);
-    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nbike_texture=Own-Me\n"));
+    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_model=Simulator\nbike_texture=Own-Me\n"));
     let c = colours(&l, Part::Rigid(pose::FRAME));
     assert_eq!(c.iter().map(|c| c.0).take(3).collect::<Vec<_>>(), [1.5, 1.6, 1.7]);
     assert_eq!(c[0].1, [200, 30, 20], "its plastic has the colour of the stock bike");
@@ -158,7 +158,7 @@ fn what_is_locked_can_be_chosen_if_its_model_can_be_shown() {
 fn a_locked_picture_is_left_alone_and_said() {
     let t = Tmp::stock("locked");
     t.put("rider_body-New-Me.png.scram", b"not for us");
-    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_texture=New-Me\nwheel_texture=Gone\n"));
+    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_model=Simulator\nrider_texture=New-Me\nwheel_texture=Gone\n"));
     assert_eq!(of(&l, Part::Body), (1.0, 30));
     assert_eq!(l.missing, ["Gear \"New-Me\" is locked by its maker, so the stock look stands in for it", "Wheels \"Gone\" was not found, so the stock look stands in for it"]);
 }
@@ -252,6 +252,16 @@ fn recordings_name_what_is_worn_as_the_simulator_does() {
     for n in ["rider_body-Mine.png", "rm250-Locked.png.scram"] {
         t.put(n, b"x");
     }
-    let c = Config::parse(b"bike=rm250\nrider_texture=Mine\nbike_texture=Locked\nwheel_texture=Gone\n");
+    let c = Config::parse(b"bike=rm250\nrider_model=Simulator\nrider_texture=Mine\nbike_texture=Locked\nwheel_texture=Gone\n");
     assert_eq!(worn(&t.open(), &c), ["@rider_body-Mine.png", "@rm250-Locked.png", "@wheels.png", "@rider_head.png"]);
+}
+
+#[test]
+fn the_games_own_rider_wears_none_of_the_simulators_gear() {
+    let t = Tmp::stock("own");
+    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nkit=Blue\nnumber=12\nrider_texture=Nowhere\n"));
+    assert!(l.pieces.iter().all(|p| matches!(p.part, Part::Rigid(_))));
+    assert_eq!(l.own.as_ref().unwrap().0.name, "Blue");
+    assert!(l.missing.is_empty(), "gear that is not worn is not missed: {:?}", l.missing);
+    assert!(Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_model=Simulator\n")).own.is_none());
 }

@@ -41,8 +41,8 @@ const KNEE: DVec3 = DVec3::new(0.265, -2.197, -0.08);
 const SOLE: DVec3 = DVec3::new(0.27, -3.9, -0.17);
 const NECK: DVec3 = DVec3::new(0.0, 1.49, 0.0);
 const CROWN: DVec3 = DVec3::new(0.0, 0.6, 0.0); // of the head
-const GRIP: DVec3 = DVec3::new(1.1, 1.13, 0.745); // of the upper fork, which has the bars
-const PEG: DVec3 = DVec3::new(0.58, -0.28, 0.45); // of the frame
+pub const GRIP: DVec3 = DVec3::new(1.1, 1.13, 0.745); // of the upper fork, which has the bars
+pub const PEG: DVec3 = DVec3::new(0.58, -0.28, 0.45); // of the frame
 const LOWER_AXLE: DVec3 = DVec3::new(0.0, -0.748, -0.452);
 const ARM_AXLE: DVec3 = DVec3::new(0.0, -0.2745, 0.9355);
 const TUBES: f64 = 27.0 * PI / 180.0; // how far back the fork leans in its models
@@ -131,7 +131,7 @@ pub struct Pose {
 
 /// The joint of a limb of two parts that reaches from one place toward another, bent toward `out`: where it is, where
 /// the limb ends, and the line it bends about.
-fn bend(from: DVec3, to: DVec3, (a, b): (f64, f64), out: DVec3) -> (DVec3, DVec3, DVec3) {
+pub fn bend(from: DVec3, to: DVec3, (a, b): (f64, f64), out: DVec3) -> (DVec3, DVec3, DVec3) {
     let along = (to - from).normalize_or(DVec3::NEG_Y);
     let d = to.distance(from).clamp((a - b).abs() + 0.01, a + b - 0.001);
     let side = (out - along * out.dot(along)).normalize_or(along.any_orthonormal_vector());

@@ -5,8 +5,10 @@ use glam::{DAffine3, DVec3};
 use image::RgbaImage;
 
 use crate::config::Config;
+use crate::figure::Stuff;
 use crate::files::Files;
 use crate::jm::{self, Corner, Mesh};
+use crate::kit::{kit, prints, Kit};
 use crate::pose::{self, bone};
 use crate::track::{decode, premultiplied, reduce, Pic};
 
@@ -17,6 +19,8 @@ pub enum Part {
     Body,
     Arms, // all there is of the body when seen with its own eyes
     Back, // the plate on the rider's back
+    Own(Stuff), // the game's own gear
+    OwnArms,    // and all there is of its jersey when seen with the rider's own eyes
 }
 
 pub struct Piece {
@@ -30,6 +34,7 @@ pub struct Look {
     pub pieces: Vec<Piece>,
     pub pics: Vec<Pic>,
     pub missing: Vec<String>, // what the config names and cannot be shown
+    pub own: Option<(&'static Kit, Pic)>, // the game's own rider and its prints, instead of the simulator's
 }
 
 const MOST: u32 = 4096; // pixels a side
@@ -187,7 +192,9 @@ impl Look {
             ("Helmet", "head_texture", "rider_head".into(), vec![(Part::Head, "rider_head".into())]),
             ("Wheels", "wheel_texture", "wheels".into(), vec![rigid(FRONT, "front_wheel"), rigid(REAR, "rear_wheel")]),
         ];
+        let own = c.text("rider_model") != "Simulator";
         for (label, key, base, parts) in sets {
+            if own && matches!(parts[0].0, Part::Body | Part::Head) { continue; }
             let look = c.text(key).trim();
             let own = if look.is_empty() { None } else { f.gear(&format!("{base}-{look}.png")).and_then(|n| read(&n)) };
             let locked = own.is_none() && !look.is_empty() && f.gear(&format!("{base}-{look}.png.scram")).is_some();
@@ -229,9 +236,12 @@ impl Look {
                 }
             }
         }
+        let n = c.num("number").max(0.0) as u32;
+        out.own = own.then(|| (kit(c.text("kit")), prints(n)));
         let digits = f.read("numbers.png").and_then(|d| decode(&d, "numbers.png"));
-        out.pics.push(digits.map_or(Pic::dot([0; 4]), |d| number(&d.into_rgba8(), c.num("number").max(0.0) as u32)));
+        out.pics.push(digits.map_or(Pic::dot([0; 4]), |d| number(&d.into_rgba8(), n)));
         for (part, name) in [rigid(UPPER, &of("front_plate")), rigid(FRAME, &of("side_plates")), (Part::Back, "rider_plate".into())] {
+            if own && part == Part::Back { continue; }
             for mesh in f.read(&format!("{name}.jm")).and_then(|d| jm::parts(&d)).into_iter().flatten() {
                 out.pieces.push(Piece { part, mesh, pic: out.pics.len() - 1 });
             }

@@ -8,16 +8,20 @@ use rayon::prelude::*;
 use mx_raw::spray::Speck;
 use mx_raw::jm::Mesh;
 use mx_raw::look::{Look, Part, Piece};
+use mx_raw::figure::{figure, Stuff, HELMET};
+use mx_raw::kit::Kit;
 use mx_raw::pose::{bone, Pose, BONES, FRAME, FRONT, REAR};
+use mx_raw::rig;
 use mx_raw::track::Camera;
 
-use crate::make::{look, mesh, placed, surface, v3, Bent, Full};
+use crate::make::{look, mesh, placed, sculpted, surface, v3, Bent, Full};
 use crate::smooth::{self, ways};
 
 /// What a bike and its rider look like, as far as that can be made ready away from the window.
 pub struct Worn {
     pieces: Vec<Piece>,
     pics: Vec<Full>,
+    own: Option<(&'static Kit, Full)>,
 }
 
 impl Worn {
@@ -30,7 +34,24 @@ impl Worn {
             // wheels are fine as they are, and so is what has many triangles
             if round && !matches!(p.part, Part::Rigid(FRONT | REAR)) && p.mesh.index.len() < 3 * 2500 { smooth::round(&mut p.mesh, w); }
         }
-        Worn { pieces, pics: l.pics.into_par_iter().map(Full::of).collect() }
+        if l.own.is_some() { figure(); } // made here, away from the window
+        Worn { own: l.own.map(|(k, p)| (k, Full::of(p))), pieces, pics: l.pics.into_par_iter().map(Full::of).collect() }
+    }
+}
+
+/// The shapes of the game's own rider on the graphics card. They are the same whatever the colours.
+pub struct Shapes(Vec<(Part, Stuff, Gd<ArrayMesh>)>);
+
+impl Shapes {
+    pub fn new() -> Shapes {
+        let mut all: Vec<_> = figure().iter().map(|p| (Part::Own(p.stuff), p.stuff, sculpted(p, &p.index, !HELMET.contains(&p.stuff)))).collect();
+        // of one's own jersey only what is below the elbows can be seen
+        let low = |k: u32, p: &mx_raw::figure::Point| (rig::FOREARM..rig::FOREARM + 2).contains(&(p.bones[k as usize] as usize));
+        if let Some(p) = figure().iter().find(|p| p.stuff == Stuff::Jersey) {
+            let arms: Vec<u32> = p.index.chunks_exact(3).filter(|t| t.iter().all(|k| low(0, &p.points[*k as usize]))).flatten().copied().collect();
+            all.push((Part::OwnArms, p.stuff, sculpted(p, &arms, true)));
+        }
+        Shapes(all)
     }
 }
 
@@ -38,8 +59,12 @@ impl Worn {
 pub struct Suit(Vec<(Part, Gd<ArrayMesh>, Gd<ShaderMaterial>)>);
 
 impl Suit {
-    pub fn new(w: Worn, soil: &Gd<Texture2D>) -> Suit {
+    pub fn new(w: Worn, soil: &Gd<Texture2D>, shapes: &mut Option<Shapes>) -> Suit {
         let pics: Vec<_> = w.pics.iter().map(Full::show).collect();
+        let own = w.own.map(|(kit, print)| {
+            let print = print.show();
+            shapes.get_or_insert_with(Shapes::new).0.iter().map(|(part, stuff, shape)| (*part, shape.clone(), painted(kit, *stuff, &print, soil))).collect::<Vec<_>>()
+        });
         Suit(w.pieces.iter().map(|p| {
             let mut m = look("part");
             m.set_shader_parameter("picture", &pics[p.pic].to_variant());
@@ -51,13 +76,33 @@ impl Suit {
             m.set_shader_parameter("mirror", &p.mesh.mirror.to_variant());
             let bends = !rigid(p.part) && !p.mesh.bones.is_empty();
             (p.part, mesh(&p.mesh.corners, &p.mesh.index, bends.then(|| bent(&p.mesh))), m)
-        }).collect())
+        }).chain(own.into_iter().flatten()).collect())
     }
 }
 
+fn painted(kit: &Kit, stuff: Stuff, print: &Gd<Texture2D>, soil: &Gd<Texture2D>) -> Gd<ShaderMaterial> {
+    let (p, mut m) = (kit.paint(stuff), look("own"));
+    let colour = |c: [u8; 3]| Vector3::from_array(c.map(|v| v as f32 / 255.0)).to_variant();
+    for (k, c) in [("base", p.base), ("panel0", p.panels[0]), ("panel1", p.panels[1]), ("panel2", p.panels[2]), ("panel3", p.panels[3]), ("line", p.line), ("ink", p.ink[0]), ("ink_edge", p.ink[1])] {
+        m.set_shader_parameter(k, &colour(c));
+    }
+    for (k, v) in [("thread", p.thread), ("cloth", p.cloth), ("rough", p.rough), ("coat", p.coat), ("glass", (stuff == Stuff::Lens) as u8 as f32)] { m.set_shader_parameter(k, &v.to_variant()); }
+    for (k, [x, y, z, w]) in [("front", p.cells[0]), ("back", p.cells[1])] { m.set_shader_parameter(k, &Vector4::new(x, y, z, w).to_variant()); }
+    m.set_shader_parameter("prints", &print.to_variant());
+    m.set_shader_parameter("soil", &soil.to_variant());
+    m
+}
+
 /// The same seen through: once over it for what lies in front, then its colours.
-fn faint(m: &Gd<ShaderMaterial>) -> Gd<ShaderMaterial> {
-    let (mut first, mut then) = (look("ghost_first"), look("ghost"));
+fn faint(part: Part, m: &Gd<ShaderMaterial>) -> Gd<ShaderMaterial> {
+    let own = matches!(part, Part::Own(_) | Part::OwnArms);
+    let (mut first, mut then) = (look("ghost_first"), look(if own { "own_ghost" } else { "ghost" }));
+    if own {
+        for k in ["base", "panel0", "panel1", "panel2", "panel3", "line", "ink", "ink_edge", "thread", "cloth", "rough", "coat", "glass", "front", "back", "prints", "soil"] { then.set_shader_parameter(k, &m.get_shader_parameter(k)); }
+        first.set_render_priority(-1);
+        first.set_next_pass(&then);
+        return first;
+    }
     for k in ["picture", "once"] { first.set_shader_parameter(k, &m.get_shader_parameter(k)); }
     for k in ["picture", "soil", "stuff", "sharp", "once", "strong", "mirror"] { then.set_shader_parameter(k, &m.get_shader_parameter(k)); }
     first.set_render_priority(-1);
@@ -66,7 +111,7 @@ fn faint(m: &Gd<ShaderMaterial>) -> Gd<ShaderMaterial> {
 }
 
 fn rigid(p: Part) -> bool {
-    matches!(p, Part::Rigid(_) | Part::Head)
+    matches!(p, Part::Rigid(_) | Part::Head) || matches!(p, Part::Own(s) if HELMET.contains(&s))
 }
 
 pub struct Rider {
@@ -74,6 +119,7 @@ pub struct Rider {
     stiff: Vec<(Part, Gd<MeshInstance3D>)>,
     figure: Vec<(Part, Gd<MeshInstance3D>)>,
     bones: Rid,
+    own: bool, // the game's own rider, who has more bones
 }
 
 /// The four bones that move each corner most.
@@ -99,7 +145,8 @@ impl Rider {
     pub fn new(parent: &mut Gd<Node3D>, suit: &Suit, ghost: bool) -> Rider {
         let mut rs = RenderingServer::singleton();
         let bones = rs.skeleton_create();
-        rs.skeleton_allocate_data(bones, BONES.len() as i32);
+        let own = suit.0.iter().any(|s| matches!(s.0, Part::Own(_)));
+        rs.skeleton_allocate_data(bones, if own { rig::BONES } else { BONES.len() } as i32);
         let mut all = Node3D::new_alloc();
         parent.add_child(&all);
         let (mut stiff, mut figure) = (vec![], vec![]);
@@ -108,7 +155,7 @@ impl Rider {
             i.set_mesh(shape);
             if ghost {
                 i.set_cast_shadows_setting(ShadowCastingSetting::OFF);
-                i.set_material_override(&faint(m));
+                i.set_material_override(&faint(*part, m));
             } else {
                 i.set_material_override(m);
             }
@@ -119,7 +166,7 @@ impl Rider {
                 figure.push((*part, i));
             }
         }
-        Rider { all, stiff, figure, bones }
+        Rider { all, stiff, figure, bones, own }
     }
 
     /// How much of it there is: a ghost that is close gets out of the way. At 0 it is not there.
@@ -128,21 +175,25 @@ impl Rider {
         for (_, n) in self.stiff.iter_mut().chain(&mut self.figure) { n.set_instance_shader_parameter("solid", &much.to_variant()); }
     }
 
-    pub fn go(&mut self, p: &Pose, own_eyes: bool, hidden: bool) {
+    /// `fast` is how the wind blows, feet a second.
+    pub fn go(&mut self, p: &Pose, own_eyes: bool, hidden: bool, fast: f64) {
         let from = p.parts[FRAME].translation; // numbers near nothing are finer
         let near = DAffine3::from_translation(-from);
+        let head = if self.own { rig::joints(p)[rig::HEAD] } else { p.head };
         for (part, n) in &mut self.stiff {
             match part {
                 Part::Rigid(k) => n.set_transform(placed(&p.parts[*k])),
-                _ => { n.set_transform(placed(&p.head)); n.set_visible(!own_eyes && !hidden); }
+                _ => { n.set_transform(placed(&head)); n.set_visible(!own_eyes && !hidden); }
             }
         }
-        for (k, b) in p.bones.iter().enumerate() {
+        let own = self.own.then(|| rig::moves(p));
+        for (k, b) in own.as_ref().map_or(&p.bones[..], |b| &b[..]).iter().enumerate() {
             RenderingServer::singleton().skeleton_bone_set_transform(self.bones, k as i32, placed(&(near * *b)));
         }
         for (part, n) in &mut self.figure {
             n.set_position(v3(from));
-            n.set_visible(!hidden && match part { Part::Body | Part::Back => !own_eyes, _ => own_eyes });
+            n.set_visible(!hidden && match part { Part::Own(Stuff::Gloves) => true, Part::Body | Part::Back | Part::Own(_) => !own_eyes, _ => own_eyes });
+            if self.own { n.set_instance_shader_parameter("wind", &(fast as f32).to_variant()); }
         }
     }
 }
