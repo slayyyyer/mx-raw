@@ -219,6 +219,7 @@ const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider
 const STEERS: f64 = 120.0; // foot-pounds on the bars for each radian a second it turns too little
 const ANSWERS: f64 = 250.0; // pounds, below which a front wheel hardly steers
 const HIPS: f64 = 300.0; // how hard a helping rider turns the bike while it does not, for each radian a second that is missing
+const LOOSE: f64 = 0.2; // radians the rear may step out in a corner before a helping rider gathers it up
 const SETTLES: f64 = 100.0; // how firmly it is held as it comes up, for each radian a second
 const SQUEEZED: f64 = 0.8; // how much of the front brake a helping rider takes back in a corner
 const EASED: f64 = 0.4; // how much of the gas a helping rider takes back in a fast corner
@@ -932,6 +933,10 @@ impl Bike {
         let past_it = if short != 0.0 { smooth(((needs - self.bars) * lean.signum() - 0.12) / 0.15) } else { 0.0 };
         let hips = HIPS * bends * light * short;
         let lacks = turns * rolls * (1.0 - light) * (1.0 - past_it) * (1.0 - smooth((off.abs() - 0.15) / 0.2)) * STEERS * misses.clamp(-1.5, 1.5);
+        // a rear that steps out in a deep lean is loose for a little way. Further out it only scrubs off the speed, long before it
+        // would come round, so there the rider brings it back, unless the rear brake asks for it
+        let wide = if off * lean > 0.0 { (off.abs() - LOOSE).max(0.0) } else { 0.0 };
+        let gathers = 0.8 * (help * 5.0).min(1.0) * stands * smooth((lean.abs() - 0.4) / 0.3) * smooth((v - 15.0) / 10.0) * smooth(wide / 0.25) * (1.0 - smooth(c.rear / 0.3));
         // and neither over backwards nor over the bars
         let (high, low) = ((nose - 0.45).max(0.0), (nose + 0.3).min(0.0));
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
@@ -940,7 +945,7 @@ impl Bike {
         Help {
             roll: (stands * (tilt * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), tilt * 250.0 + sets * SETTLES + if past != 0.0 { catch * 800.0 } else { 0.0 }),
             nose: (-catch * 2500.0 * tips, if tips != 0.0 { catch * 300.0 } else { 0.0 }),
-            yaw: ((help * slides * 1400.0 + catch * spins * 3000.0) * off.clamp(-0.8, 0.8) + brings * 3000.0 * out * off.signum() - hips, help * slides * 250.0 + catch * spins * 540.0 + brings * 500.0),
+            yaw: ((help * slides * 1400.0 + catch * spins * 3000.0) * off.clamp(-0.8, 0.8) + brings * 3000.0 * out * off.signum() - hips + gathers * 3000.0 * wide * off.signum(), help * slides * 250.0 + catch * spins * 540.0 + brings * 500.0 + gathers * 540.0),
             bars: ((help + bends) * 60.0 * (bars - self.bars).clamp(-0.5, 0.5) - lacks, (help + bends) * 2.0), less: (help * 0.3).max(bends),
         }
     }

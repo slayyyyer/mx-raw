@@ -160,7 +160,7 @@ fn again(ride: &Crash, home: &Home, c: &mut Config, set: &[(&str, &str)]) {
         (r.wait, r.gate) = (0.0, 0.0);
         ride.steps[piece * 16].put(&mut r.bike);
         r.back_on();
-        let mut s = [0.0f64; 8];
+        let mut s = [0.0f64; 9];
         for i in 0..(1.6 / STEP) as usize {
             let was = flat(r.bike.go);
             // only every fourth step is kept, so a press on the shifter shows in the gear and not always in the controls
@@ -179,13 +179,14 @@ fn again(ride: &Crash, home: &Home, c: &mut Config, set: &[(&str, &str)]) {
             if b.lean().abs() < 0.5 || v < 13.0 || i < 24 { continue; }
             let way = b.turn.inverse() * b.go;
             if -b.bars * side > 0.52 { s[0] = 1.0; }
+            if v > 25.0 && f64::atan2(-way.x, -way.z.min(-1.0)) * side > 0.4 { s[8] = 1.0; }
             if f64::atan2(-way.x, -way.z.min(-1.0)) * side < -0.4 - (77.0 * tan / (v * v)).atan() { s[1] = 1.0; }
             for (s, x) in s[3..7].iter_mut().zip([was.angle_to(flat(b.go)) / STEP * v / 32.2 * side, tan, v, 1.0]) { *s += x; }
         }
         s
-    }).reduce(|| [0.0; 8], |a, b| std::array::from_fn(|i| a[i] + b[i]));
-    println!("{}, {n} pieces: the bars go round to the stop in {:.0}, the nose far out in {:.0}, down in {:.0}; leaning {:.0}% of what the lean carries, {:.2} g to the side at {:.1} mph; {:.1} mph all in all",
-        ride.track, all[0], all[1], all[2], 100.0 * all[3] / all[4], all[3] / all[6], all[5] / all[6] * 0.682, all[7] * STEP / 1.6 / n as f64 * 0.682);
+    }).reduce(|| [0.0; 9], |a, b| std::array::from_fn(|i| a[i] + b[i]));
+    println!("{}, {n} pieces: the bars go round to the stop in {:.0}, the nose far out in {:.0}, the rear in {:.0}, down in {:.0}; leaning {:.0}% of what the lean carries, {:.2} g to the side at {:.1} mph; {:.1} mph all in all",
+        ride.track, all[0], all[1], all[8], all[2], 100.0 * all[3] / all[4], all[3] / all[6], all[5] / all[6] * 0.682, all[7] * STEP / 1.6 / n as f64 * 0.682);
 }
 
 fn main() {

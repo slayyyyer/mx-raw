@@ -1485,3 +1485,30 @@ fn one_press_too_many_leaves_it_in_first() {
         assert_eq!(b.gear, 1);
     }
 }
+
+/// Well over in a corner at full stick and full gas, the rear is kicked out: the farthest slide in degrees, and the speed kept.
+fn kicked_out(help: f64, kick: f64) -> (f64, f64) {
+    let g = flat();
+    let mut b = helped(help);
+    steered(&mut b, &g, 55.0, 1.2, |_| 1.0);
+    b.spin.y -= kick * b.lean().signum();
+    let from = b.go.length();
+    let most = (0..90).fold(0.0f64, |most, _| {
+        b.step(&g, &Solid::default(), &Controls { throttle: 1.0, steer: 1.0, ..NONE });
+        most.max(nose_in(&b).to_degrees())
+    });
+    (most, b.go.length() / from)
+}
+
+#[test]
+fn a_big_slide_in_a_corner_is_caught_before_it_costs_the_speed() {
+    // from a recorded ride: over bumps the rear went 30 to 45 degrees out, six times in two minutes, and each cost up to 15 mph
+    let (own, with) = (kicked_out(0.0, 5.0), kicked_out(0.2, 5.0));
+    assert!(with.0 < 24.0 && own.0 > 30.0, "{:.0} degrees, {:.0} with nobody to help", with.0, own.0);
+}
+
+#[test]
+fn a_small_slide_in_a_corner_stays_loose() {
+    let far = kicked_out(0.2, 2.5).0;
+    assert!((9.0..20.0).contains(&far), "{far:.0}");
+}
