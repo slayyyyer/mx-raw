@@ -7,6 +7,7 @@ uniform sampler2D south : filter_linear, repeat_disable;
 uniform sampler2D west : filter_linear, repeat_disable;
 uniform sampler2D above : filter_linear, repeat_disable;
 uniform bool top = false;
+uniform vec3 ground = vec3(0.2); // how bright it is, for what shines in metal and paint
 
 // The sides of a cube around you. Past 45 degrees up or down their edges carry on.
 void sky() {
@@ -22,4 +23,5 @@ void sky() {
 	else if (d.x > 0.0) { c = textureLod(east, vec2(d.z / far * 0.5 + 0.5, v), 0.0).rgb; }
 	else { c = textureLod(west, vec2(-d.z / far * 0.5 + 0.5, v), 0.0).rgb; }
 	COLOR = linear(c);
+	if (AT_CUBEMAP_PASS) { COLOR = mix(ground, COLOR, smoothstep(-0.06, 0.02, d.y)); }
 }

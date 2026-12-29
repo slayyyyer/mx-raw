@@ -72,7 +72,7 @@ pub struct Coat {
     pub stuffs: [Made; STUFFS], // as in `machine`
     pub letters: [u8; 3],
     pub number: [u8; 3],
-    pub cells: [[f32; 4]; 2], // where the letters and the number are in the picture
+    pub cells: [[f32; 4]; 3], // where the letters, the number and the flower are in the picture
 }
 
 const NONE: [f32; 4] = [0.0; 4];
@@ -95,18 +95,18 @@ impl Kit {
         let letters = if bright { INK } else { CHALK };
         stuffs[MAIN as usize].panel = dark;
         stuffs[MAIN as usize].line = letters;
-        stuffs[DARK as usize] = of([26, 26, 28], 0.55, 0.0, 0.0);
+        stuffs[DARK as usize] = of([50, 50, 53], 0.50, 0.0, 0.0);
         stuffs[WHITE as usize] = Made { panel: main, line: INK, ..of(CHALK, 0.34, 0.0, 0.5) };
-        stuffs[ALLOY as usize] = of([176, 179, 182], 0.40, 0.75, 0.0);
-        stuffs[CAST as usize] = of([112, 112, 116], 0.62, 0.55, 0.0);
-        stuffs[STEEL as usize] = of([186, 187, 190], 0.28, 0.9, 0.0);
-        stuffs[BLACK as usize] = of([24, 24, 26], 0.38, 0.25, 0.0);
-        stuffs[RUBBER as usize] = of([27, 26, 26], 0.88, 0.0, 0.0);
-        stuffs[SEAT as usize] = Made { panel: [50, 50, 54], ..of([28, 28, 31], 0.85, 0.0, 0.0) };
-        stuffs[BRIGHT as usize] = of(if main == CHALK { [196, 160, 84] } else { main }, 0.32, 0.7, 0.0);
-        stuffs[PIPE as usize] = of([176, 160, 146], 0.33, 0.85, 0.0);
-        stuffs[COVER as usize] = of([66, 64, 62], 0.52, 0.45, 0.0);
-        Coat { stuffs, letters, number: INK, cells: [LEG, PLATE] }
+        stuffs[ALLOY as usize] = of([200, 201, 203], 0.42, 0.95, 0.0);
+        stuffs[CAST as usize] = of([150, 150, 152], 0.58, 0.85, 0.0);
+        stuffs[STEEL as usize] = of([204, 204, 206], 0.24, 1.0, 0.0);
+        stuffs[BLACK as usize] = of([44, 44, 47], 0.36, 0.3, 0.0);
+        stuffs[RUBBER as usize] = of([50, 48, 47], 0.86, 0.0, 0.0);
+        stuffs[SEAT as usize] = Made { panel: [72, 72, 76], ..of([48, 48, 51], 0.80, 0.0, 0.0) };
+        stuffs[BRIGHT as usize] = of(if main == CHALK { [196, 160, 84] } else { main }, 0.30, 0.9, 0.0);
+        stuffs[PIPE as usize] = of([196, 184, 172], 0.30, 1.0, 0.0);
+        stuffs[COVER as usize] = of([84, 82, 80], 0.50, 0.6, 0.0);
+        Coat { stuffs, letters, number: INK, cells: [LEG, PLATE, BLOOM] }
     }
 
     pub fn paint(&self, s: Stuff) -> Paint {

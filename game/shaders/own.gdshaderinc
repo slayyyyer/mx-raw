@@ -20,6 +20,8 @@ uniform float rough = 0.5;
 uniform float coat = 0.0;
 uniform float glass = 0.0;
 global uniform float calm;
+global uniform vec3 over;  // the light from the sky, and from the ground
+global uniform vec3 under;
 #ifdef SOLID
 instance uniform float solid = 1.0;
 #else
@@ -99,6 +101,7 @@ void fragment() {
 	CLEARCOAT_ROUGHNESS = 0.12;
 	METALLIC = 0.75 * glass;
 	AO = made.w;
+	IRRADIANCE = around(over, under, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	AO_LIGHT_AFFECT = 0.45;
 #ifdef SOLID
 	ALPHA = solid;

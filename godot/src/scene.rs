@@ -121,6 +121,8 @@ pub struct Scene {
     soil: Gd<Texture2D>,
     map: (usize, Vec<u8>), // the whole of it painted, small
     mud: (f64, f64), // how dirty you are, and when that was
+    shine: Shine,
+    floor: [f32; 3], // the colour of the ground below, which changes little by little
     grass: Option<Grass>,
     without: String,
     pub close: Option<[f64; 4]>, // for pictures: degrees round from behind, how far, how high, and what height is looked at
@@ -160,8 +162,34 @@ fn bounce(shade: f32, full: f32) -> f32 {
     (0.045 * full / shade).clamp(1.0, 3.0)
 }
 
+/// What the shade is lit by from above, and what the sun and the shade are where they fall on the ground.
+#[derive(Clone, Copy, Default)]
+struct Shine {
+    over: [f32; 3],
+    down: [f32; 3],
+}
+
+impl Shine {
+    /// The ground lights what is above it, by its own colour: dirt in the sun is warm, and never much brighter than the sky.
+    fn under(&self, earth: [f32; 3]) -> [f32; 3] {
+        let all: [f32; 3] = std::array::from_fn(|k| linear(earth[k]) * self.down[k]);
+        let (is, sky) = (gray(all).max(1e-4), gray(self.over));
+        all.map(|v| v * is.clamp(0.3 * sky, 1.4 * sky) / is)
+    }
+}
+
+fn gray(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// The middle colour of a picture, or of its upper part.
+fn middle(p: &Pic, part: f32) -> [f32; 3] {
+    let some: Vec<[f32; 3]> = p.px[..(p.px.len() as f32 * part) as usize / 4 * 4].chunks_exact(4).step_by(97).map(|c| [c[0], c[1], c[2]].map(|v| linear(v as f32 / 255.0))).collect();
+    std::array::from_fn(|k| some.iter().map(|c| c[k]).sum::<f32>() / some.len().max(1) as f32)
+}
+
 /// Sun, sky and air as the track has them.
-fn light(node: &Gd<Node3D>, l: &mut Loaded, without: &str) {
+fn light(node: &Gd<Node3D>, l: &mut Loaded, without: &str) -> Shine {
     let [way, sun, shade] = l.track.sun;
     // in full sun and in the shade a white wall is as bright as in the simulator
     let bright: [f32; 3] = std::array::from_fn(|k| linear(shade[k] + sun[k]) - linear(shade[k]));
@@ -177,11 +205,19 @@ fn light(node: &Gd<Node3D>, l: &mut Loaded, without: &str) {
     let mut air = node.get_node_as::<WorldEnvironment>("Air").get_environment().unwrap();
     air.set_ambient_light_color(Color::from_rgb(shade[0], shade[1], shade[2]));
     // half of it comes from where the sky is bright, and all together it is as much as the track's maker wanted
-    let gray = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let seen = l.sky.iter().flatten().map(|p| { let some: Vec<f32> = p.px.chunks_exact(4).step_by(97).map(|c| gray([c[0], c[1], c[2]].map(|v| linear(v as f32 / 255.0)))).collect(); some.iter().sum::<f32>() / some.len().max(1) as f32 });
-    let (sky, want) = (seen.sum::<f32>() / l.sky.iter().flatten().count().max(1) as f32, gray(shade.map(linear)).max(0.001));
+    let seen: Vec<_> = l.sky.iter().enumerate().filter_map(|(k, p)| p.as_ref().map(|p| middle(p, if k < 4 { 0.5 } else { 1.0 }))).collect();
+    let seen: [f32; 3] = std::array::from_fn(|k| seen.iter().map(|c| c[k]).sum::<f32>() / seen.len().max(1) as f32);
+    let (sky, want) = (gray(seen), gray(shade.map(linear)).max(0.001));
     let more = bounce(want, full);
     air.set_ambient_light_energy(((2.6 * want * more - sky) / want).clamp(0.4, 3.0 * more));
+    // the same light for the bike and its rider, but from above it has the colour of the sky, and from below that of the ground
+    let much = 1.3 * more;
+    let tint = |c: [f32; 3], k: usize| c[k] / gray(c).max(1e-4);
+    let up = to.y.max(0.0);
+    let shine = Shine {
+        over: std::array::from_fn(|k| 1.15 * much * want * (0.5 * tint(shade.map(linear), k) + 0.5 * tint(seen, k).clamp(0.4, 1.8))),
+        down: std::array::from_fn(|k| 0.85 * bright[k] * up + much * linear(shade[k])),
+    };
     let [r, g, b, thick] = l.track.fog;
     air.set_fog_enabled(thick > 0.0);
     if thick > 0.0 {
@@ -200,11 +236,12 @@ fn light(node: &Gd<Node3D>, l: &mut Loaded, without: &str) {
     air.set_ssao_enabled(!left_out(without, "ssao"));
     air.set_glow_enabled(!left_out(without, "glow"));
     if left_out(without, "msaa") { node.get_viewport().unwrap().set_msaa_3d(Msaa::DISABLED); }
+    shine
 }
 
 impl Scene {
     pub fn new(node: &mut Gd<Node3D>, mut l: Loaded, without: &str) -> (Scene, Looks) {
-        light(node, &mut l, without);
+        let shine = light(node, &mut l, without);
         let scenario = node.get_world_3d().unwrap().get_scenario();
         let mut root = Node3D::new_alloc();
         node.add_child(&root);
@@ -228,7 +265,7 @@ impl Scene {
         let (n, px) = lump();
         let roost = (Roost::new(), Dirt::new(&mut root, "dirt", &[texture(&image(n, n, Format::RGBA8, true, &chain(n, n, 4, px)))]));
         let blur = whole(&mut root, "blur");
-        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], shapes: Shapes::default(), rider: None, rival: None, dirt, glare, grass: None, without: without.into(), close: None };
+        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), shine, floor: [0.45, 0.35, 0.27], track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], shapes: Shapes::default(), rider: None, rival: None, dirt, glare, grass: None, without: without.into(), close: None };
         (s, l.looks)
     }
 
@@ -250,6 +287,11 @@ impl Scene {
             small.resize(1024, 1024);
             small.convert(Format::RGBA8);
             self.map = (1024, small.get_data().to_vec());
+            // what the lap is ridden on shines in metal and paint
+            let some: Vec<_> = self.track.lap.iter().flatten().filter_map(|p| colour(&self.map.1, self.map.0, self.track.world, *p)).collect();
+            if !some.is_empty() { self.floor = std::array::from_fn(|k| some.iter().map(|c| c[k]).sum::<f32>() / some.len() as f32); }
+            let lit = Vector3::from_array(std::array::from_fn(|k| linear(self.floor[k]) * self.shine.down[k]));
+            if let Some(mut m) = self.root.get_node_or_null("../Air").and_then(|n| n.cast::<WorldEnvironment>().get_environment()).and_then(|e| e.get_sky()).and_then(|s| s.get_material()).and_then(|m| m.try_cast::<ShaderMaterial>().ok()) { m.set_shader_parameter("ground", &lit.to_variant()); }
             if !left_out(&self.without, "grass") { self.grass = Some(Grass::new(&i, self.track.world)); }
             i.generate_mipmaps();
             self.ground.look.set_shader_parameter("far", &texture(&i).to_variant());
@@ -300,6 +342,10 @@ impl Scene {
         let was = if went < 0.0 { 0.0 } else { self.mud.0 };
         self.mud = (if b.load[1] > 0.0 { soiled(was, b.go.length() * went.clamp(0.0, 0.1)) } else { was }, p.ride.time);
         let mut rs = RenderingServer::singleton();
+        let soon = 1.0 - (-dt.clamp(0.0, 0.1) as f32 * 6.0).exp();
+        for (f, u) in self.floor.iter_mut().zip(under) { *f += (u - *f) * soon; }
+        rs.global_shader_parameter_set("over", &Vector3::from_array(self.shine.over).to_variant());
+        rs.global_shader_parameter_set("under", &Vector3::from_array(self.shine.under(self.floor)).to_variant());
         rs.global_shader_parameter_set("mud_colour", &Vector3::from_array(earth(under).map(linear)).to_variant());
         if !left_out(&self.without, "mud") {
             rs.global_shader_parameter_set("mud", &(self.mud.0 as f32).to_variant());
@@ -349,5 +395,17 @@ mod tests {
         assert_eq!(bounce(0.4, 0.4), 1.0, "no sun at all");
         assert!((1.8..2.2).contains(&bounce(0.073, 3.25)), "{}", bounce(0.073, 3.25));
         assert!(bounce(0.001, 3.0) <= 3.0, "a black night stays dark");
+    }
+
+    #[test]
+    fn the_ground_lights_from_below_in_its_own_colour_and_within_bounds() {
+        let s = Shine { over: [0.5; 3], down: [1.0; 3] };
+        let red = s.under([0.8, 0.4, 0.3]);
+        assert!(red[0] > red[1] && red[1] > red[2], "{red:?}");
+        // black ground still gives some light back, and white ground does not outshine the sky by much
+        for (earth, least, most) in [([0.01; 3], 0.14, 0.16), ([1.0; 3], 0.69, 0.71)] {
+            let light = gray(s.under(earth));
+            assert!((least..most).contains(&light), "{light}");
+        }
     }
 }

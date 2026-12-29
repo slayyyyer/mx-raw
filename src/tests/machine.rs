@@ -14,7 +14,7 @@ fn closest(p: &Part, y: f32, z: f32, wide: f32) -> (f32, Vec3) {
 fn every_part_that_moves_is_there_and_sound() {
     assert_eq!(machine().iter().map(|p| p.part).collect::<Vec<_>>(), [FRAME, UPPER, LOWER, ARM, FRONT, REAR]);
     let all: usize = machine().iter().map(|p| p.index.len() / 3).sum();
-    assert!((60_000..170_000).contains(&all), "{all} triangles");
+    assert!((60_000..260_000).contains(&all), "{all} triangles");
     for p in machine() {
         assert!(p.index.iter().all(|k| (*k as usize) < p.points.len()));
         for q in &p.points {

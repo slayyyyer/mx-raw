@@ -1,6 +1,8 @@
 #include "common.gdshaderinc"
 
 uniform vec3 colour;
+global uniform vec3 over;  // the light from the sky, and from the ground
+global uniform vec3 under;
 #ifdef SOLID
 instance uniform float solid = 1.0;
 #endif
@@ -27,6 +29,7 @@ void fragment() {
 	AO = open;
 	AO_LIGHT_AFFECT = 0.4;
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
+	IRRADIANCE = around(over, under, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 #ifdef SOLID
 	ALPHA = solid;
 #endif

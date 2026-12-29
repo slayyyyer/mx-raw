@@ -1,8 +1,18 @@
 #include "common.gdshaderinc"
 
 const int STUFFS = 12;
-const int RUBBER = 7; // as in src/machine.rs
+const int MAIN = 0; // as in src/machine.rs
+const int DARK = 1;
+const int WHITE = 2;
+const int ALLOY = 3;
+const int CAST = 4;
+const int STEEL = 5;
+const int BLACK = 6;
+const int RUBBER = 7;
+const int SEAT = 8;
+const int BRIGHT = 9;
 const int PIPE = 10;
+const int COVER = 11;
 
 uniform sampler2D prints : filter_linear_mipmap_anisotropic, repeat_disable; // red where the ink is, green round it
 uniform sampler2D soil : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -14,25 +24,31 @@ uniform vec3 letters;
 uniform vec3 number;
 uniform vec4 letters_at; // where in the prints
 uniform vec4 number_at;
-uniform float wheel = 0.0;
+uniform vec4 flower_at;
+uniform float wheel = 0.0; // how far out its tyre begins, feet, or 0 for what is no wheel
+uniform float frame = 0.0;
 global uniform float calm;
+global uniform vec3 over;  // the light from the sky, and from the ground
+global uniform vec3 under;
+global uniform vec3 mud_colour;
 #ifdef SOLID
 instance uniform float solid = 1.0;
 #else
 global uniform float mud;
-global uniform vec3 mud_colour;
 global uniform vec3 mud_from;
 #endif
 
 varying vec3 place;
 varying vec4 made;   // where it is on its part, and how open it is there
 varying vec3 inside; // of its panel, how far from its line, and whether that is there; feet
+varying vec3 faces;  // which way it faces on its part
 varying flat int stuff;
 
 void vertex() {
 	made = CUSTOM0;
 	inside = CUSTOM1.xyz;
 	stuff = int(CUSTOM1.w + 0.5);
+	faces = NORMAL;
 	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -47,47 +63,125 @@ vec4 three(vec3 p, vec3 n) {
 }
 
 void fragment() {
-	vec3 flat_way = normalize(cross(dFdx(made.xyz), dFdy(made.xyz)));
+	vec3 n = normalize(faces);
+	vec3 way = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	vec3 c = mix(colours[stuff], panels[stuff], on(inside.x));
 	c = mix(c, lines[stuff], on(0.011 - abs(inside.y)) * on(inside.z));
-	vec4 cell = UV2.x > 0.0 ? letters_at : number_at;
+	vec4 cell = UV2.x > 1.5 ? flower_at : UV2.x > 0.0 ? letters_at : number_at;
 	if (abs(UV2.x) > 0.5 && all(greaterThan(UV, vec2(0.0))) && all(lessThan(UV, vec2(1.0)))) {
-		c = mix(c, UV2.x > 0.0 ? letters : number, texture(prints, cell.xy + clamp(UV, vec2(0.01), vec2(0.99)) * cell.zw).r);
+		vec4 ink = texture(prints, cell.xy + clamp(UV, vec2(0.01), vec2(0.99)) * cell.zw);
+		if (stuff == RUBBER) { c = min(c * (1.0 + 0.55 * ink.r), vec3(1.0)); } // moulded, not printed
+		else if (UV2.x > 1.5) { c = mix(mix(c, vec3(0.98, 0.74, 0.16), ink.g), vec3(0.93), ink.r); }
+		else { c = mix(c, UV2.x > 0.0 ? letters : number, ink.r); }
 	}
 	vec3 seen = linear(c);
 	vec3 f = finish[stuff];
-	vec4 fine = three(made.xyz * 2.3, flat_way);
+	float hard = f.x;
+	float metal = f.y;
+	float varnish = f.z;
+	bool plastic = stuff == MAIN || stuff == WHITE || stuff == DARK;
+	vec4 fine = three(made.xyz * 2.3, n);   // blotches
+	vec4 grain = three(made.xyz * 17.0, n); // what can be felt
+	vec3 bump = vec3(0.0);
+	// how sharply it bends here: edges are what wears first
+	float bend = length(fwidth(n)) / max(length(fwidth(made.xyz)), 0.0004);
+	float edge = smoothstep(45.0, 130.0, bend) * smoothstep(0.42, 0.62, fine.g + 0.3 * grain.b);
+
 	if (stuff == PIPE) {
 		// it was hottest near the engine, and has the colours of that
 		float hot = smoothstep(0.9, -0.5, made.z + 0.5 * (fine.b - 0.5));
-		seen = mix(seen, mix(vec3(0.36, 0.24, 0.13), vec3(0.17, 0.17, 0.30), smoothstep(0.35, 0.9, hot)), 0.75 * smoothstep(0.0, 0.5, hot));
+		seen = mix(seen, mix(vec3(0.42, 0.27, 0.13), vec3(0.20, 0.20, 0.36), smoothstep(0.35, 0.9, hot)), 0.75 * smoothstep(0.0, 0.5, hot));
+		hard += 0.12 * hot;
+	} else if (stuff == CAST || stuff == COVER) {
+		// sand left its grain on it
+		bump = (grain.rgb - 0.5) * 0.5;
+		hard += 0.2 * (grain.b - 0.5);
+		seen *= 0.85 + 0.3 * grain.b;
+	} else if (stuff == ALLOY) {
+		// brushed along the bike
+		vec4 brushed = three(made.xyz * vec3(31.0, 31.0, 1.3), n);
+		hard += 0.35 * (brushed.r - 0.5);
+		bump = (vec3(brushed.g, brushed.r, 0.5) - 0.5) * 0.10;
+		seen *= 0.92 + 0.16 * brushed.b;
+	} else if (stuff == SEAT) {
+		// small lozenges that hold the rider
+		vec2 q = vec2(made.x * 1.2 + made.y * 0.9, made.z) * 105.0;
+		vec2 at = vec2(q.x + q.y, q.x - q.y);
+		float near = 1.0 - smoothstep(0.35, 1.2, length(fwidth(at)));
+		bump = vec3(cos(at.x), 0.0, cos(at.y)) * 0.22 * near;
+		seen *= 1.0 + 0.25 * near * sin(at.x) * sin(at.y);
+	} else if (stuff == RUBBER) {
+		bump = (grain.rgb - 0.5) * 0.35;
+		hard += 0.1 * (grain.b - 0.5);
+	} else if (plastic) {
+		// moulded, not quite flat, and scratched by boots, knees and branches
+		bump = (fine.rgb - 0.5) * 0.05;
+		vec4 marks = three(made.xyz * vec3(3.0, 21.0, 2.2), n);
+		float worn = smoothstep(0.60, 0.72, marks.r) * smoothstep(0.45, 0.6, fine.r);
+		hard += 0.25 * worn + 0.12 * (fine.r - 0.5);
+		varnish *= 1.0 - 0.7 * worn;
+		seen = mix(seen, seen * 0.8 + 0.05, 0.4 * worn);
+	} else if (stuff == STEEL || stuff == BRIGHT) {
+		hard += 0.2 * (fine.r - 0.5);
+	}
+	// paint comes off the edges of metal, and plastic turns pale there
+	if (stuff == BLACK || stuff == COVER || stuff == BRIGHT) {
+		seen = mix(seen, vec3(0.45), 0.75 * edge);
+		metal = mix(metal, 0.9, 0.8 * edge);
+	} else if (plastic) {
+		seen = mix(seen, seen * 0.7 + 0.12, 0.45 * edge);
+	}
+	if (frame > 0.0 && (stuff == ALLOY || stuff == COVER)) {
+		// boots rub here all day
+		float rub = smoothstep(0.24, 0.31, abs(made.x)) * smoothstep(-0.52, -0.3, made.y) * smoothstep(0.75, 0.35, made.y) * smoothstep(-0.1, 0.2, made.z) * smoothstep(0.85, 0.6, made.z);
+		rub *= smoothstep(0.35, 0.65, fine.b + 0.4 * (grain.r - 0.5));
+		if (stuff == COVER) { seen = mix(seen, vec3(0.42, 0.41, 0.40), rub); metal = mix(metal, 0.9, rub); }
+		hard = mix(hard, 0.24 + 0.2 * grain.g, rub);
 	}
 	float light = dot(seen, vec3(0.2126, 0.7152, 0.0722));
 	seen *= (1.0 - 0.15 * light) * mix(1.0, calm, smoothstep(0.1, 0.6, light)); // nothing is as white as paper
-	seen *= mix(0.55, 1.0, made.w); // little comes back out of a gap
-	// use has made it a little uneven everywhere
-	float hard = clamp(f.x + (fine.r - 0.5) * 0.35, 0.05, 1.0);
-	SPECULAR = stuff == RUBBER ? 0.3 : 0.5;
-	METALLIC = f.y;
-	CLEARCOAT = f.z;
-	CLEARCOAT_ROUGHNESS = 0.12;
+	seen *= mix(0.45, 1.0, made.w); // little comes back out of a gap
+
+	// dust lies on what faces up, stays in every corner, and is wiped off where one rubs
+#ifdef SOLID
+	float much = 0.0;
+#else
+	float low = 1.0 - smoothstep(0.2, 4.6, place.y - mud_from.y);
+	float much = mud * max(sign(wheel), 0.12 + 0.88 * low);
+#endif
+	float lies = 0.35 * smoothstep(0.1, 0.9, way.y) + 0.85 * (1.0 - made.w);
+	float dust = clamp((0.16 + 0.9 * much) * lies * (0.5 + fine.b), 0.0, 0.85);
+	float film = 0.0;
+	if (wheel > 0.0 && stuff == RUBBER) {
+		// the ground is still between the knobs, and their tops are clean
+		float out_there = length(made.yz);
+		dust = max(dust, (0.25 + 0.6 * much) * (1.0 - smoothstep(wheel * 0.90, wheel * 0.97, out_there)) * (0.35 + fine.b));
+	}
+#ifndef SOLID
+	// and what the wheels threw: large splashes, and small ones all round them
+	vec4 spots = three(made.xyz * 0.9, n);
+	vec4 small = three(made.xyz * 3.7, n);
+	float from = 0.59 - 0.36 * much - 0.16 * much * (1.0 - made.w);
+	film = smoothstep(from, from + 0.10, spots.b + 0.35 * small.b) * min(much * 8.0, 1.0);
+	film = max(film, 0.9 * smoothstep(0.80 - 0.22 * much, 0.86 - 0.22 * much, small.b) * min(much * 8.0, 1.0));
+	bump = mix(bump, (small.rgb - 0.5) * 0.9, film);
+	dust = max(dust, much * 0.25);
+#endif
+	vec3 dirt = mud_colour * (0.6 + 0.7 * fine.a);
+	seen = mix(seen, dirt * 1.25, dust);
+	seen = mix(seen, dirt, 0.92 * film);
+	float dull = max(film, dust);
+	NORMAL = normalize(NORMAL + (VIEW_MATRIX * MODEL_MATRIX * vec4(bump, 0.0)).xyz);
+	SPECULAR = (stuff == RUBBER || stuff == SEAT ? 0.3 : 0.5) * mix(0.25, 1.0, made.w) * (1.0 - 0.7 * dull);
+	METALLIC = metal * (1.0 - dull);
+	CLEARCOAT = varnish * (1.0 - min(dull * 1.5, 1.0)) * made.w;
+	CLEARCOAT_ROUGHNESS = 0.10;
 	AO = made.w;
-	AO_LIGHT_AFFECT = 0.45;
+	AO_LIGHT_AFFECT = 0.3;
+	IRRADIANCE = around(over, under, way);
+	ALBEDO = seen;
+	ROUGHNESS = clamp(mix(hard, 0.95, dull), 0.08, 1.0);
 #ifdef SOLID
 	ALPHA = solid;
-#else
-	// dirt comes from below, wheels first, and stays where nothing wipes it off
-	float low = 1.0 - smoothstep(0.2, 4.6, place.y - mud_from.y);
-	vec4 spots = three(made.xyz * 0.9, flat_way);
-	float much = mud * max(wheel, 0.12 + 0.88 * low);
-	float edge = 0.59 - 0.36 * much - 0.16 * much * (1.0 - made.w);
-	float film = smoothstep(edge, edge + 0.13, spots.b + 0.35 * three(made.xyz * 3.7, flat_way).b) * min(much * 8.0, 1.0);
-	seen = mix(seen, mud_colour * (0.55 + 0.7 * spots.a), max(film * 0.88, much * 0.35));
-	hard = mix(hard, 0.95, max(film, much * 0.5));
-	METALLIC *= 1.0 - max(film, much * 0.35);
-	CLEARCOAT *= 1.0 - max(film, much * 0.6);
-	SPECULAR *= 1.0 - 0.7 * film;
 #endif
-	ALBEDO = seen;
-	ROUGHNESS = hard;
 }

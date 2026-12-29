@@ -7,6 +7,8 @@ uniform float strong = 0.0; // and how strong
 uniform float mirror = 0.0; // how much of the sky shows in it
 uniform bool once = false;  // the picture does not begin again past its edges
 uniform int stuff = 0;      // 0 bike, 1 cloth, 2 helmet, 3 wheel
+global uniform vec3 over; // the light from the sky, and from the ground
+global uniform vec3 under;
 global uniform float calm; // white gear under a very bright sun
 #ifdef SOLID
 instance uniform float solid = 1.0;
@@ -72,6 +74,7 @@ void fragment() {
 		METALLIC = max(METALLIC, min(mirror * 0.7, 0.5));
 		SPECULAR = 0.5;
 	}
+	IRRADIANCE = around(over, under, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 #ifdef SOLID
 	ALPHA = solid;
 #else

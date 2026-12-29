@@ -44,6 +44,14 @@ mud_from={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+over={
+"type": "vec3",
+"value": Vector3(0.4, 0.4, 0.4)
+}
+under={
+"type": "vec3",
+"value": Vector3(0.3, 0.3, 0.3)
+}
 clear_to={
 "type": "float",
 "value": 0.0

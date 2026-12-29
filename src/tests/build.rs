@@ -69,3 +69,15 @@ fn what_is_covered_is_dark() {
     assert!(open[0] < 0.2 && open[1] > 0.99, "{open:?}");
     assert!(Shade::new(vec![]).open(&[(Vec3::ZERO, Vec3::Y)])[0] > 0.99);
 }
+
+#[test]
+fn small_things_are_known_as_such() {
+    let mut b = Build::default();
+    let ball = [[-0.1, 0.05], [0.0, 0.1], [0.1, 0.05]];
+    b.turned(1, Affine3A::IDENTITY, &ball, 8);
+    let big = b.index.len();
+    b.little(|b| b.turned(1, Affine3A::IDENTITY, &ball, 8));
+    let both = b.index.len();
+    b.turned(1, Affine3A::IDENTITY, &ball, 8);
+    assert_eq!(b.smalls, vec![big..both]);
+}

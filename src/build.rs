@@ -18,6 +18,8 @@ pub struct Build {
     pub points: Vec<Point>, // the fourth panel is what it is made of
     pub index: Vec<u32>,
     pub left: bool, // everything is mirrored
+    pub small: bool, // it is too small to keep light from anything else
+    pub smalls: Vec<std::ops::Range<usize>>, // where in the index such are
 }
 
 /// A place with its y along `way`, and its z as near to `ahead` as can be.
@@ -51,6 +53,7 @@ fn creased<T: Copy + std::ops::Add<Output = T> + std::ops::Mul<f32, Output = T>>
 impl Build {
     /// A closed shell of squares, any way round. `crease` is the cosine from which an edge is seen.
     pub fn shell(&mut self, stuff: u8, at: &[Vec3], squares: &[[usize; 4]], crease: f32, mark: Option<Mark>) {
+        let from = self.index.len();
         // the same place is the same point
         let mut known: HashMap<[i32; 3], usize> = HashMap::new();
         let mut places: Vec<Vec3> = vec![];
@@ -83,6 +86,14 @@ impl Build {
             if self.left { corner.swap(1, 2); }
             self.index.extend(corner);
         }
+        if self.small { self.smalls.push(from..self.index.len()); }
+    }
+
+    /// What is made in here is small.
+    pub fn little(&mut self, f: impl FnOnce(&mut Build)) {
+        let was = std::mem::replace(&mut self.small, true);
+        f(self);
+        self.small = was;
     }
 
     /// Rows of points, each a ring, one after another. A ring of its own at each end closes it, unless it bites its tail.

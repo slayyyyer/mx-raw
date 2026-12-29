@@ -11,7 +11,7 @@ use mx_raw::look::{Look, Part, Piece};
 use mx_raw::figure::{figure, Stuff, HELMET};
 use mx_raw::hair::{strands, Hair, Style};
 use mx_raw::kit::{Kit, Made};
-use mx_raw::machine::machine;
+use mx_raw::machine::{machine, WHEELS};
 use mx_raw::pose::{bone, Pose, BONES, FRAME, FRONT, REAR};
 use mx_raw::rig::{self, Who};
 use mx_raw::track::Camera;
@@ -102,7 +102,7 @@ impl Suit {
         let mut more = vec![];
         let print = w.prints.as_ref().map(Full::show).unwrap_or_default();
         if let Some(kit) = w.bike {
-            more.extend(shapes.bike().iter().map(|(k, shape)| (Part::Bike(*k), shape.clone(), coated(kit, matches!(*k, FRONT | REAR), &print, soil))));
+            more.extend(shapes.bike().iter().map(|(k, shape)| (Part::Bike(*k), shape.clone(), coated(kit, *k, &print, soil))));
         }
         if let Some(o) = &w.own {
             more.extend(shapes.body(o.who).iter().map(|(part, stuff, shape)| (*part, shape.clone(), painted(o.kit, *stuff, &print, soil))));
@@ -145,14 +145,14 @@ fn painted(kit: &Kit, stuff: Stuff, print: &Gd<Texture2D>, soil: &Gd<Texture2D>)
     m
 }
 
-const COAT: [&str; 11] = ["colours", "panels", "lines", "finish", "letters", "number", "letters_at", "number_at", "wheel", "prints", "soil"];
+const COAT: [&str; 13] = ["colours", "panels", "lines", "finish", "letters", "number", "letters_at", "number_at", "flower_at", "wheel", "frame", "prints", "soil"];
 
-fn coated(kit: &Kit, wheel: bool, print: &Gd<Texture2D>, soil: &Gd<Texture2D>) -> Gd<ShaderMaterial> {
+fn coated(kit: &Kit, part: usize, print: &Gd<Texture2D>, soil: &Gd<Texture2D>) -> Gd<ShaderMaterial> {
     let (c, mut m) = (kit.coat(), look("bike"));
     let of = |f: &dyn Fn(&Made) -> [f32; 3]| c.stuffs.iter().map(|s| Vector3::from_array(f(s))).collect::<PackedVector3Array>().to_variant();
     let unit = |c: [u8; 3]| c.map(|v| v as f32 / 255.0);
     let at = |[x, y, z, w]: [f32; 4]| Vector4::new(x, y, z, w).to_variant();
-    let all = [of(&|s| unit(s.colour)), of(&|s| unit(s.panel)), of(&|s| unit(s.line)), of(&|s| [s.rough, s.metal, s.coat]), rgb(c.letters), rgb(c.number), at(c.cells[0]), at(c.cells[1]), (wheel as u8 as f32).to_variant(), print.to_variant(), soil.to_variant()];
+    let all = [of(&|s| unit(s.colour)), of(&|s| unit(s.panel)), of(&|s| unit(s.line)), of(&|s| [s.rough, s.metal, s.coat]), rgb(c.letters), rgb(c.number), at(c.cells[0]), at(c.cells[1]), at(c.cells[2]), match part { FRONT => WHEELS[0], REAR => WHEELS[1], _ => 0.0 }.to_variant(), ((part == FRAME) as u8 as f32).to_variant(), print.to_variant(), soil.to_variant()];
     for (k, v) in COAT.iter().zip(&all) { m.set_shader_parameter(*k, v); }
     m
 }

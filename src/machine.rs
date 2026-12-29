@@ -71,7 +71,46 @@ fn across(x: f32, y: f32, z: f32) -> Affine3A {
 }
 
 fn bolt(b: &mut Build, at: Vec3, way: Vec3, r: f32) {
-    b.turned(STEEL, place(at, way, Vec3::Z), &[[-0.01, r], [r * 0.7, r], [r, r * 0.75], [r, r * 0.5], [r * 0.5, r * 0.45]], 6);
+    b.little(|b| b.turned(STEEL, place(at, way, Vec3::Z), &[[-0.01, r], [r * 0.7, r], [r, r * 0.75], [r, r * 0.5], [r * 0.5, r * 0.45]], 6));
+}
+
+/// The same with a wide head, as holds plastic.
+fn screw(b: &mut Build, at: Vec3, way: Vec3, stuff: u8) {
+    b.little(|b| b.turned(stuff, place(at, way, Vec3::Z), &[[-0.02, 0.034], [0.003, 0.034], [0.008, 0.029], [0.020, 0.024], [0.024, 0.019], [0.024, 0.012], [0.012, 0.011]], 16));
+}
+
+/// Metal that has run along a joint, bead by bead.
+fn weld(b: &mut Build, line: &[Vec3], r: f32) {
+    let line = through(line, 12);
+    let mut owed = 0.0;
+    for w in line.windows(2) {
+        let (long, way) = (w[0].distance(w[1]), (w[1] - w[0]).normalize_or(Vec3::Y));
+        let mut at = -owed;
+        while at + r * 1.1 <= long {
+            at += r * 1.1;
+            b.little(|b| b.turned(ALLOY, place(w[0] + way * at, way + Vec3::Y * 0.12, Vec3::X), &[[-r * 0.75, r * 0.55], [-r * 0.2, r], [r * 0.35, r * 0.95], [r * 0.8, r * 0.5]], 7));
+        }
+        owed = long - at;
+    }
+}
+
+/// The same all round a beam that goes along `way` and is `wide` and `high`, half of each.
+fn round_weld(b: &mut Build, at: Vec3, way: Vec3, side: Vec3, [wide, high]: [f32; 2], r: f32) {
+    let up = way.normalize().cross(side).normalize();
+    let side = up.cross(way).normalize();
+    let line: Vec<Vec3> = (0..=16).map(|k| {
+        let (s, c) = (k as f32 / 16.0 * std::f32::consts::TAU).sin_cos();
+        at + side * wide * c.signum() * c.abs().powf(0.45) + up * high * s.signum() * s.abs().powf(0.45)
+    }).collect();
+    weld(b, &line, r);
+}
+
+/// What holds a hose to a pipe: a band with its screw.
+fn band(b: &mut Build, at: Vec3, way: Vec3, r: f32) {
+    let on = place(at, way, Vec3::X);
+    b.turned(STEEL, on, &[[-0.013, r], [-0.013, r + 0.005], [0.013, r + 0.005], [0.013, r]], 22);
+    let to = on.transform_point3(Vec3::Z * (r + 0.008));
+    b.brick(STEEL, place(to, way, on.transform_vector3(Vec3::Z)), v(0.022, 0.012, 0.008), 0.003);
 }
 
 /// A hose or a cable.
@@ -113,6 +152,12 @@ fn plastics(b: &mut Build) {
         &[[0.35, 0.86, 0.03], [0.385, 0.94, 0.02], [0.40, 1.03, 0.01], [0.345, 1.14, -0.01], [0.255, 1.275, -0.04]],
         &[[0.31, 1.0, 0.46], [0.322, 1.03, 0.46], [0.325, 1.06, 0.46], [0.312, 1.09, 0.46], [0.292, 1.125, 0.46]],
     ], &[1]), (8, 7), 0.022, Some(shroud));
+    for (at, way) in [(v(0.55, 1.115, -1.12), v(0.8, 0.55, -0.2)), (v(0.425, 0.60, -0.37), v(1.0, -0.4, 0.25)), (v(0.40, 1.03, 0.01), v(1.0, 0.05, 0.12))] { screw(b, at, way.normalize(), BRIGHT); }
+    // ribs that lead air past the knees
+    for f in [0.16f32, 0.42, 0.68] {
+        let (from, to) = (v(0.555, 0.60, -0.80).lerp(v(0.622, 0.87, -0.86), f), v(0.492, 0.78, -0.44).lerp(v(0.53, 0.94, -0.47), f));
+        b.little(|b| b.beam(DARK, &[(from, [0.014, 0.009]), (from.lerp(to, 0.5) + v(0.010, 0.0, 0.0), [0.022, 0.012]), (to, [0.014, 0.008])], Vec3::Y, 3.0, (5, 8), None));
+    }
     // a dark scoop inside its front edge
     b.pressed(DARK, &net(&[
         &[[0.41, 0.42, -0.95], [0.50, 0.70, -1.07], [0.52, 0.95, -1.13], [0.44, 1.24, -1.13]],
@@ -141,6 +186,7 @@ fn plastics(b: &mut Build) {
         &[[0.36, 0.83, 2.06], [0.38, 0.92, 2.08], [0.39, 1.01, 2.09], [0.35, 1.10, 2.10], [0.285, 1.20, 2.11]],
         &[[0.31, 1.10, 2.46], [0.315, 1.15, 2.49], [0.315, 1.20, 2.52], [0.30, 1.26, 2.54], [0.265, 1.34, 2.56]],
     ], &[1]), (7, 6), 0.02, Some(plate));
+    for (at, way) in [(v(0.362, 0.66, 0.80), v(1.0, 0.0, -0.1)), (v(0.39, 1.01, 2.03), v(1.0, 0.25, 0.1))] { screw(b, at, way.normalize(), BRIGHT); }
     // the box for the air behind the engine
     b.pressed(DARK, &net(&[
         &[[0.24, 0.42, 0.28], [0.27, 0.70, 0.24], [0.27, 1.02, 0.20]],
@@ -170,6 +216,12 @@ fn frame(b: &mut Build) {
         // what the seat is on
         b.beam(ALLOY, &[(v(0.27, 0.92, 0.10), [0.024, 0.04]), (v(0.25, 0.99, 0.70), [0.022, 0.034]), (v(0.26, 1.10, 1.45), [0.022, 0.034]), (v(0.238, 1.275, 2.20), [0.016, 0.03])], Vec3::Y, 4.0, (5, 12), None);
         b.beam(ALLOY, &[(v(0.29, 0.30, 0.52), [0.022, 0.03]), (v(0.285, 0.68, 1.15), [0.022, 0.03]), (v(0.255, 1.12, 1.95), [0.02, 0.028])], Vec3::Y, 4.0, (5, 12), None);
+        b.beam(ALLOY, &[(v(0.182, 1.30, -0.92), [0.040, 0.05]), (v(0.274, 1.12, -0.52), [0.040, 0.052]), (v(0.307, 0.88, -0.08), [0.040, 0.05]), (v(0.312, 0.56, 0.28), [0.040, 0.05]), (v(0.312, 0.20, 0.495), [0.040, 0.055]), (v(0.302, -0.02, 0.545), [0.036, 0.04])], v(0.0, 0.6, 0.8), 7.0, (7, 20), None);
+        round_weld(b, v(0.10, 1.335, -1.05), v(0.115, -0.06, 0.21), Vec3::X, [0.048, 0.132], 0.011);
+        round_weld(b, v(0.295, 0.30, 0.55), v(-0.05, 0.4, 0.6), Vec3::X, [0.026, 0.036], 0.010);
+        round_weld(b, v(0.268, 0.925, 0.13), v(0.0, 0.05, 0.6), Vec3::X, [0.028, 0.044], 0.010);
+        round_weld(b, v(0.262, -0.515, 0.49), v(0.0, 0.4, 0.5), Vec3::X, [0.040, 0.044], 0.010);
+        round_weld(b, v(0.045, 0.70, -0.905), v(0.0, -0.4, 0.15), Vec3::X, [0.048, 0.053], 0.010);
         // plates that hold the engine
         b.plate(ALLOY, across(0.215, 0.47, -0.52), &[[0.17, -0.07], [0.05, 0.12], [-0.13, 0.08], [-0.17, -0.02], [0.0, -0.10]], 0.012, 0.004, None);
         for (y, z) in [(0.60, -0.56), (0.34, -0.47)] { bolt(b, v(0.226, y, z), Vec3::X, 0.024); }
@@ -186,7 +238,11 @@ fn frame(b: &mut Build) {
         b.brick(COVER, place(v(0.345, 0.80, -0.78), Vec3::Y, Vec3::Z), v(0.09, 0.31, 0.045), 0.008);
         for k in 0..15 { b.brick(STEEL, place(v(0.345, 0.53 + 0.038 * k as f32, -0.78), Vec3::Y, Vec3::Z), v(0.086, 0.0035, 0.05), 0.001); }
         for y in [0.49, 1.09] { b.brick(ALLOY, place(v(0.345, y, -0.78), Vec3::Y, Vec3::Z), v(0.097, 0.04, 0.055), 0.014); }
-        b.pipe(RUBBER, &[[0.33, 0.50, -0.74], [0.30, 0.36, -0.66], [0.245, 0.10, -0.52], [0.235, -0.08, -0.36], [0.225, -0.16, -0.26]], 0.034, 5, 10);
+        b.pipe(RUBBER, &[[0.33, 0.50, -0.74], [0.30, 0.36, -0.66], [0.245, 0.10, -0.52], [0.235, -0.08, -0.36], [0.225, -0.16, -0.26]], 0.034, 7, 14);
+        band(b, v(0.32, 0.445, -0.71), v(-0.03, -0.14, 0.08), 0.034);
+        band(b, v(0.232, -0.105, -0.325), v(-0.01, -0.09, 0.10), 0.034);
+        b.pipe(RUBBER, &[[0.30, 1.09, -0.74], [0.22, 1.06, -0.66], [0.13, 0.90, -0.52], [0.10, 0.70, -0.40]], 0.032, 6, 12);
+        band(b, v(0.265, 1.08, -0.70), v(-0.08, -0.03, 0.08), 0.032);
     });
     // tank and its cap
     let tank = [(-1.06f32, 1.40f32, 0.09f32, 1.0f32, 0.15f32), (-0.90, 1.475, 0.15, 0.95, 0.22), (-0.62, 1.485, 0.18, 0.95, 0.25), (-0.40, 1.44, 0.17, 0.95, 0.26), (-0.15, 1.34, 0.15, 0.95, 0.25)];
@@ -208,44 +264,137 @@ fn engine(b: &mut Build) {
     let case = [[-0.60, -0.42], [-0.62, 0.0], [-0.56, 0.34], [-0.36, 0.52], [-0.06, 0.47], [0.08, 0.28], [0.12, 0.02], [0.10, -0.24], [-0.08, -0.47], [-0.36, -0.54]];
     // a shape is given as up and back, and a plate that lies across has its x down and its z ahead
     let side = |some: &[[f32; 2]]| some.iter().map(|[y, z]| { let q = across(0.0, 0.0, 0.0).inverse().transform_vector3(v(0.0, *y, *z)); [q.x, q.z] }).collect::<Vec<_>>();
-    b.plate(CAST, across(0.0, 0.0, 0.0), &side(&smooth(&case, 4)), 0.185, 0.03, None);
-    b.plate(COVER, across(0.0, 0.0, 0.0), &side(&smooth(&case.map(|[y, z]| [(y + 0.25) * 0.93 - 0.25, z * 0.94]), 4)), 0.215, 0.02, None);
-    // seams, the gears behind and the motor that starts it
-    b.plate(STEEL, across(0.0, 0.0, 0.0), &side(&smooth(&case, 4)), 0.006, 0.002, None);
-    b.beam(CAST, &[(v(-0.17, 0.0, 0.34), [0.12, 0.13]), (v(0.0, 0.02, 0.35), [0.13, 0.15]), (v(0.17, 0.0, 0.34), [0.12, 0.13])], Vec3::Y, 3.0, (4, 18), None);
-    b.turned(COVER, across(-0.17, 0.19, 0.20), &[[0.0, 0.07], [0.02, 0.085], [0.26, 0.085], [0.28, 0.07]], 20);
-    for (k, z) in [-0.34f32, -0.08, 0.36].into_iter().enumerate() { b.beam(CAST, &[(v(0.205, -0.50 + 0.03 * k as f32, z), [0.012, 0.014]), (v(0.215, -0.25, z * 0.8), [0.014, 0.016]), (v(0.205, 0.02, z * 0.7), [0.012, 0.014])], Vec3::Z, 3.0, (3, 8), None); }
-    let round = |b: &mut Build, at: Vec3, r: f32, out: f32, stuff: u8| b.turned(stuff, place(at, Vec3::X * at.x.signum(), Vec3::Z), &[[-0.05, r * 1.04], [out * 0.45, r * 1.04], [out * 0.5, r], [out * 0.85, r * 0.97], [out, r * 0.88], [out, r * 0.62], [out * 0.92, r * 0.58], [out * 0.92, r * 0.1]], 36);
-    let ring = |b: &mut Build, at: Vec3, r: f32, n: usize| for k in 0..n { let a = k as f32 / n as f32 * std::f32::consts::TAU + 0.3; bolt(b, at + v(0.0, a.cos(), a.sin()) * r, Vec3::X * at.x.signum(), 0.017); };
-    // clutch and pump on the right, the generator and the chain's cover on the left
-    round(b, v(0.215, -0.26, 0.20), 0.225, 0.115, COVER);
-    ring(b, v(0.265, -0.26, 0.20), 0.232, 8);
-    round(b, v(0.215, -0.20, -0.22), 0.125, 0.10, CAST);
-    ring(b, v(0.25, -0.20, -0.22), 0.13, 5);
-    round(b, v(-0.215, -0.27, -0.12), 0.205, 0.10, COVER);
-    ring(b, v(-0.26, -0.27, -0.12), 0.212, 7);
+    let scaled = |k: f32| case.map(|[y, z]| [(y + 0.25) * k - 0.25, z * k]);
+    // two halves that meet in the middle, with a rim where they do
+    b.plate(CAST, across(0.0, 0.0, 0.0), &side(&smooth(&scaled(0.955), 5)), 0.178, 0.035, None);
+    b.plate(CAST, across(0.0, 0.0, 0.0), &side(&smooth(&case, 5)), 0.028, 0.006, None);
+    b.plate(STEEL, across(0.0, 0.0, 0.0), &side(&smooth(&scaled(1.004), 5)), 0.003, 0.001, None);
+    // rounds with a screw in each along that rim, and along the covers
+    let rim = smooth(&case, 3);
+    for [y, z] in rim.iter().skip(1).step_by(3) {
+        b.rod(CAST, v(-0.06, *y, *z), v(0.06, *y, *z), 0.027, 14);
+        bolt(b, v(0.06, *y, *z), Vec3::X, 0.017);
+    }
+    // cover plates on either side, each with a flat rim of its own
+    let right = [[-0.55, -0.30], [-0.56, 0.05], [-0.50, 0.36], [-0.28, 0.46], [-0.04, 0.38], [0.03, 0.12], [0.02, -0.18], [-0.06, -0.38], [-0.30, -0.44]];
+    let left = [[-0.52, -0.30], [-0.53, 0.0], [-0.42, 0.16], [-0.22, 0.20], [-0.03, 0.10], [0.02, -0.12], [-0.05, -0.32], [-0.28, -0.42]];
+    for (some, way) in [(&right[..], 1.0f32), (&left[..], -1.0)] {
+        let some = smooth(some, 3);
+        let (y0, z0) = (some.iter().map(|p| p[0]).sum::<f32>() / some.len() as f32, some.iter().map(|p| p[1]).sum::<f32>() / some.len() as f32);
+        let less = |k: f32| some.iter().map(|[y, z]| [y0 + (y - y0) * k, z0 + (z - z0) * k]).collect::<Vec<_>>();
+        b.plate(COVER, across(0.193 * way, 0.0, 0.0), &side(&some), 0.018, 0.006, None);
+        b.plate(COVER, across(0.205 * way, 0.0, 0.0), &side(&less(0.90)), 0.030, 0.022, None);
+        for [y, z] in less(0.955).iter().step_by(3) {
+            b.rod(COVER, v(0.18 * way, *y, *z), v(0.221 * way, *y, *z), 0.026, 14);
+            bolt(b, v(0.221 * way, *y, *z), Vec3::X * way, 0.017);
+        }
+    }
+    let round = |b: &mut Build, at: Vec3, r: f32, out: f32, stuff: u8| b.turned(stuff, place(at, Vec3::X * at.x.signum(), Vec3::Z), &[[-0.05, r * 1.04], [out * 0.45, r * 1.04], [out * 0.5, r], [out * 0.85, r * 0.97], [out * 0.97, r * 0.90], [out, r * 0.80], [out, r * 0.62], [out * 0.90, r * 0.58], [out * 0.90, r * 0.30], [out * 0.94, r * 0.27], [out * 0.94, r * 0.05]], 44);
+    let ring = |b: &mut Build, at: Vec3, r: f32, n: usize| for k in 0..n {
+        let a = k as f32 / n as f32 * std::f32::consts::TAU + 0.3;
+        let (at, way) = (at + v(0.0, a.cos(), a.sin()) * r, Vec3::X * at.x.signum());
+        b.rod(COVER, at - way * 0.05, at, 0.027, 14);
+        bolt(b, at, way, 0.017);
+    };
+    // clutch, oil filter and water pump on the right, the generator and the chain's cover on the left
+    round(b, v(0.225, -0.26, 0.17), 0.215, 0.105, COVER);
+    ring(b, v(0.285, -0.26, 0.17), 0.232, 7);
+    for k in 0..6 {
+        // ribs from its middle out
+        let a = k as f32 / 6.0 * std::f32::consts::TAU + 0.55;
+        let way = v(0.0, a.cos(), a.sin());
+        b.beam(COVER, &[(v(0.322, -0.26, 0.17) + way * 0.055, [0.006, 0.010]), (v(0.322, -0.26, 0.17) + way * 0.125, [0.006, 0.008])], Vec3::X, 3.0, (2, 8), None);
+    }
+    round(b, v(0.225, -0.42, -0.14), 0.082, 0.055, COVER);
+    ring(b, v(0.262, -0.42, -0.14), 0.092, 3);
+    round(b, v(0.215, -0.19, -0.23), 0.105, 0.09, CAST);
+    ring(b, v(0.25, -0.19, -0.23), 0.112, 4);
+    b.rod(CAST, v(0.24, -0.20, -0.22), v(0.234, -0.09, -0.345), 0.029, 14);
+    b.turned(BRIGHT, across(0.222, -0.04, 0.02), &[[0.0, 0.045], [0.02, 0.045], [0.03, 0.036], [0.03, 0.02]], 14);
+    round(b, v(-0.225, -0.26, -0.11), 0.185, 0.085, COVER);
+    ring(b, v(-0.265, -0.26, -0.11), 0.20, 6);
+    b.turned(STEEL, across(-0.31, -0.26, -0.11), &[[-0.012, 0.03], [0.0, 0.034], [0.03, 0.034]], 6);
+    b.turned(COVER, across(-0.30, -0.13, -0.11), &[[-0.008, 0.02], [0.0, 0.024], [0.04, 0.024]], 12);
     b.pressed(DARK, &net(&[&[[-0.27, -0.06, 0.22], [-0.29, 0.0, 0.38], [-0.27, -0.07, 0.53]], &[[-0.30, -0.18, 0.18], [-0.32, -0.19, 0.38], [-0.30, -0.19, 0.55]], &[[-0.27, -0.33, 0.24], [-0.29, -0.37, 0.38], [-0.27, -0.33, 0.52]]]), (4, 5), 0.02, None);
-    // cylinder and head lean ahead a little
+    for (y, z) in [(-0.09, 0.30), (-0.29, 0.30)] { bolt(b, v(-0.303, y, z), -Vec3::X, 0.02); }
+    // the gears behind, and the motor that starts it
+    b.beam(CAST, &[(v(-0.17, 0.0, 0.34), [0.12, 0.13]), (v(0.0, 0.02, 0.35), [0.13, 0.15]), (v(0.17, 0.0, 0.34), [0.12, 0.13])], Vec3::Y, 3.0, (4, 18), None);
+    b.turned(COVER, across(-0.17, 0.19, 0.22), &[[0.0, 0.06], [0.008, 0.075], [0.03, 0.078], [0.03, 0.072], [0.24, 0.072], [0.24, 0.078], [0.27, 0.078], [0.28, 0.06]], 24);
+    cable(b, &[[-0.12, 0.25, 0.26], [-0.10, 0.36, 0.32], [-0.18, 0.50, 0.34], [-0.24, 0.72, 0.22]], 0.012);
+    // cylinder and head lean ahead a little; water cools them, so they are smooth
     let up = v(0.0, 1.0, -0.13);
     let at = |h: f32| place(v(0.0, 0.0, -0.13) + up.normalize() * h, up, Vec3::Z);
-    b.brick(CAST, at(0.19), v(0.165, 0.14, 0.18), 0.03);
-    for k in 0..4 { b.brick(CAST, at(0.13 + 0.05 * k as f32), v(0.178, 0.009, 0.193), 0.004); }
-    b.plate(CAST, at(0.42), &smooth(&[[0.185, 0.14], [0.13, 0.205], [-0.13, 0.205], [-0.185, 0.14], [-0.185, -0.14], [-0.13, -0.205], [0.13, -0.205], [0.185, -0.14]], 2), 0.10, 0.022, None);
-    b.plate(COVER, at(0.585), &smooth(&[[0.17, 0.12], [0.12, 0.19], [-0.12, 0.19], [-0.17, 0.12], [-0.17, -0.12], [-0.12, -0.19], [0.12, -0.19], [0.17, -0.12]], 2), 0.075, 0.032, None);
-    b.brick(COVER, at(0.655), v(0.11, 0.022, 0.12), 0.015);
-    b.both(|b| for z in [-0.13, 0.13] { let p = at(0.62).transform_point3(v(0.135, 0.02, z)); bolt(b, p, up, 0.02); });
-    b.turned(STEEL, place(v(0.17, 0.32, -0.16), Vec3::X, Vec3::Z), &[[0.0, 0.03], [0.05, 0.03], [0.06, 0.02], [0.10, 0.018]], 8);
-    cable(b, &[[0.0, 0.62, -0.2], [0.06, 0.78, -0.24], [0.02, 0.95, -0.4]], 0.012);
+    let block = |x: f32, z: f32| smooth(&[[x, z * 0.62], [x * 0.70, z], [-x * 0.70, z], [-x, z * 0.62], [-x, -z * 0.62], [-x * 0.70, -z], [x * 0.70, -z], [x, -z * 0.62]], 3);
+    b.plate(CAST, at(0.105), &block(0.192, 0.212), 0.018, 0.005, None);
+    b.plate(CAST, at(0.21), &block(0.165, 0.185), 0.11, 0.012, None);
+    b.plate(CAST, at(0.305), &block(0.186, 0.206), 0.016, 0.005, None);
+    b.plate(STEEL, at(0.3245), &block(0.184, 0.204), 0.004, 0.001, None);
+    b.plate(CAST, at(0.41), &block(0.180, 0.200), 0.084, 0.016, None);
+    b.plate(STEEL, at(0.4985), &block(0.172, 0.192), 0.004, 0.001, None);
+    b.plate(COVER, at(0.515), &block(0.176, 0.196), 0.014, 0.005, None);
+    b.plate(COVER, at(0.575), &block(0.152, 0.176), 0.055, 0.035, None);
+    for z in [-0.08, 0.0, 0.08] { let on = at(0.632); b.beam(COVER, &[(on.transform_point3(v(-0.09, 0.0, z)), [0.007, 0.008]), (on.transform_point3(v(0.09, 0.0, z)), [0.007, 0.008])], up, 3.0, (2, 8), None); }
+    b.both(|b| for z in [-0.15, 0.15] {
+        for (h, x) in [(0.522f32, 0.150f32), (0.12, 0.170)] {
+            let p = at(h).transform_point3(v(x, 0.0, z * 0.95));
+            b.rod(COVER, p - up * 0.03, p + up * 0.006, 0.026, 14);
+            bolt(b, p + up * 0.006, up, 0.018);
+        }
+        // and one from the side, low in the head
+        let p = at(0.37).transform_point3(v(0.176, 0.0, z * 0.6));
+        b.rod(CAST, p - Vec3::X * 0.03, p + Vec3::X * 0.008, 0.026, 14);
+        bolt(b, p + Vec3::X * 0.008, Vec3::X, 0.018);
+    });
+    // the chain that turns the cams goes up inside this
+    b.beam(CAST, &[(at(0.06).transform_point3(v(-0.165, 0.0, 0.0)), [0.036, 0.085]), (at(0.30).transform_point3(v(-0.165, 0.0, 0.0)), [0.034, 0.085]), (at(0.49).transform_point3(v(-0.158, 0.0, 0.0)), [0.032, 0.085])], Vec3::X, 5.0, (4, 18), None);
+    b.turned(STEEL, across(-0.195, 0.24, 0.0), &[[-0.01, 0.02], [0.02, 0.02], [0.026, 0.014]], 6);
+    b.plate(CAST, across(-0.192, 0.40, -0.17), &side(&smooth(&[[0.045, 0.0], [0.0, 0.045], [-0.045, 0.0], [0.0, -0.045]], 4)), 0.014, 0.005, None);
+    // spark, breather, and the wires that go along
+    b.turned(RUBBER, at(0.60), &[[0.0, 0.042], [0.05, 0.042], [0.06, 0.03], [0.12, 0.026], [0.13, 0.015]], 14);
+    cable(b, &[[0.0, 0.70, -0.21], [0.05, 0.80, -0.26], [0.02, 0.95, -0.40]], 0.012);
+    cable(b, &[[0.10, 0.60, -0.12], [0.16, 0.72, -0.04], [0.20, 0.82, 0.10], [0.21, 0.86, 0.30]], 0.020);
     // the way in for the air
-    b.turned(RUBBER, place(v(0.0, 0.52, 0.02), v(0.0, 0.12, 1.0), Vec3::Y), &[[0.0, 0.085], [0.06, 0.085], [0.07, 0.10], [0.10, 0.10], [0.11, 0.085], [0.32, 0.12]], 20);
+    let along = v(0.0, 0.12, 1.0);
+    b.turned(RUBBER, place(v(0.0, 0.50, 0.0), along, Vec3::Y), &[[0.0, 0.080], [0.075, 0.080]], 24);
+    band(b, v(0.0, 0.506, 0.055), along, 0.080);
+    b.turned(ALLOY, place(v(0.0, 0.509, 0.075), along, Vec3::Y), &[[0.0, 0.068], [0.01, 0.075], [0.03, 0.075], [0.035, 0.068], [0.10, 0.068], [0.105, 0.075], [0.125, 0.075]], 24);
+    b.brick(DARK, place(v(0.085, 0.515, 0.13), Vec3::Y, Vec3::Z), v(0.022, 0.05, 0.04), 0.008);
+    b.brick(DARK, place(v(-0.085, 0.515, 0.13), Vec3::Y, Vec3::Z), v(0.02, 0.055, 0.045), 0.008);
+    b.rod(DARK, v(0.02, 0.56, 0.12), v(0.05, 0.68, 0.17), 0.022, 12);
+    b.turned(RUBBER, place(v(0.0, 0.524, 0.20), along, Vec3::Y), &[[0.0, 0.082], [0.05, 0.082], [0.06, 0.092], [0.075, 0.092], [0.085, 0.084], [0.095, 0.084], [0.105, 0.098], [0.16, 0.12]], 24);
+    band(b, v(0.0, 0.527, 0.225), along, 0.083);
+    for x in [0.105, -0.10] { cable(b, &[[x, 0.54, 0.13], [x * 1.4, 0.64, 0.10], [x * 1.9, 0.80, -0.10], [x * 1.6, 0.95, -0.40]], 0.011); }
     // the exhaust: out ahead, down the right side and back
     let pipe: Vec<(Vec3, [f32; 2])> = [([0.06, 0.42, -0.36], 0.056), ([0.15, 0.38, -0.53], 0.058), ([0.27, 0.20, -0.63], 0.06), ([0.345, 0.0, -0.55], 0.062), ([0.365, -0.03, -0.28], 0.065), ([0.375, 0.10, 0.10], 0.068), ([0.385, 0.23, 0.50], 0.07), ([0.38, 0.34, 0.95], 0.072), ([0.375, 0.47, 1.40], 0.073), ([0.375, 0.575, 1.72], 0.074)].map(|(p, r)| (Vec3::from_array(p), [r; 2])).to_vec();
     b.beam(PIPE, &pipe, Vec3::ZERO, 2.0, (8, 18), None);
     b.turned(STEEL, place(v(0.06, 0.42, -0.34), v(0.35, -0.1, -1.0), Vec3::Y), &[[0.0, 0.085], [0.025, 0.085]], 16);
+    // springs hold it to the head
+    b.both(|b| b.pipe(STEEL, &(0..=40).map(|k| { let (t, a) = (k as f32 / 40.0, k as f32 * 1.1); [0.085 + a.cos() * 0.011, 0.42 - 0.03 * t + a.sin() * 0.011, -0.33 - 0.13 * t] }).collect::<Vec<_>>(), 0.0045, 2, 5));
+    // where its two halves meet
+    let (joint, way) = (v(0.3755, 0.50, 1.50), v(0.0, 0.30, 0.95));
+    b.turned(STEEL, place(joint, way, Vec3::Y), &[[-0.05, 0.074], [-0.05, 0.081], [0.05, 0.081], [0.05, 0.074]], 24);
+    band(b, joint + way.normalize() * 0.02, way, 0.081);
+    for z in [-0.06f32, 0.24] { let y = 0.07 + 0.36 * z; bolt(b, v(0.462, y, z), Vec3::X, 0.017); }
     b.beam(BLACK, &[(v(0.44, 0.03, -0.15), [0.012, 0.055]), (v(0.455, 0.14, 0.12), [0.012, 0.07]), (v(0.455, 0.25, 0.38), [0.012, 0.05])], Vec3::Y, 3.0, (6, 14), None);
     b.beam(ALLOY, &[(v(0.375, 0.56, 1.66), [0.074, 0.074]), (v(0.38, 0.60, 1.77), [0.112, 0.125]), (v(0.40, 0.725, 2.15), [0.115, 0.136]), (v(0.42, 0.835, 2.49), [0.110, 0.125])], Vec3::Y, 2.6, (5, 24), Some(&|p, _| ([-1.0, p.z - 1.92, 1.0], [-9.0; 2], 0.0)));
     let end = place(v(0.42, 0.832, 2.48), v(0.04, 0.31, 1.0), Vec3::Y);
-    b.turned(BLACK, end, &[[0.0, 0.118], [0.06, 0.112], [0.13, 0.075], [0.15, 0.055], [0.15, 0.042], [0.05, 0.040]], 24);
+    b.turned(BLACK, end, &[[-0.035, 0.100], [-0.035, 0.122], [0.0, 0.122], [0.06, 0.112], [0.13, 0.075], [0.15, 0.055], [0.15, 0.042], [0.05, 0.040]], 32);
+    // rivets round either end, and the strap it hangs on
+    for k in 0..12 {
+        let a = k as f32 / 12.0 * std::f32::consts::TAU;
+        let out = end.transform_vector3(v(a.cos(), 0.0, a.sin()));
+        b.turned(STEEL, place(end.transform_point3(v(a.cos() * 0.120, -0.017, a.sin() * 0.120)), out, Vec3::Y), &[[0.0, 0.009], [0.004, 0.007], [0.006, 0.003]], 8);
+    }
+    b.beam(BLACK, &[(v(0.396, 0.700, 2.075), [0.121, 0.142]), (v(0.3995, 0.716, 2.125), [0.121, 0.142])], Vec3::Y, 2.6, (2, 28), None);
+    b.beam(BLACK, &[(v(0.34, 0.85, 2.10), [0.014, 0.03]), (v(0.275, 1.05, 2.02), [0.012, 0.028]), (v(0.25, 1.20, 1.98), [0.012, 0.03])], Vec3::Z, 4.0, (4, 10), None);
+    bolt(b, v(0.30, 1.04, 2.02), Vec3::X, 0.02);
+    // what the right foot pushes: a small pump, what it drinks from, and its hose
+    b.turned(BLACK, place(v(0.352, -0.20, 0.66), v(0.0, 1.0, 0.10), Vec3::Z), &[[0.0, 0.018], [0.02, 0.030], [0.16, 0.030], [0.17, 0.036], [0.20, 0.036], [0.21, 0.026]], 16);
+    b.turned(RUBBER, place(v(0.352, -0.29, 0.651), v(0.0, 1.0, 0.10), Vec3::Z), &[[0.0, 0.010], [0.02, 0.022], [0.03, 0.017], [0.045, 0.024], [0.055, 0.019], [0.07, 0.027], [0.095, 0.026]], 12);
+    b.rod(STEEL, v(0.352, -0.40, 0.62), v(0.352, -0.27, 0.652), 0.010, 8);
+    b.plate(BLACK, across(0.352, 0.05, 0.70), &side(&smooth(&[[0.06, 0.0], [0.04, 0.04], [-0.05, 0.04], [-0.06, 0.0], [-0.05, -0.04], [0.04, -0.04]], 3)), 0.030, 0.008, None);
+    for y in [-0.12, -0.03] { bolt(b, v(0.382, y, 0.672 + 0.1 * (y + 0.12)), Vec3::X, 0.016); }
+    cable(b, &[[0.352, 0.01, 0.675], [0.33, 0.06, 0.62], [0.27, 0.02, 0.58], [0.25, -0.10, 0.62]], 0.012);
     // levers for the feet
     b.beam(ALLOY, &[(v(0.36, -0.40, 0.42), [0.016, 0.03]), (v(0.42, -0.42, 0.20), [0.014, 0.026]), (v(0.43, -0.40, -0.05), [0.012, 0.022]), (v(0.44, -0.34, -0.22), [0.014, 0.024])], Vec3::Y, 4.0, (5, 10), None);
     b.brick(STEEL, place(v(0.47, -0.325, -0.24), v(0.0, 1.0, 0.2), Vec3::Z), v(0.05, 0.014, 0.05), 0.005);
@@ -271,6 +420,8 @@ fn upper(b: &mut Build) {
         b.turned(BLACK, on(0.0), &[[-0.80, 0.088], [-0.795, 0.102], [-0.70, 0.104], [-0.69, 0.097], [0.22, 0.099], [0.44, 0.102], [0.70, 0.099], [0.86, 0.097], [0.87, 0.085], [0.89, 0.085], [0.895, 0.05], [0.875, 0.045]], 28);
         b.turned(BRIGHT, on(0.862), &[[0.0, 0.088], [0.02, 0.088], [0.03, 0.075]], 24);
         b.turned(STEEL, on(0.89), &[[0.0, 0.035], [0.02, 0.035], [0.025, 0.02]], 6);
+        // the seal at its end, and a ring that says how far it went
+        b.turned(RUBBER, on(-0.80), &[[-0.028, 0.080], [-0.026, 0.092], [-0.012, 0.099], [0.0, 0.099]], 28);
         // clamps round them
         for at in [0.31, 0.75] {
             b.turned(BLACK, on(at), &[[-0.075, 0.118], [-0.06, 0.13], [0.06, 0.13], [0.075, 0.118]], 24);
@@ -286,6 +437,10 @@ fn upper(b: &mut Build) {
         b.turned(RUBBER, on, &some, 18);
         let perch = grip - along * 0.36;
         b.turned(BLACK, place(perch, along, Vec3::Y), &[[-0.045, 0.06], [-0.04, 0.068], [0.04, 0.068], [0.045, 0.06]], 16);
+        for h in [-0.028, 0.028] { bolt(b, perch + along * h + v(0.0, 0.035, -0.052), Vec3::Y, 0.011); }
+        bolt(b, perch + v(0.045, 0.028, -0.14), Vec3::Y, 0.015);
+        // straps that keep the hoses at the bars
+        for k in [0.62f32, 1.05] { let p = v(0.50, 1.045, 0.54).lerp(v(0.33, 0.945, 0.455), k - 0.5); b.turned(RUBBER, place(p, v(0.17, 0.10, 0.085), Vec3::Y), &[[-0.010, 0.046], [-0.010, 0.051], [0.010, 0.051], [0.010, 0.046]], 14); }
         b.beam(BLACK, &[(perch + v(0.0, 0.01, -0.05), [0.03, 0.026]), (perch + v(0.05, 0.005, -0.14), [0.026, 0.024])], Vec3::Y, 3.0, (3, 10), None);
         b.beam(ALLOY, &[(perch + v(0.03, 0.005, -0.14), [0.02, 0.012]), (perch + v(0.18, 0.0, -0.16), [0.017, 0.012]), (perch + v(0.36, -0.005, -0.145), [0.015, 0.012]), (perch + v(0.53, -0.005, -0.15), [0.014, 0.012]), (perch + v(0.56, -0.005, -0.155), [0.018, 0.016])], Vec3::Y, 2.6, (5, 10), None);
     });
@@ -306,8 +461,22 @@ fn upper(b: &mut Build) {
         b.brick(BRIGHT, place(to - way * 0.045, way, Vec3::Z), v(0.045, 0.085, 0.065), 0.014);
         for s in [-1.0, 1.0] { bolt(b, to + fork(0.0, 0.035, 0.048 * s), way, 0.015); }
     });
+    // on the right the brake's pump with its lid, and what the gas cable goes into; on the left a button to stop the engine
+    let perch = grip - along * 0.36;
+    let to = perch + v(-0.085, 0.022, -0.085);
+    b.beam(COVER, &[(to + v(0.10, 0.0, -0.02), [0.026, 0.026]), (to + v(0.02, 0.0, 0.0), [0.034, 0.034]), (to + v(-0.10, -0.006, 0.02), [0.030, 0.030])], Vec3::Y, 3.0, (4, 14), None);
+    b.brick(COVER, place(to + v(0.0, 0.045, 0.0), v(0.04, 1.0, 0.1), Vec3::Z), v(0.068, 0.026, 0.042), 0.010);
+    b.brick(BLACK, place(to + v(0.003, 0.076, 0.007), v(0.04, 1.0, 0.1), Vec3::Z), v(0.071, 0.006, 0.045), 0.003);
+    for x in [-0.052, 0.052] { b.turned(STEEL, place(to + v(x, 0.082, 0.007), Vec3::Y, Vec3::Z), &[[0.0, 0.011], [0.005, 0.009], [0.006, 0.004]], 10); }
+    let on = place(grip - along * 0.285, along, Vec3::Y);
+    b.turned(DARK, on, &[[-0.035, 0.052], [-0.032, 0.076], [-0.004, 0.080], [0.0, 0.070], [0.004, 0.080], [0.030, 0.076], [0.034, 0.055]], 26);
+    b.rod(DARK, on.transform_point3(v(0.0, 0.0, 0.06)), on.transform_point3(v(0.0, 0.0, 0.06)) + v(-0.09, -0.035, -0.06), 0.024, 12);
+    let (left, way) = (v(-1.0, 1.0, 1.0) * (grip - along * 0.29), v(-1.0, 1.0, 1.0) * along);
+    b.turned(DARK, place(left, way, Vec3::Y), &[[-0.022, 0.052], [-0.020, 0.062], [0.020, 0.062], [0.022, 0.052]], 20);
+    b.brick(DARK, place(left + v(0.0, 0.035, 0.055), v(0.0, 0.5, 1.0), Vec3::X), v(0.024, 0.020, 0.028), 0.007);
+    b.turned(MAIN, place(left + v(0.0, 0.045, 0.074), v(0.0, 0.5, 1.0), Vec3::X), &[[0.0, 0.017], [0.012, 0.017], [0.016, 0.012]], 14);
     // a pad on the bars
-    b.beam(MAIN, &[(v(-0.21, 0.975, 0.43), [0.06, 0.035]), (v(-0.17, 0.985, 0.43), [0.085, 0.05]), (v(0.17, 0.985, 0.43), [0.085, 0.05]), (v(0.21, 0.975, 0.43), [0.06, 0.035])], Vec3::Y, 4.0, (5, 20), Some(&|p, _| ([p.x.abs() - 0.13, 9.0, 1.0], [-9.0; 2], 0.0)));
+    b.beam(MAIN, &[(v(-0.21, 0.975, 0.43), [0.06, 0.035]), (v(-0.17, 0.985, 0.43), [0.085, 0.05]), (v(0.17, 0.985, 0.43), [0.085, 0.05]), (v(0.21, 0.975, 0.43), [0.06, 0.035])], Vec3::Y, 4.0, (5, 20), Some(&|p, o| ([p.x.abs() - 0.145, 9.0, 1.0], [0.5 + p.x / 0.33, 0.5 + (p.z - 0.425) / 0.115], if o.y > 0.3 { 1.0 } else { 0.0 })));
     // the plate with the number: how far along the fork, how far ahead at the middle and the sides, how wide
     let some = [(0.17f32, 0.25f32, 0.20f32, 0.12f32), (0.25, 0.30, 0.19, 0.22), (0.42, 0.325, 0.18, 0.345), (0.42, 0.325, 0.18, 0.345), (0.80, 0.30, 0.15, 0.375), (0.80, 0.30, 0.15, 0.375), (1.03, 0.235, 0.14, 0.26)];
     let rows: Vec<Vec<Vec3>> = some.iter().map(|(a, m, s, w)| vec![fork(-w, *a, *s), fork(-w * 0.66, *a, m - 0.012), fork(-w * 0.66, *a, m - 0.012), fork(0.0, *a, *m), fork(w * 0.66, *a, m - 0.012), fork(w * 0.66, *a, m - 0.012), fork(*w, *a, *s)]).collect();
@@ -320,7 +489,7 @@ fn upper(b: &mut Build) {
     // the front fender: how high it is at the middle, how wide, and how far down its lips go
     let some = [(-1.91f32, -0.085f32, 0.03f32, 0.004f32), (-1.875, -0.062, 0.09, 0.012), (-1.78, -0.005, 0.14, 0.024), (-1.62, 0.08, 0.185, 0.036), (-1.42, 0.165, 0.215, 0.05), (-1.08, 0.275, 0.25, 0.065), (-0.72, 0.358, 0.265, 0.085), (-0.38, 0.375, 0.24, 0.08), (-0.10, 0.31, 0.20, 0.05), (0.14, 0.198, 0.19, 0.035), (0.32, 0.06, 0.18, 0.03)];
     let rows: Vec<Vec<Vec3>> = some.iter().map(|(z, y, w, lip)| vec![v(-w, y - lip, *z), v(-w * 0.92, y - lip * 0.35, *z), v(-w * 0.5, *y, *z), v(0.0, y + 0.018, *z), v(w * 0.5, *y, *z), v(w * 0.92, y - lip * 0.35, *z), v(*w, y - lip, *z)]).collect();
-    let mark: Mark = &|p, o| if o.y < 0.2 { PLAIN } else { ([(p.z + 0.62 - p.x.abs() * 1.4) * 0.6, (p.z + 0.72 - p.x.abs() * 1.4) * 0.6, 1.0], [-9.0; 2], 0.0) };
+    let mark: Mark = &|p, o| if o.y < 0.2 { PLAIN } else { ([(p.z + 0.62 - p.x.abs() * 1.4) * 0.6, (p.z + 0.72 - p.x.abs() * 1.4) * 0.6, 1.0], [0.5 + p.x / 0.40, 0.5 + (p.z + 1.22) / 0.222], 2.0) };
     b.pressed(MAIN, &rows, (6, 4), 0.02, Some(mark));
     // hoses and cables
     cable(b, &[[0.80, 1.13, 0.545], [0.72, 1.14, 0.46], [0.52, 1.08, 0.31], [0.30, 0.90, 0.18], [-0.05, 0.62, 0.02], [-0.30, 0.25, -0.02], [-0.40, -0.10, -0.12], [-0.43, -0.45, -0.28]], 0.013);
@@ -337,6 +506,10 @@ fn lower(b: &mut Build) {
         b.turned(BLACK, on, &[[axle - 0.10, 0.05], [axle - 0.09, 0.07], [axle + 0.12, 0.085], [axle + 0.24, 0.098], [axle + 0.30, 0.098], [axle + 0.315, 0.085]], 20);
         b.turned(BLACK, across(LEG - 0.06, fork(0.0, axle, 0.063).y, fork(0.0, axle, 0.063).z), &[[0.0, 0.088], [0.12, 0.088], [0.13, 0.078]], 20);
         bolt(b, fork(LEG + 0.07, axle, 0.063), Vec3::X, 0.045);
+        // two screws pinch the axle, and three hold the guard
+        for a in [-0.075, 0.075] { bolt(b, fork(LEG + 0.03, axle + a, 0.135), fork(0.0, 0.0, 1.0), 0.016); }
+        for (a, x) in [(axle + 0.20, 0.118), (axle + 0.36, 0.122)] { screw(b, fork(LEG + x, a, 0.055), fork(1.0, 0.0, 0.15).normalize(), STEEL); }
+        for h in [axle + 0.17, axle + 0.27] { b.rod(STEEL, fork(LEG - 0.05, h, LIES[1] - 0.085), fork(LEG + 0.05, h, LIES[1] - 0.085), 0.012, 8); }
         // what keeps stones off the tubes
         let row = |a: f32, w: f32, m: f32| vec![fork(LEG - w * 0.8, a, m - 0.10), fork(LEG - w * 0.55, a, m - 0.02), fork(LEG + 0.01, a, m), fork(LEG + w * 0.75, a, m - 0.03), fork(LEG + w, a, m - 0.13)];
         let mark: Mark = &|p, o| { let a = p.dot(fork(0.0, 1.0, 0.0)); if o.z > 0.3 { PLAIN } else { ([a - 0.22, a - 0.16, 1.0], [-9.0; 2], 0.0) } };
@@ -348,6 +521,9 @@ fn lower(b: &mut Build) {
     let to = at + v(-0.225, 0.12, 0.40);
     b.brick(COVER, place(to, v(0.0, 1.0, 0.25), Vec3::Z), v(0.065, 0.13, 0.075), 0.03);
     b.brick(BLACK, place(to + v(-0.055, 0.0, -0.01), v(0.0, 1.0, 0.25), Vec3::Z), v(0.02, 0.09, 0.05), 0.012);
+    for y in [-0.06, 0.055] { b.turned(BLACK, place(to + v(-0.070, y, 0.0 - 0.25 * y), -Vec3::X, Vec3::Y), &[[0.0, 0.040], [0.012, 0.038], [0.014, 0.022], [0.010, 0.020]], 18); }
+    for y in [-0.105, 0.105] { bolt(b, to + v(-0.055, y, 0.03), -Vec3::X, 0.014); }
+    b.turned(STEEL, place(to + v(-0.03, 0.135, 0.04), v(0.0, 1.0, 0.3), Vec3::X), &[[0.0, 0.020], [0.02, 0.020], [0.024, 0.013], [0.05, 0.013]], 8);
     b.beam(BLACK, &[(to + v(-0.02, 0.02, -0.05), [0.02, 0.05]), (fork(-LEG, axle + 0.28, LIES[1] - 0.09), [0.02, 0.045])], Vec3::Y, 4.0, (3, 10), None);
     cable(b, &[to.to_array().map(|x| x), [-0.42, -0.45, 0.02], [-0.45, -0.15, 0.02], [-0.44, 0.15, 0.0]], 0.013);
 }
@@ -368,6 +544,15 @@ fn swingarm(b: &mut Build) {
     b.beam(ALLOY, &[(v(-0.27, 0.13, -0.50), [0.09, 0.08]), (v(0.0, 0.14, -0.48), [0.09, 0.075]), (v(0.27, 0.13, -0.50), [0.09, 0.08])], Vec3::Y, 5.0, (4, 18), None);
     b.rod(STEEL, pivot() - Vec3::X * 0.27, pivot() + Vec3::X * 0.27, 0.06, 16);
     b.rod(STEEL, axle - Vec3::X * 0.38, axle + Vec3::X * 0.38, 0.038, 14);
+    b.both(|b| {
+        round_weld(b, v(0.291, 0.077, -0.29), v(0.025, -0.15, 0.5), Vec3::X, [0.043, 0.112], 0.011);
+        round_weld(b, v(0.31, -0.205, 0.68), v(0.0, -0.08, 0.32), Vec3::X, [0.038, 0.076], 0.010);
+        weld(b, &[v(0.247, 0.215, -0.56), v(0.250, 0.218, -0.50), v(0.249, 0.213, -0.44)], 0.010);
+        b.turned(STEEL, place(axle + v(0.31, -0.054, 0.205), v(0.0, -0.12, 1.0), Vec3::X), &[[0.0, 0.022], [0.018, 0.022], [0.022, 0.014]], 6);
+        bolt(b, v(0.349, -0.175, 0.56), Vec3::X, 0.014);
+    });
+    bolt(b, v(CHAIN - 0.028, -0.30, 0.34), -Vec3::X, 0.014);
+    bolt(b, v(CHAIN - 0.028, -0.32, 0.46), -Vec3::X, 0.014);
     // the chain, link by link, round both wheels it goes over
     let x = CHAIN;
     let (small, big) = (v(x, pivot().y + 0.01, pivot().z - 0.165), v(x, axle.y, axle.z));
@@ -388,13 +573,18 @@ fn swingarm(b: &mut Build) {
     for k in 0..n {
         let (a, c) = (get(all * k as f32 / n as f32), get(all * ((k as f32 + 1.0) / n as f32).min(0.9999)));
         let wide = if k % 2 == 0 { 0.022 } else { 0.016 };
-        b.brick(STEEL, place((a + c) / 2.0, c - a, Vec3::X), v(0.017, 0.033, wide), 0.005);
+        let on = place((a + c) / 2.0, c - a, Vec3::X);
+        for s in [-1.0, 1.0] { b.brick(STEEL, on * Affine3A::from_translation(v(0.0, 0.0, s * wide)), v(0.016, 0.036, 0.0035), 0.0015); }
+        b.turned(STEEL, place(a, Vec3::X, Vec3::Y), &[[-0.026, 0.007], [-0.0155, 0.007], [-0.015, 0.013], [0.015, 0.013], [0.0155, 0.007], [0.026, 0.007]], 7);
     }
     // it slides over this, and through that
     b.beam(DARK, &[(pivot() + v(x, 0.075, 0.04), [0.05, 0.014]), (pivot() + v(x, 0.045, 0.22), [0.05, 0.014]), (v(x, 0.16, -0.24), [0.026, 0.010])], Vec3::Y, 4.0, (4, 10), None);
     b.brick(DARK, place(v(x - 0.002, -0.315, 0.40), v(0.0, 1.0, 0.1), Vec3::Z), v(0.025, 0.07, 0.13), 0.012);
     // the brake on the right
     b.brick(COVER, place(axle + v(0.20, 0.20, -0.30), v(0.0, 0.8, 0.5), Vec3::Z), v(0.05, 0.10, 0.06), 0.022);
+    b.turned(BLACK, place(axle + v(0.248, 0.20, -0.30), Vec3::X, Vec3::Y), &[[0.0, 0.040], [0.012, 0.038], [0.014, 0.022], [0.010, 0.020]], 18);
+    b.beam(ALLOY, &[(axle + v(0.235, 0.0, 0.0), [0.012, 0.06]), (axle + v(0.235, 0.10, -0.16), [0.012, 0.05]), (axle + v(0.235, 0.17, -0.30), [0.012, 0.06])], Vec3::Y, 4.0, (4, 12), None);
+    for y in [-0.08, 0.08] { bolt(b, axle + v(0.250, 0.20 + y, -0.30 + 0.05 * y.signum()), Vec3::X, 0.014); }
     b.beam(DARK, &[(axle + v(0.255, -0.20, -0.36), [0.012, 0.08]), (axle + v(0.255, -0.24, -0.08), [0.012, 0.11]), (axle + v(0.255, -0.16, 0.16), [0.012, 0.09])], Vec3::Y, 4.0, (4, 12), None);
     cable(b, &[[0.236, 0.02, 0.60], [0.245, 0.12, 0.30], [0.25, 0.20, -0.10], [0.25, 0.27, -0.55], [0.26, 0.30, -0.90]], 0.012);
 }
@@ -417,7 +607,27 @@ fn wheel(b: &mut Build, rear: bool) {
     skin.insert(0, [-w * 0.8, rim + 0.01]);
     skin.push([w * 0.8, rim + 0.01]);
     skin.push(skin[0]);
-    b.turned(RUBBER, on, &skin, 96);
+    let wall = b.points.len();
+    b.turned(RUBBER, on, &skin, 144);
+    let wall = b.points.len() - wall;
+    // the name is moulded into its walls four times round, on the bare part between the rim and the knobs
+    let on_wall = |r: f32| ((r - rim) / deep).clamp(0.0, 1.0);
+    let long = 0.44 / rim; // how much of a turn the letters take
+    let from = b.points.len() - wall;
+    for p in &mut b.points[from..] {
+        let t = on_wall(p.at.y.hypot(p.at.z));
+        if p.at.x.abs() < wide * 0.55 || t > 0.6 { continue; }
+        let turn = p.at.y.atan2(p.at.z).rem_euclid(std::f32::consts::FRAC_PI_2) - std::f32::consts::FRAC_PI_4;
+        let u = 0.5 + turn / long * p.at.x.signum();
+        let near = (-0.4..1.4).contains(&u);
+        p.print = [if near { u } else { 9.0 * (u - 0.5).signum() }, 0.5 - (t - 0.23) * deep / 0.22];
+        p.face = near as u8 as f32;
+    }
+    for t in [0.12f32, 0.36] {
+        // where the wall is at that height
+        let k = (0..200).map(|k| shape(0.4 + 0.6 * k as f32 / 200.0)).min_by(|a, b| (on_wall(a[1]) - t).abs().total_cmp(&(on_wall(b[1]) - t).abs())).unwrap();
+        for s in [-1.0f32, 1.0] { b.turned(RUBBER, on, &[[k[0] * s - 0.004, k[1]], [k[0] * s, k[1] - 0.005], [k[0] * s + 0.006 * s, k[1]], [k[0] * s, k[1] + 0.005], [k[0] * s - 0.004, k[1]]], 96); }
+    }
     // knobs: rows across it, some of them between the others
     let n = if rear { 34 } else { 38 };
     let rows: &[(f32, f32, f32, f32)] = if rear { &[(0.0, 0.0, 0.052, 0.034), (0.27, 0.5, 0.040, 0.036), (0.50, 0.0, 0.034, 0.040), (0.69, 0.5, 0.024, 0.036)] } else { &[(0.0, 0.0, 0.034, 0.028), (0.33, 0.5, 0.030, 0.032), (0.62, 0.0, 0.026, 0.034)] };
@@ -429,7 +639,7 @@ fn wheel(b: &mut Build, rear: bool) {
                 let a = (k as f32 + late) / n as f32 * std::f32::consts::TAU;
                 let turn = Quat::from_rotation_x(a);
                 let out = turn * v(-along.y, along.x, 0.0);
-                b.brick(RUBBER, place(turn * v(x, r, 0.0) + out * knob * 0.40, out, turn * Vec3::Z), v(*half, knob * 0.62, *long), 0.009);
+                b.brick(RUBBER, place(turn * v(x, r, 0.0) + out * knob * 0.40, out, turn * Vec3::Z), v(*half, knob * 0.62, *long * if k % 2 == 0 { 1.10 } else { 0.90 }), 0.009);
             }
         }
     }
@@ -479,7 +689,12 @@ fn wheel(b: &mut Build, rear: bool) {
         disc(b, -0.20, 0.445, 0.105);
     }
     // the valve
-    b.rod(STEEL, v(0.0, rim - 0.12, 0.02), v(0.0, rim, 0.02), 0.012, 6);
+    b.rod(STEEL, v(0.0, rim - 0.12, 0.02), v(0.0, rim, 0.02), 0.012, 8);
+    b.turned(STEEL, place(v(0.0, rim - 0.05, 0.02), -Vec3::Y, Vec3::X), &[[0.0, 0.026], [0.014, 0.026], [0.018, 0.018]], 6);
+    // and what keeps the tyre from creeping round
+    let turn = Quat::from_rotation_x(1.9);
+    b.rod(STEEL, turn * v(0.0, rim - 0.10, 0.0), turn * v(0.0, rim, 0.0), 0.014, 8);
+    b.turned(STEEL, place(turn * v(0.0, rim - 0.045, 0.0), turn * -Vec3::Y, Vec3::X), &[[0.0, 0.030], [0.016, 0.030], [0.022, 0.020]], 6);
 }
 
 fn build() -> Vec<Part> {
@@ -488,11 +703,23 @@ fn build() -> Vec<Part> {
         (UPPER, upper), (LOWER, lower), (ARM, swingarm),
         (FRONT, |b| wheel(b, false)), (REAR, |b| wheel(b, true)),
     ];
-    let mut all: Vec<Part> = of.into_par_iter().map(|(part, f)| { let mut b = Build::default(); f(&mut b); Part { part, points: b.points, index: b.index } }).collect();
+    let all: Vec<(Part, Vec<std::ops::Range<usize>>)> = of.into_par_iter().map(|(part, f)| { let mut b = Build::default(); f(&mut b); (Part { part, points: b.points, index: b.index }, b.smalls) }).collect();
     // light gets less into what is covered. A wheel turns, so only it itself covers it.
     let at = rest_pose().parts.map(|a| a.as_affine3a_or());
-    let some = |parts: &[usize]| Shade::new(all.iter().filter(|p| parts.contains(&p.part)).flat_map(|p| p.index.chunks_exact(3).map(|t| [0, 1, 2].map(|k| at[p.part].transform_point3(p.points[t[k] as usize].at)))).collect());
+    let some = |parts: &[usize]| {
+        let mut big = vec![];
+        for (p, smalls) in all.iter().filter(|p| parts.contains(&p.0.part)) {
+            let mut next = smalls.iter().peekable();
+            for (k, t) in p.index.chunks_exact(3).enumerate() {
+                while next.peek().is_some_and(|s| s.end <= k * 3) { next.next(); }
+                if next.peek().is_some_and(|s| s.start <= k * 3) { continue; }
+                big.push([0, 1, 2].map(|c| at[p.part].transform_point3(p.points[t[c] as usize].at)));
+            }
+        }
+        Shade::new(big)
+    };
     let shades = [some(&[FRAME, UPPER, LOWER, ARM, FRONT, REAR]), some(&[FRONT]), some(&[REAR])];
+    let mut all: Vec<Part> = all.into_iter().map(|p| p.0).collect();
     for p in &mut all {
         let shade = &shades[match p.part { FRONT => 1, REAR => 2, _ => 0 }];
         let places: Vec<_> = p.points.iter().map(|q| (at[p.part].transform_point3(q.at), at[p.part].transform_vector3(q.out))).collect();

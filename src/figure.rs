@@ -217,7 +217,7 @@ impl Body {
         let share = step(-0.1, 0.15, s.far - l.far);
         let brace = step(0.1, 0.6, l.ahead) * step(0.3, 0.12, (t - 1.03).abs()); // which fills the knee
         let limb = 0.01 + 0.036 * step(0.0, 0.3, t) * step(1.5, 1.3, t) * (1.0 - brace);
-        let fixed = (share < 0.6 && s.ring / S > 1.78) || t > 1.5 && share > 0.5;
+        let fixed = (share < 0.6 && s.ring / S > 1.78) || t > 1.5 && share > 0.5 || share > 0.9 && self.knee(q) > 0.008;
         (0.012 + (limb - 0.012) * share, fixed, [self.seat.straight(&s) * side, self.trouser.tube.straight(&l)], share)
     }
 
@@ -609,14 +609,20 @@ fn dressed(b: &Body, mut g: Piece, solid: impl Fn(Vec3) -> f32 + Sync) -> Piece 
     let first: Vec<Vec3> = g.points.iter().map(|p| p.at).collect();
     let at: Vec<Vec3> = soften(&first, &g.index, 5, 0.6);
     let worn: Vec<_> = at.par_iter().map(|p| b.worn(g.stuff, *p)).collect();
-    let at: Vec<Vec3> = at.iter().zip(&first).zip(&worn).map(|((a, f), w)| if w.1 { a.lerp(*f, 0.7) } else { *a }).collect();
+    // what is sewn on keeps its shape, but for the knee, which is one round
+    let round = soften(&at, &g.index, 30, 0.6);
+    let knee = |p: Vec3| if g.stuff == Stuff::Pants { step(0.0, 0.03, b.knee(v(p.x.abs(), p.y, p.z))) } else { 0.0 };
+    let at: Vec<Vec3> = at.iter().zip(&first).zip(&worn).zip(&round).map(|(((a, f), w), r)| if w.1 { let k = knee(*a); a.lerp(*f, 0.7 * (1.0 - k)).lerp(*r, k) } else { *a }).collect();
     let fixed: Vec<bool> = worn.iter().map(|w| w.1).collect();
     // it is cut longer than the body, as one has to bend in it
     let long = |i: usize, k: usize| {
         let (a, c, far) = (&worn[i], &worn[k], at[i].distance(at[k]));
         let [trunk, limb] = [0, 1].map(|n| ((a.2[n] - c.2[n]) * v(1.0, [1.28, 1.2][n], 1.0)).length());
         let share = (a.3 + c.3) / 2.0;
-        (trunk + (limb - trunk) * share).clamp(far * 0.95, far * 1.4)
+        // the panel over the knee is stretched tight
+        let tight = if g.stuff == Stuff::Pants { step(-0.16, 0.0, b.knee(v(at[i].x.abs(), at[i].y, at[i].z)).max(b.knee(v(at[k].x.abs(), at[k].y, at[k].z)))) } else { 0.0 };
+        let loose = (trunk + (limb - trunk) * share).clamp(far * 0.95, far * 1.4);
+        loose + (far * 0.99 - loose) * tight
     };
     let flesh = |p: Vec3| { let d = solid(p); if d > 0.05 { d } else { d + b.worn(g.stuff, p).0 } };
     let sheet = Sheet { at: &at, index: &g.index, fixed: &fixed };
