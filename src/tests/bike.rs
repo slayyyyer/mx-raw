@@ -491,7 +491,7 @@ fn power_slide(g: &Ground, lean: f64, speed: f64, spin: f64, out: f64) -> Bike {
     b.turn = DQuat::from_rotation_y(-out / speed) * b.turn;
     b.bars += out / speed;
     b.rates[REAR - 6] += spin;
-    b.gear = Some(1);
+    b.gear = 1;
     b.rates[CRANK - 6] = b.rates[REAR - 6] * b.ratio(1);
     b
 }
@@ -618,7 +618,7 @@ fn drive(dirt: &str) -> (f64, f64) {
     let g = Ground::new(vec![10.0; n * n], n, 1.0, vec![0], kinds(&format!("name dirt\n{dirt}\naddtile\n")));
     let mut b = bike("stop_wheelies=No\n");
     rolling(&mut b, &g, 30.0);
-    (b.gear, b.rates[REAR - 6]) = (Some(0), 50.0);
+    (b.gear, b.rates[REAR - 6]) = (0, 50.0);
     b.rates[CRANK - 6] = b.rates[REAR - 6] * b.ratio(0);
     let (mut push, mut load) = (0.0, 0.0);
     for k in 0..38 {
@@ -657,13 +657,13 @@ fn automatic_gears_wait_for_the_bike_and_not_for_a_spinning_wheel() {
     let g = flat();
     let mut b = bike("auto_shift=Yes");
     b.place(&g, DVec2::new(500.0, 500.0), 0.0);
-    b.gear = Some(0);
+    b.gear = 0;
     for _ in 0..3 * 128 {
         b.go *= 0.8; // something holds it, as the starting gate does
         b.step(&g, &Solid::default(), &Controls { throttle: 1.0, ..NONE });
     }
     assert!(b.go.length() < 5.0 && b.rates[REAR - 6] > 30.0, "{:.1} ft/s with the wheel at {:.0}", b.go.length(), b.rates[REAR - 6]);
-    assert_eq!(b.gear, Some(0));
+    assert_eq!(b.gear, 0);
 }
 
 #[test]
@@ -674,12 +674,12 @@ fn automatic_gears_go_up_as_soon_as_the_next_one_pulls_harder() {
         b.place(&g, DVec2::new(512.0, 1000.0), 0.0);
         run(&mut b, &g, &NONE, 1.0);
         let pull = |b: &Bike, gear: usize| b.engine.torque(b.rates[REAR - 6] * b.ratio(gear) * 30.0 / std::f64::consts::PI, 1.0) * b.ratio(gear);
-        let (mut gear, mut seen) = (b.gear.unwrap(), 0);
+        let (mut gear, mut seen) = (b.gear, 0);
         for k in 0..12 * 128 {
             let was = (pull(&b, gear), pull(&b, gear + 1), b.go.length());
             b.step(&g, &Solid::default(), &Controls { throttle: 1.0, lean: -0.6, ..NONE });
             if b.at.z < 100.0 { b.at.z += 800.0; }
-            let is = b.gear.unwrap();
+            let is = b.gear;
             if is != gear {
                 assert!(is == gear + 1, "{name}: only up while it speeds up, not from {} to {} after {:.1} s", gear + 1, is + 1, k as f64 * STEP);
                 assert!(was.1 > was.0 * 0.98, "{name}: gear {} would still pull harder: {:.0} against {:.0}", gear + 1, was.0, was.1);
@@ -708,8 +708,8 @@ fn it_speeds_up_shifts_and_reaches_its_top_speed() {
     }
     assert!((30.0..62.0).contains(&at[0]) && (60.0..100.0).contains(&at[1]), "after 2 and 4 seconds {at:?}");
     let mph = b.go.length() / MPH;
-    assert!((95.0..125.0).contains(&mph), "tops out at {mph:.0} miles an hour in gear {:?}", b.gear);
-    assert!(b.up() && b.gear == Some(4));
+    assert!((95.0..125.0).contains(&mph), "tops out at {mph:.0} miles an hour in gear {}", b.gear + 1);
+    assert!(b.up() && b.gear == 4);
 }
 
 #[test]
@@ -719,7 +719,7 @@ fn the_clutch_holds_the_engine_where_it_was_measured() {
     let mut b = bike("");
     b.place(&g, DVec2::new(512.0, 900.0), 0.0);
     run(&mut b, &g, &NONE, 1.0);
-    b.gear = Some(2);
+    b.gear = 2;
     let mut seen = vec![];
     for k in 0..90 {
         b.step(&g, &Solid::default(), &Controls { throttle: 1.0, lean: -1.0, ..NONE });
@@ -730,7 +730,7 @@ fn the_clutch_holds_the_engine_where_it_was_measured() {
     let mut b = bike("auto_clutch_rpms=3000");
     b.place(&g, DVec2::new(512.0, 900.0), 0.0);
     run(&mut b, &g, &NONE, 1.0);
-    b.gear = Some(2);
+    b.gear = 2;
     run(&mut b, &g, &Controls { throttle: 1.0, lean: -1.0, ..NONE }, 0.5);
     assert!(b.rpm() < middle - 800.0, "{} with the clutch in from 3000", b.rpm());
 }
@@ -743,7 +743,7 @@ fn stop_wheelies_cuts_the_engine_while_the_nose_rises() {
     for kind in ["Yes", "Front Only", "No"] {
         let mut b = bike(&format!("stop_wheelies={kind}"));
         rolling(&mut b, &g, 20.0);
-        b.gear = Some(0);
+        b.gear = 0;
         let mut high = 0.0f64;
         for _ in 0..(3.0 / STEP) as usize {
             b.step(&g, &Solid::default(), &Controls { throttle: 1.0, lean: 1.0, ..NONE });
@@ -764,7 +764,7 @@ fn what_is_recorded_is_the_riders_hand_and_not_what_an_aid_makes_of_it() {
     let g = ground(|_, z| 10.0 + (1000.0 - z) * 0.2);
     let mut b = bike("");
     rolling(&mut b, &g, 20.0);
-    b.gear = Some(0);
+    b.gear = 0;
     let mut cut = 0;
     for _ in 0..(2.0 / STEP) as usize {
         b.step(&g, &Solid::default(), &Controls { throttle: 1.0, lean: 1.0, ..NONE });
@@ -872,7 +872,7 @@ fn it_turns_in_the_air_with_the_bars_and_the_gas() {
         b.at.y += 200.0;
         b.go = DVec3::new(0.0, 0.0, -50.0);
         (b.rates[FRONT - 6], b.rates[REAR - 6]) = (43.0, 43.0);
-        b.gear = Some(2);
+        b.gear = 2;
         b.rates[CRANK - 6] = 43.0 * 12.0;
         run(&mut b, &g, &c, 0.5);
         let ahead = b.turn * -DVec3::Z;
@@ -1470,4 +1470,18 @@ fn a_rider_keeps_it_going_round_while_the_front_wheel_is_light() {
     let c = Controls { steer: 1.0, ..NONE };
     let round = |load| { let (b, g) = stalled(load); -b.helps(&g, &c).yaw.0 };
     assert!(round([0.0, 300.0]) > 150.0 && round([300.0, 200.0]).abs() < 1.0, "{:.0} {:.0}", round([0.0, 300.0]), round([300.0, 200.0]));
+}
+
+#[test]
+fn one_press_too_many_leaves_it_in_first() {
+    // from a recorded ride: nine times in three minutes a press too many on the way into a corner found neutral, and no drive out of it
+    let g = flat();
+    for (help, speed) in [(0.0, 30.0), (0.2, 30.0), (0.2, 0.0)] {
+        let mut b = helped(help);
+        rolling(&mut b, &g, speed);
+        for _ in 0..4 { b.step(&g, &Solid::default(), &Controls { down: true, ..NONE }); }
+        assert_eq!(b.gear, 0);
+        b.step(&g, &Solid::default(), &Controls { up: true, ..NONE });
+        assert_eq!(b.gear, 1);
+    }
 }

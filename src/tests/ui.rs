@@ -277,10 +277,10 @@ fn written(f: impl FnMut(&Context)) -> Vec<String> {
 
 #[test]
 fn the_display_shows_what_is_wanted_and_no_more() {
-    let none = written(|ctx| hud(ctx, &Hud { gear: Some(3), rpm: 9000.0, limit: 12000.0, ..Default::default() }));
+    let none = written(|ctx| hud(ctx, &Hud { gear: 3, rpm: 9000.0, limit: 12000.0, ..Default::default() }));
     assert_eq!(none, ["3"]);
-    let all = written(|ctx| hud(ctx, &Hud { gear: None, rpm: 1500.0, limit: 12000.0, time: Some(12.3456), last: Some(61.0), best: Some(60.5), mph: Some(41.6), fps: Some(59.7), said: ("Down", "in a moment"), ..Default::default() }));
-    for want in ["N", "0:12.346", "1:01.000", "1:00.500", "42", "60", "Down", "in a moment"] {
+    let all = written(|ctx| hud(ctx, &Hud { gear: 1, rpm: 1500.0, limit: 12000.0, time: Some(12.3456), last: Some(61.0), best: Some(60.5), mph: Some(41.6), fps: Some(59.7), said: ("Down", "in a moment"), ..Default::default() }));
+    for want in ["1", "0:12.346", "1:01.000", "1:00.500", "42", "60", "Down", "in a moment"] {
         assert!(all.iter().any(|t| t.contains(want)), "{want} in {all:?}");
     }
 }

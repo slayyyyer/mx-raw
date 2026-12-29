@@ -32,7 +32,7 @@ impl Step {
         s[17..20].copy_from_slice(&b.go.to_array());
         s[20..23].copy_from_slice(&b.spin.to_array());
         s[23..31].copy_from_slice(&b.rates);
-        s[31..40].copy_from_slice(&[b.bars, b.fork, b.arm, b.rider.x, b.rider.y, b.wheels[0], b.wheels[1], b.gear.map_or(-1.0, |g| g as f64), b.foot.unwrap_or(0.0)]);
+        s[31..40].copy_from_slice(&[b.bars, b.fork, b.arm, b.rider.x, b.rider.y, b.wheels[0], b.wheels[1], b.gear as f64, b.foot.unwrap_or(0.0)]);
         s[40..46].copy_from_slice(&[b.hand, b.gas, b.hit[0], b.hit[1], b.load[0], b.load[1]]);
         s[46..].copy_from_slice(&b.recent());
         Step(s)
@@ -51,10 +51,15 @@ impl Step {
         (b.at, b.turn, b.go, b.spin) = (v(10), DQuat::from_xyzw(s[13], s[14], s[15], s[16]).normalize(), v(17), v(20));
         b.rates.copy_from_slice(&s[23..31]);
         (b.bars, b.fork, b.arm, b.rider, b.wheels) = (s[31], s[32], s[33], DVec2::new(s[34], s[35]), [s[36], s[37]]);
-        b.gear = (s[38] >= 0.0).then_some(s[38] as usize).map(|g| g.min(b.engine.gears.len() - 1));
+        b.gear = self.gear().min(b.engine.gears.len() - 1);
         b.foot = (s[39] != 0.0).then_some(s[39]);
         (b.hand, b.gas, b.hit, b.load) = (s[40], s[41], [s[42], s[43]], [s[44], s[45]]);
         b.recall(std::array::from_fn(|k| s[46 + k]));
+    }
+
+    /// The gear it was in, from 0, which neutral of older rides counts as too.
+    pub fn gear(&self) -> usize {
+        self.0[38].max(0.0) as usize
     }
 
     pub fn at(&self) -> DVec3 {

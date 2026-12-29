@@ -165,7 +165,7 @@ impl Play {
         let time = r.laps.since.map_or(r.time, |s| r.time - s + costs(r.laps.missed));
         let best = [r.laps.best, self.beat].into_iter().flatten().min_by(f64::total_cmp);
         Hud {
-            gear: b.gear.map(|g| g as u8 + 1), rpm: b.rpm(), limit: b.engine.limit,
+            gear: b.gear as u8 + 1, rpm: b.rpm(), limit: b.engine.limit,
             time: wants("draw_time").then_some(time), last: r.laps.last, best,
             mph: wants("draw_speed").then_some(b.go.length() * 3600.0 / 5280.0), fps: wants("draw_fps").then_some(fps),
             lean: c.on("lean_indicator").then_some(((b.rider.y + 0.24) / 1.52, -b.bars / LOCK)),

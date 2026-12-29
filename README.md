@@ -134,6 +134,7 @@ These follow the settings, but how much each does is an estimate, or a reading o
 - getting back on after a fall: here it is on the lap beside where the bike lies, after two and a half seconds
 - what missed timing gates cost. Here the first one in a lap is let go, each after it adds 5 seconds, and with the fifth the lap does not count
 - how hard a knock throws the rider off. Up to 26 ft/s within a sixteenth of a second was ridden out, and no lap holds one over 28. Here it takes 45
+- how hard a landing throws the rider off. All of 4,535 recorded ones were ridden out, the hardest at 51 ft/s into the ground, which is a fall of 40 ft onto the flat. Here it takes 65 ft/s within a sixteenth of a second, the way back up included
 
 ### Known differences
 

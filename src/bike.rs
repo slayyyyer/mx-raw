@@ -194,7 +194,7 @@ pub struct Bike {
     pub rider: DVec2, // up and back
     pub wheels: [f64; 2], // how far they have turned
     pub rates: [f64; N - 6],
-    pub gear: Option<usize>, // from 0; none is neutral
+    pub gear: usize, // from 0; there is no neutral, which one press too many into a corner would find
     pub load: [f64; 2], // pounds on each wheel
     pub prints: Vec<Print>,
     pub foot: Option<f64>, // the side it is out on: -1 left, 1 right
@@ -417,7 +417,7 @@ impl Bike {
     pub fn new(name: &str, setup: Setup) -> Bike {
         Bike {
             engine: Engine::of(name), setup, at: DVec3::ZERO, turn: DQuat::IDENTITY, go: DVec3::ZERO, spin: DVec3::ZERO, bars: 0.0, fork: 0.0, arm: LOW, rider: DVec2::new(SEAT, 0.5),
-            wheels: [0.0; 2], rates: [0.0; N - 6], gear: Some(1), load: [0.0; 2], prints: vec![], foot: None, hand: 0.0, gas: 0.0, hit: [0.0; 2], empty: false, body: Body::default(), lead: None,
+            wheels: [0.0; 2], rates: [0.0; N - 6], gear: 1, load: [0.0; 2], prints: vec![], foot: None, hand: 0.0, gas: 0.0, hit: [0.0; 2], empty: false, body: Body::default(), lead: None,
             hold: [0.0; 2], rolls: [9.0; 2], slid: [None; 2], land: 0.0, calm: 0.0, bank: 0.0, held: 0.0, shifted: 9.0,
         }
     }
@@ -430,7 +430,7 @@ impl Bike {
         (self.bars, self.go, self.spin, self.rates, self.wheels) = (0.0, DVec3::ZERO, DVec3::ZERO, [0.0; N - 6], [0.0; 2]);
         self.rates[CRANK - 6] = self.engine.idle * std::f64::consts::PI / 30.0;
         self.rider = DVec2::new(SEAT, NEAR);
-        (self.foot, self.load, self.hold, self.rolls, self.slid, self.land, self.calm, self.gear) = (Some(-1.0), [ALL / 2.0; 2], [0.0; 2], [0.0; 2], [None; 2], 0.0, 1.0, Some(1));
+        (self.foot, self.load, self.hold, self.rolls, self.slid, self.land, self.calm, self.gear) = (Some(-1.0), [ALL / 2.0; 2], [0.0; 2], [0.0; 2], [None; 2], 0.0, 1.0, 1);
         let s = self.shape();
         let (f, r) = (s.axles[0], s.axles[1]);
         let pitch = ((under(-f.z) - under(-r.z)) / (r.z - f.z)).atan() - ((f.y - r.y) / (r.z - f.z)).atan();
@@ -446,7 +446,7 @@ impl Bike {
         (self.rates[FRONT - 6], self.rates[REAR - 6]) = (speed / (RING[0] + TYRE), speed / (RING[1] + TYRE));
         let top = self.engine.limit * std::f64::consts::PI / 30.0;
         let gear = (0..self.engine.gears.len()).find(|&g| self.ratio(g) * self.rates[REAR - 6] < top * 0.75).unwrap_or(self.engine.gears.len() - 1);
-        self.gear = Some(gear.max(1));
+        self.gear = gear.max(1);
         self.rates[CRANK - 6] = (self.ratio(gear.max(1)) * self.rates[REAR - 6]).max(self.engine.idle * std::f64::consts::PI / 30.0);
         (self.foot, self.slid) = (None, [None; 2]);
     }
@@ -493,7 +493,7 @@ impl Bike {
         let turns = |a: f64| (a / std::f64::consts::TAU).rem_euclid(1.0);
         State {
             time: 0.0, at: self.at, turn: self.turn, bars: self.bars, fork: self.fork_share(), shock: self.shock_share(), rider: self.turn * DVec3::new(0.0, self.rider.x, self.rider.y),
-            front: turns(self.wheels[0]), rear: turns(self.wheels[1]), throttle: self.hand, foot: self.foot.is_some(), gear: self.gear, rpm: self.rpm(),
+            front: turns(self.wheels[0]), rear: turns(self.wheels[1]), throttle: self.hand, foot: self.foot.is_some(), gear: Some(self.gear), rpm: self.rpm(),
         }
     }
 
@@ -514,7 +514,7 @@ impl Bike {
         (self.at, self.turn, self.go, self.spin, self.rates, self.wheels) = (b.at, b.turn, b.go, b.spin, b.rates, b.wheels);
         (self.bars, self.fork, self.arm, self.rider, self.foot, self.empty) = (b.bars, b.fork, b.arm, b.rider, b.foot, b.empty);
         (self.load, self.hold, self.rolls, self.slid, self.land, self.calm) = (b.load, b.hold, b.rolls, b.slid, b.land, b.calm);
-        self.gear = b.gear.map(|g| g.min(self.engine.gears.len() - 1));
+        self.gear = b.gear.min(self.engine.gears.len() - 1);
     }
 
     /// Takes over a recorded moment, and how fast it was going.
@@ -523,7 +523,7 @@ impl Bike {
         (self.bars, self.fork, self.arm) = (s.bars, s.fork * self.setup.fork.long, LOW + s.shock * (HIGH - LOW));
         let r = s.turn.inverse() * s.rider;
         self.rider = DVec2::new(r.y, r.z);
-        self.gear = s.gear;
+        self.gear = s.gear.unwrap_or(self.gear);
         self.foot = s.foot.then(|| if self.lean() < 0.0 { -1.0 } else { 1.0 });
         (self.load, self.hold, self.rolls, self.slid, self.land, self.calm) = ([0.0; 2], [0.0; 2], [0.0; 2], [None; 2], 0.0, 1.0);
         (self.wheels, self.shifted) = ([s.front * std::f64::consts::TAU, s.rear * std::f64::consts::TAU], 9.0);
@@ -951,18 +951,17 @@ impl Bike {
         let s = &self.setup;
         self.shifted += STEP;
         let top = self.engine.gears.len() - 1;
-        if c.up { (self.gear, self.shifted) = (Some(self.gear.map_or(0, |g| (g + 1).min(top))), 0.0); }
-        if c.down { (self.gear, self.shifted) = (self.gear.and_then(|g| g.checked_sub(1)), 0.0); }
+        if c.up { (self.gear, self.shifted) = ((self.gear + 1).min(top), 0.0); }
+        if c.down { (self.gear, self.shifted) = (self.gear.saturating_sub(1), 0.0); }
         if s.auto_shift && self.shifted > 0.3 && c.clutch < 0.5 {
-            let (g, turns) = (self.gear.unwrap_or(0), self.rates[REAR - 6] * 30.0 / std::f64::consts::PI);
+            let (g, turns) = (self.gear, self.rates[REAR - 6] * 30.0 / std::f64::consts::PI);
             let (limit, rpm) = (self.engine.limit, turns * self.ratio(g));
             // the next gear must be able to pull at the speed the bike itself has, however fast its wheel spins
             let ready = |g: usize| v / (RING[1] + TYRE) * 30.0 / std::f64::consts::PI * self.ratio(g) > limit * 0.36;
             let pull = |g: usize| self.engine.torque(turns * self.ratio(g), 1.0) * self.ratio(g);
-            let next = if self.gear.is_none() { Some(0) }
-                else if down && g < top && ready(g + 1) && pull(g + 1) > pull(g) { Some(g + 1) }
+            let next = if down && g < top && ready(g + 1) && pull(g + 1) > pull(g) { Some(g + 1) }
                 else if g > 0 && rpm < limit * 0.5 && turns * self.ratio(g - 1) < limit * 0.8 { Some(g - 1) } else { None };
-            if let Some(n) = next { (self.gear, self.shifted) = (Some(n), 0.0); }
+            if let Some(n) = next { (self.gear, self.shifted) = (n, 0.0); }
         }
         // from recorded laps: out below fifteen feet a second and past 45 degrees of lean, and for a quarter of a second more
         let far = lean.abs();
@@ -1082,13 +1081,11 @@ impl Bike {
         pulls.push(Pull { way: unit(CRANK), force: self.engine.torque(self.rpm(), gas), drag: 0.0 });
 
         let mut rubs: Vec<Rub> = Vec::with_capacity(6);
-        if let Some(gear) = self.gear {
-            // the chain pulls along the swingarm's top, which straightens it
-            let ratio = self.ratio(gear);
-            let mut way = unit(CRANK);
-            (way[REAR], way[ARM]) = (-ratio, ratio * self.body.chain);
-            rubs.push(Rub { way, most: (0.034 * (self.rpm() - set.clutch)).clamp(0.0, 120.0) * (1.0 - c.clutch.clamp(0.0, 1.0)), slow: 6.0 });
-        }
+        // the chain pulls along the swingarm's top, which straightens it
+        let ratio = self.ratio(self.gear);
+        let mut way = unit(CRANK);
+        (way[REAR], way[ARM]) = (-ratio, ratio * self.body.chain);
+        rubs.push(Rub { way, most: (0.034 * (self.rpm() - set.clutch)).clamp(0.0, 120.0) * (1.0 - c.clutch.clamp(0.0, 1.0)), slow: 6.0 });
         for (w, pressed) in [c.front, c.rear].into_iter().enumerate() {
             let mut most = set.brakes[w] * pressed.clamp(0.0, 1.0);
             if w == 0 {

@@ -38,11 +38,11 @@ fn one_press_shifts_once_and_is_never_lost() {
     p.go(0.3, &NONE);
     let gear = p.ride.bike.gear;
     p.go(0.05, &Controls { up: true, ..NONE });
-    assert_eq!(p.ride.bike.gear, gear.map(|g| g + 1));
+    assert_eq!(p.ride.bike.gear, gear + 1);
     p.go(0.0001, &Controls { up: true, ..NONE }); // too short for a step
-    assert_eq!(p.ride.bike.gear, gear.map(|g| g + 1));
+    assert_eq!(p.ride.bike.gear, gear + 1);
     p.go(0.05, &NONE);
-    assert_eq!(p.ride.bike.gear, gear.map(|g| g + 2));
+    assert_eq!(p.ride.bike.gear, gear + 2);
 }
 
 #[test]

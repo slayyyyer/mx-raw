@@ -603,7 +603,7 @@ pub struct Map<'a> {
 /// What is shown over a ride. What is none is not wanted.
 #[derive(Default)]
 pub struct Hud<'a> {
-    pub gear: Option<u8>, // none is neutral
+    pub gear: u8, // from 1
     pub rpm: f64,
     pub limit: f64,
     pub time: Option<f64>,
@@ -645,7 +645,7 @@ pub fn hud(ctx: &Context, h: &Hud) {
     let q = (h.rpm / h.limit.max(1.0)).clamp(0.0, 1.0) as f32;
     p.rect_filled(strip.expand(2.0), 4.0, NIGHT.gamma_multiply(0.6));
     p.rect_filled(Rect::from_min_size(strip.min, vec2(strip.width() * q, strip.height())), 3.0, if q > 0.93 { PINK } else { SAND });
-    let gear = h.gear.map_or("N".to_string(), |g| g.to_string());
+    let gear = h.gear.to_string();
     say(pos2(strip.right(), strip.top() - 4.0), Align2::RIGHT_BOTTOM, &gear, font("wide", 42.0), INK);
     if let Some(v) = h.mph {
         say(pos2(strip.left(), strip.top() - 8.0), Align2::LEFT_BOTTOM, &format!("{v:.0} mph"), font("bold", 20.0), INK);

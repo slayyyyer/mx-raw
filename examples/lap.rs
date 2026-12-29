@@ -158,7 +158,7 @@ impl Rider {
             (set.roll_damping * far * (soon(&|w| w.roll) + TIPS.0 * (soon(&|w| w.lean) + back - b.lean())).clamp(-TIPS.1, TIPS.1) + set.leveling * b.lean()) / set.strength
         }.clamp(-1.0, 1.0);
         (self.ticks, self.shifted, c.steer) = (self.ticks + 1, self.shifted + STEP, steer);
-        if let (Some(g), Some(own), true) = (l.part(t).0.gear, b.gear, self.shifted > 0.12) {
+        if let (Some(g), Some(own), true) = (l.part(t).0.gear, Some(b.gear), self.shifted > 0.12) {
             (c.up, c.down) = (own < g, own > g);
             if own != g { self.shifted = 0.0; }
         }

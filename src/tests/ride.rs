@@ -189,9 +189,11 @@ fn leaving_the_map_brings_it_back() {
 fn a_hard_landing_is_ridden_out_and_a_wall_is_not() {
     let mut r = rolling(600.0, 50.0);
     r.bike.at.y += 5.0;
+    r.back_on();
     assert_eq!(go(&mut r, &Controls::default(), 1.5), [], "from five feet up");
     r.bike.go.y = -40.0;
     r.bike.at.y += 1.0;
+    r.back_on();
     assert_eq!(go(&mut r, &Controls::default(), 0.5), [], "nor does one from twenty-five throw anybody off, as recorded");
     let mut t = track();
     let wall = (0..60).map(|k| Ball { at: DVec3::new(-10.0 + 2.0 * (k % 10) as f64, 1.0 + 2.0 * (k / 10) as f64, 0.0), radius: 1.5, friction: 0.5, spring: 25000.0, damping: 2500.0 }).collect();
@@ -312,4 +314,26 @@ fn a_helping_rider_who_gets_nowhere_is_put_back_on_the_track() {
     };
     assert_eq!(stuck("80"), [News::Back]);
     assert_eq!(stuck("0"), []);
+}
+
+#[test]
+fn a_landing_from_far_too_high_throws_the_rider_off() {
+    let lands = |down: f64, help: &str| {
+        let mut c = config();
+        c.set("rider_help", help);
+        let mut r = Ride::new(&track(), &c);
+        go(&mut r, &Controls::default(), 6.0);
+        r.bike.place(&r.ground, DVec2::new(512.0, 600.0), 0.0);
+        r.bike.push(50.0);
+        r.bike.at.y += 1.0;
+        r.bike.go.y = -down;
+        r.back_on();
+        let news = go(&mut r, &Controls::default(), 0.5);
+        (news.contains(&News::Down), r.crash.map(|c| c.why.what).unwrap_or_default())
+    };
+    for help in ["0", "20", "100"] {
+        // the hardest of 4,535 recorded landings came down at 51 feet a second, and all of them were ridden out
+        assert_eq!(lands(50.0, help), (false, String::new()), "at {help}");
+        assert_eq!(lands(70.0, help), (true, "a hard landing".into()), "at {help}");
+    }
 }

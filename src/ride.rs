@@ -21,9 +21,10 @@ const BEHIND: f64 = 6.1; // feet from its hinge to the middle of a bike that wai
 const RESTS: f64 = 2.5; // seconds a fallen rider lies there
 const STUCK: f64 = 2.0; // seconds of gas that get it nowhere, after which a rider who helps puts it back on the track
 const ASIDE: f64 = 40.0; // feet beside the lap from which on it is somewhere else
-// What ends a ride. Recorded riders sit out hard landings and a body that drags along the ground.
+// What ends a ride. Recorded riders sit out a body that drags along the ground.
 const YANK: f64 = 15.0; // the rider's speed changing by so many feet a second in one step, with the bike more than 66 degrees over
 const KNOCK: f64 = 45.0; // or by so many in a sixteenth of a second, level with the bike: a guess, as 26 were ridden out and none recorded is over 28
+const SLAM: f64 = 65.0; // or up from below by so many, on landing: the 487 hardest recorded ones come to 60 at most here, and nearly all to under 50
 const LIES: f64 = 0.5; // seconds from touching down on its side until a bike that is not up again ends the ride
 const DOWN: f64 = 0.3; // it goes down with less of its own way up than this along the ground's, which is 73 degrees over
 const UP: f64 = 0.5; // and is up again with more than this, at 60 degrees
@@ -310,10 +311,11 @@ impl Ride {
         self.places[12] = b.at + b.turn * DVec3::new(0.0, b.rider.x, b.rider.y);
         let speed = |from: usize, steps: usize| (self.places[from + steps] - self.places[from]) / (steps as f64 * STEP);
         let knock = b.turn.inverse() * (speed(8, 4) - speed(0, 4));
+        let slam = knock.y;
         let (knock, yank) = (flat(knock).length(), (speed(11, 1) - speed(10, 1)).length());
-        let thrown = knock > KNOCK || over < 0.4 && yank > YANK;
+        let thrown = knock > KNOCK || slam > SLAM || over < 0.4 && yank > YANK;
         if thrown || touches && over < TURNED || self.lying > LIES {
-            let what = if knock > KNOCK { "a knock" } else if thrown { "thrown off, leaning far over" } else if self.lying > LIES { "on its side" } else { "upside down" };
+            let what = if slam > SLAM { "a hard landing" } else if knock > KNOCK { "a knock" } else if thrown { "thrown off, leaning far over" } else if self.lying > LIES { "on its side" } else { "upside down" };
             self.rode = self.rode();
             self.crash = Some(self.recorder.crash(&self.name, Why { what: what.into(), knock, yank, over, lying: self.lying }, &self.ground));
             let (at, go, spin) = (b.at, if thrown { speed(0, 4) } else { b.go }, b.turn * b.spin);
