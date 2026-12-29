@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 use godot::classes::{MeshInstance3D, Node3D, ShaderMaterial, Texture2D};
 use glam::Vec3;
+use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::prelude::*;
 use mx_raw::jm::Corner;
 use mx_raw::props::{Face, Props};
@@ -41,6 +42,24 @@ fn rounded(corners: &[Corner]) -> Vec<Corner> {
         let own = if own.dot(away) < 0.0 { -own } else { own };
         Corner { out: (away + own * 0.25 + Vec3::Y * above).normalize_or(Vec3::Y).into(), ..*c }
     }).collect()
+}
+
+/// The faces a crown casts its shadow with. It is many cards one behind the other, and every second of them shades as
+/// much of the ground. What hangs together in more than a few faces, such as a trunk, is kept.
+fn thinned(index: &[u32]) -> Vec<u32> {
+    let faces: Vec<_> = index.chunks_exact(3).collect();
+    // cards next to each other in the list do not share a corner
+    let mut cards: Vec<std::ops::Range<usize>> = vec![];
+    for (k, f) in faces.iter().enumerate() {
+        match cards.last_mut() {
+            Some(c) if faces[c.clone()].iter().any(|o| o.iter().any(|i| f.contains(i))) => c.end = k + 1,
+            _ => cards.push(k..k + 1),
+        }
+    }
+    let small = |c: &std::ops::Range<usize>| c.len() <= 4;
+    if cards.iter().filter(|c| small(c)).count() < 16 { return index.to_vec(); }
+    let mut n = 0;
+    cards.iter().filter(|c| { n += small(c) as usize; !small(c) || n % 2 == 0 }).flat_map(|c| index[c.start * 3..c.end * 3].iter().copied()).collect()
 }
 
 /// The columns of a picture of leaves that hold only scraps: next to the tree, clear of it, and far smaller.
@@ -132,18 +151,36 @@ impl Stands {
             (*far, (lo <= hi).then(|| {
                 let own = &all.corners[lo as usize..=hi as usize];
                 let round = airy.contains(&k).then(|| rounded(own));
-                mesh(round.as_deref().unwrap_or(own), &index.iter().map(|k| k - lo).collect::<Vec<_>>(), None)
+                let index: Vec<_> = index.iter().map(|k| k - lo).collect();
+                let own = round.as_deref().unwrap_or(own);
+                (mesh(own, &index, None), airy.contains(&k).then(|| mesh(own, &thinned(&index), None)))
             }))
         }).collect()).collect();
-        let (mut gate, mut every) = (vec![], vec![]);
+        let (mut gate, mut every, mut shades) = (vec![], vec![], HashMap::new());
         for (k, p) in all.props.iter().enumerate() {
             let at = Transform3D::new(Basis::from_axis_angle(Vector3::UP, p.turn), Vector3::from_array(p.at.into()));
             let levels = &models[p.model];
             for (l, (far, m)) in levels.iter().enumerate() {
-                let Some(m) = m else { continue };
+                let Some((m, shade)) = m else { continue };
                 let mut i = MeshInstance3D::new_alloc();
                 i.set_mesh(m);
                 i.set_material_override(&looks[p.pic].0);
+                if let (Some(shade), true) = (shade, pics[looks[p.pic].2].3) {
+                    i.set_cast_shadows_setting(ShadowCastingSetting::OFF);
+                    let mut s = MeshInstance3D::new_alloc();
+                    s.set_mesh(shade);
+                    s.set_material_override(&*shades.entry(p.pic).or_insert_with(|| {
+                        let mut m = look("shade");
+                        m.set_shader_parameter("picture", &shown[looks[p.pic].2].to_variant());
+                        m
+                    }));
+                    s.set_cast_shadows_setting(ShadowCastingSetting::SHADOWS_ONLY);
+                    s.set_transform(at);
+                    if l > 0 { s.set_visibility_range_begin(*far); }
+                    if let Some(next) = levels.get(l + 1) { s.set_visibility_range_end(next.0); }
+                    parent.add_child(&s);
+                    every.push(s.upcast());
+                }
                 i.set_transform(at);
                 if l > 0 { i.set_visibility_range_begin(*far); }
                 if let Some(next) = levels.get(l + 1) { i.set_visibility_range_end(next.0); }
@@ -155,7 +192,7 @@ impl Stands {
         let mut crowd = HashMap::new();
         let boards = all.boards.iter().map(|b| {
             let mut i = MeshInstance3D::new_alloc();
-            if let Some((_, Some(m))) = models[0].first() { i.set_mesh(m); }
+            if let Some((_, Some((m, _)))) = models[0].first() { i.set_mesh(m); }
             let l = &looks[b.pic];
             let lively = watches(b.wide, b.high, pics[l.2].2 > 0.0) && !matches!(all.faces[b.pic], Face::Moving { .. });
             i.set_material_override(if lively {
@@ -212,6 +249,18 @@ mod tests {
             assert!(c.out[1] > 0.5, "light from above reaches the top");
             assert!(c.out[0] * c.at[0] + c.out[2] * c.at[2] > 0.0, "and every side faces outwards");
         }
+    }
+
+    #[test]
+    fn a_crown_shades_with_half_its_cards_and_all_of_its_trunk() {
+        // a trunk of ten faces in a row, then forty cards of two
+        let trunk: Vec<u32> = (0..10).flat_map(|k| [k, k + 1, k + 2]).collect();
+        let cards: Vec<u32> = (0..40).flat_map(|k| [0, 1, 2, 2, 1, 3].map(|i| 100 + k * 4 + i)).collect();
+        let all: Vec<u32> = trunk.iter().chain(&cards).copied().collect();
+        let is = thinned(&all);
+        assert_eq!(is[..30], trunk[..]);
+        assert_eq!(is.len(), 30 + 20 * 6);
+        assert_eq!(thinned(&cards[..60]), cards[..60], "a tree of ten cards needs them all");
     }
 
     #[test]

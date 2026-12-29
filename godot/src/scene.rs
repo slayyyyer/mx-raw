@@ -89,6 +89,7 @@ impl Loaded {
             let (s, l, a, up) = (soft(&p.px), leaves(&p.px), airy(&p.px), lift(&p.px));
             (Full::of(p), s, l, a, up)
         }).collect();
+        crate::sky::join(&mut track.sky[..4]);
         Ok(Box::new(Loaded {
             soil: chain(soil::SIDE, soil::SIDE, 4, soil::make()), ground: Ready::new(&track.h, track.n, track.scale),
             pics: full(pics), bits: full(bits), props, sky: std::mem::take(&mut track.sky).into(), track, play, looks,

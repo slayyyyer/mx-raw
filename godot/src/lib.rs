@@ -16,6 +16,7 @@ mod rider;
 mod roost;
 mod scene;
 mod smooth;
+mod sky;
 mod soil;
 
 struct Add;

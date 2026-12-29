@@ -11,6 +11,8 @@
 - Under a dark sky, where lamps light the track from all sides, shadows are no longer black.
 - Grass that is painted a glaring green looks like grass.
 - No more short hitches while riding: the ground around you is painted a strip at a time.
+- Faster on tracks with many trees, on every graphics setting: their shadows take less work.
+- No thin line in the sky where two of its pictures meet.
 - Motion blur is half as strong, so the ground near you stays sharp.
 
 ## 0.1.0 (2026-12-29)
