@@ -13,6 +13,7 @@ use crate::track::Res;
 const KEEPS: usize = (8.0 / STEP) as usize;
 const EACH: usize = 4; // of a whole ride only every so manieth step is held
 const LONG: f64 = 300.0; // and so many seconds of it
+const FEW: f64 = 10.0; // seconds, below which a ride is not worth keeping
 const SAVES: f64 = 30.0; // which are given out this often
 const BEFORE: f64 = 1.5; // seconds in which something went wrong
 const HEAD: &str = "rutline crash 1";
@@ -103,6 +104,11 @@ impl Recorder {
     /// Whether it is time to keep the ride so far.
     pub fn due(&self) -> bool {
         self.all > 0 && self.all.is_multiple_of((SAVES / STEP) as usize)
+    }
+
+    /// Whether there is enough of it to take the place of the ride before.
+    pub fn enough(&self) -> bool {
+        self.all as f64 * STEP >= FEW
     }
 
     /// The ride so far, falls and all, without the ruts.

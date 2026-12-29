@@ -48,7 +48,7 @@ The game's own folder is `Saved Games\Rutline`; set `RUTLINE_HOME` to have it el
 - `setups\`: setups saved here. The list shows the simulator's as well.
 - `<track>\fastlap.mxdemo`: your best lap. You ride against the faster of this one and the simulator's own.
 - `screenshots\`
-- `crashes\`: the last eight seconds before each of your last 60 falls: what you did with the controls, how the bike went, and the ruts there. Only this folder has them. `last.ride` beside them is the last five minutes you rode, saved every half a minute in place of the ride before, to tune the riding by. This format is the game's own.
+- `crashes\`: the last eight seconds before each of your last 60 falls: what you did with the controls, how the bike went, and the ruts there. Only this folder has them. `last.ride` beside them is the last five minutes you rode, saved every half a minute and whenever you open the menu or leave, in place of the ride before, to tune the riding by. This format is the game's own.
 
 ## Settings
 

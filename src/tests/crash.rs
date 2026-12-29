@@ -124,3 +124,14 @@ fn a_whole_ride_is_kept_as_well_a_quarter_of_its_steps() {
     let w = k.whole("crf450");
     assert_eq!((w.steps.len(), w.steps[0].controls().steer), (steps(LONG) / EACH, 400.0));
 }
+
+#[test]
+fn a_ride_that_stops_between_two_savings_can_be_kept_too() {
+    let mut r = rolling(800.0, 0.0); // which takes some seconds itself
+    let had = r.so_far().map_or(0, |w| w.steps.len());
+    assert_eq!(had, 0, "a few seconds do not take the place of a longer ride");
+    (0..(FEW / STEP) as usize).for_each(|_| r.step(&Controls::default()));
+    assert!(r.whole.is_none());
+    let w = r.so_far().expect("long enough");
+    assert!(w.steps.len() >= (FEW / STEP) as usize / EACH && w.bike.starts_with("crf450"), "{}", w.steps.len());
+}

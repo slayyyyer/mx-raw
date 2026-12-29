@@ -296,6 +296,11 @@ impl Ride {
         self.dug.push(a);
     }
 
+    /// The ride up to now, for when it stops, unless it has hardly begun.
+    pub fn so_far(&self) -> Option<Crash> {
+        self.recorder.enough().then(|| self.recorder.whole(&self.name))
+    }
+
     /// Whether the rider stays on.
     fn falls(&mut self) {
         if self.fall.is_some() {

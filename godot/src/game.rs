@@ -146,6 +146,7 @@ impl INode3D for Rutline {
 
     fn exit_tree(&mut self) {
         self.save();
+        self.keep();
         self.sound = None;
         self.over = None;
         if let Some(s) = self.scene.take() { s.clear(); }
@@ -209,6 +210,14 @@ impl Rutline {
         std::thread::spawn(move || drop(tell.send(f())));
     }
 
+    /// Keeps the ride so far at once, as it may stop here.
+    fn keep(&mut self) {
+        if self.measured() { return }
+        let (Some(s), Some(home)) = (&self.scene, &self.home) else { return };
+        let Some(ride) = s.play.ride.so_far() else { return };
+        if let Err(e) = home.keep_ride(&s.track.name, ride) { self.say(format!("The ride could not be saved: {e}")); }
+    }
+
     fn say(&mut self, note: String) {
         self.note = (note, 6.0);
     }
@@ -224,6 +233,7 @@ impl Rutline {
     fn load(&mut self, name: String) {
         let Some(home) = self.home.clone() else { return };
         let (c, without) = (self.config.clone(), self.without());
+        self.keep();
         // before the new one, so that the graphics card never has to hold both
         if let Some(s) = self.scene.take() { s.clear(); }
         self.base().get_viewport().unwrap().set_disable_3d(true);
@@ -360,6 +370,7 @@ impl Rutline {
     }
 
     fn show_menu(&mut self, on: bool) {
+        if on && !self.open { self.keep(); }
         if on || self.scene.is_some() {
             self.open = on;
             self.menu.opened();
