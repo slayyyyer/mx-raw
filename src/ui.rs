@@ -574,6 +574,7 @@ pub fn menu(ctx: &Context, m: &mut Menu, c: &mut Config, k: &Known) -> Vec<Ask> 
         if button(ui, Id::new("Quit"), Rect::from_min_size(pos2(all.left() + EDGE, all.bottom() - 52.0), vec2(80.0, 32.0)), "Quit", false, Sense::click()) {
             ask.push(Ask::Quit);
         }
+        ui.painter().text(pos2(all.left() + SIDE - 10.0, all.bottom() - 36.0), Align2::RIGHT_CENTER, crate::VERSION, font("regular", 13.0), INK_2);
 
         let left = all.left() + SIDE + EDGE;
         let main = Rect::from_min_max(pos2(left, all.top() + 24.0), pos2((left + WIDE).min(all.right() - EDGE), all.bottom() - 12.0));

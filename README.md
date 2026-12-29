@@ -174,6 +174,8 @@ Where things are:
 - `godot`: what joins that to Godot, as a library Godot loads.
 - `game`: the Godot project, with the scene and the shaders.
 
+The version is set once, in `Cargo.toml`. The menu shows it at the bottom left, and [CHANGELOG.md](CHANGELOG.md) says what each one brought. `pack.ps1` builds the game and packs it with Godot into one zip that runs wherever it is unpacked.
+
 Three tools, run with `cargo run -p mx-raw --example NAME --`, use the simulator's config and laps:
 
 - `compare` makes the table above

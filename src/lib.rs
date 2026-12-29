@@ -1,4 +1,8 @@
 //! MX Raw: a motocross game that reads MX Simulator's own files.
+
+/// The game's own, from `Cargo.toml`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod bike;
 pub mod bind;
 pub mod build;

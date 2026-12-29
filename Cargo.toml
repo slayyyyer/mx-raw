@@ -2,9 +2,13 @@
 members = ["godot"]
 default-members = [".", "godot"]
 
+# the game's version, which the menu shows
+[workspace.package]
+version = "0.1.0"
+
 [package]
 name = "mx-raw"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 license-file = "LICENSE"
 description = "A motocross game that rides MX Simulator tracks with the bikes, setups and controls you already have"

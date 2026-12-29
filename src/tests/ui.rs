@@ -335,3 +335,12 @@ fn a_preset_moves_every_row_and_a_row_makes_it_custom() {
     assert_eq!(d.click(high), [Ask::Changed("shadows")]);
     assert_eq!((d.config.text("graphics"), d.config.text("shadows")), ("Custom", "High"));
 }
+
+#[test]
+fn the_menu_says_which_version_this_is() {
+    let known = Known { tracks: &[], setups: &[], bikes: &[], gear: &Default::default(), missing: &[], riding: None };
+    let all = written(|ctx| drop(menu(ctx, &mut Menu::default(), &mut Config::default(), &known)));
+    assert!(all.iter().any(|t| t == crate::VERSION), "{all:?}");
+    // and what is new in it is written down
+    assert!(include_str!("../../CHANGELOG.md").lines().any(|l| l.starts_with(&format!("## {}", crate::VERSION))));
+}
