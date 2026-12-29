@@ -1,6 +1,6 @@
 #include "common.gdshaderinc"
 
-const int STUFFS = 12;
+const int STUFFS = 13;
 const int MAIN = 0; // as in src/machine.rs
 const int DARK = 1;
 const int WHITE = 2;
@@ -13,6 +13,7 @@ const int SEAT = 8;
 const int BRIGHT = 9;
 const int PIPE = 10;
 const int COVER = 11;
+const int TUBE = 12;
 
 uniform sampler2D prints : filter_linear_mipmap_anisotropic, repeat_disable; // red where the ink is, green round it
 uniform sampler2D soil : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -72,7 +73,10 @@ void fragment() {
 		vec4 ink = texture(prints, cell.xy + clamp(UV, vec2(0.01), vec2(0.99)) * cell.zw);
 		if (stuff == RUBBER) { c = min(c * (1.0 + 0.55 * ink.r), vec3(1.0)); } // moulded, not printed
 		else if (UV2.x > 1.5) { c = mix(mix(c, vec3(0.98, 0.74, 0.16), ink.g), vec3(0.93), ink.r); }
-		else { c = mix(c, UV2.x > 0.0 ? letters : number, ink.r); }
+		else {
+			if (UV2.x > 0.0) { c = mix(c, panels[stuff], ink.g); } // the letters have an edge
+			c = mix(c, UV2.x > 0.0 ? letters : number, ink.r);
+		}
 	}
 	vec3 seen = linear(c);
 	vec3 f = finish[stuff];
@@ -126,7 +130,7 @@ void fragment() {
 		hard += 0.25 * worn + 0.12 * (fine.r - 0.5);
 		varnish *= 1.0 - 0.7 * worn;
 		seen = mix(seen, seen * 0.8 + 0.05, 0.4 * worn);
-	} else if (stuff == STEEL || stuff == BRIGHT) {
+	} else if (stuff == STEEL || stuff == BRIGHT || stuff == TUBE) {
 		hard += 0.2 * (fine.r - 0.5);
 	}
 	// paint comes off the edges of metal, and plastic turns pale there

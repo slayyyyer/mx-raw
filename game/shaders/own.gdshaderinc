@@ -9,7 +9,7 @@ uniform vec3 panel2;
 uniform vec3 panel3;
 uniform vec3 line;   // along the edge of the first panel, twice `thread` wide
 uniform float thread = 0.0;
-uniform float fade = 0.0; // over how many feet the first panel breaks up into stripes
+uniform float fade = 0.0; // over how many feet the first panel breaks up into dots
 uniform float tone = 0.0; // how strong the pattern in the cloth is
 uniform float seam = 0.0; // above 0 the last panel is a line, and this half its width
 uniform float ribs = 0.0; // above 0 the last panel stretches, and this is how far apart its ribs are
@@ -85,17 +85,20 @@ vec2 sewn(float far, float along) {
 
 void fragment() {
 	vec3 flat_way = normalize(cross(dFdx(made.xyz), dFdy(made.xyz)));
-	vec3 c = mix(base, panel3, seam > 0.0 ? line_at(inside.w, seam) : on(inside.w));
+	vec3 c = seam > 0.0 ? base : mix(base, panel3, on(inside.w));
 	c = mix(c, panel0, on(inside.x));
 	if (fade > 0.0) {
 		float d = -inside.x;
-		float each = d / 0.045;
-		float wide = max(fwidth(each), 0.001);
-		float t = fract(each);
-		float stripe = smoothstep(-0.5, 0.5, (min(t, 1.0) - clamp(d / fade, 0.0, 1.0)) / wide);
-		stripe = mix(stripe, 1.0 - clamp(d / fade, 0.0, 1.0), smoothstep(0.5, 1.2, wide)); // from afar they run together
-		c = mix(c, panel0, stripe * step(0.0, d) * step(d, fade));
+		float share = 1.0 - clamp(d / fade, 0.0, 1.0);
+		vec3 w = abs(flat_way);
+		vec2 q = (w.x > w.y && w.x > w.z ? made.zy : w.y > w.z ? made.xz : made.xy) / 0.040;
+		q = vec2(q.x + q.y, q.x - q.y);
+		float wide = max(length(fwidth(q)) * 0.7, 0.001);
+		float dots = smoothstep(-0.5, 0.5, (0.74 * sqrt(share) - length(fract(q) - 0.5)) / wide);
+		dots = mix(dots, share, smoothstep(0.35, 0.9, wide)); // from afar they run together
+		c = mix(c, panel0, dots * step(0.0, d) * step(d, fade));
 	}
+	if (seam > 0.0) { c = mix(c, panel3, line_at(inside.w, seam)); } // over the dots
 	if (thread > 0.0) { c = mix(c, line, on(thread - abs(inside.x))); }
 	if (tone > 0.0) {
 		// chevrons a little lighter than the cloth

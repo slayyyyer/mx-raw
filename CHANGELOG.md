@@ -15,6 +15,9 @@
 - No thin line in the sky where two of its pictures meet.
 - Looser race gear that creases and hangs over the waistband, with stretch ribs, stitched seams and vented panels, and black cloth in which something can be seen.
 - Gloves with flatter knuckle guards and fingers that bend softly.
+- A new cut for the jersey: a yoke with one line across the chest, the name down each sleeve, and forearms that fade out in dots.
+- A new kit, Black and white, with pink lines and a pink bike.
+- The bike has bronze fork tubes, its name across the whole side, a daisy on the lower panel, wider frame beams, ridged fenders, a rounder number plate and a shorter, fatter silencer.
 - Side panels with moulded round corners, and an exhaust burnt blue and purple where it gets hot.
 - Motion blur is half as strong, so the ground near you stays sharp.
 

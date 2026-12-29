@@ -41,6 +41,13 @@ fn a_bike_can_be_read_in_every_colour() {
 }
 
 #[test]
+fn grey_gear_goes_with_a_bike_in_the_colour_of_its_lines() {
+    let main = |name: &str| kit(name).coat().stuffs[crate::machine::MAIN as usize].colour;
+    assert_eq!(main("Black and white"), main("Pink"));
+    assert_eq!(main("White"), CHALK);
+}
+
+#[test]
 fn another_number_is_another_print() {
     assert_ne!(prints(1).px, prints(7).px);
     assert_eq!(prints(1000).px, prints(999).px);

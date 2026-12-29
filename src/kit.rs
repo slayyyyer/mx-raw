@@ -2,7 +2,7 @@
 use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
 
 use crate::figure::Stuff;
-use crate::machine::{ALLOY, BLACK, BRIGHT, CAST, COVER, DARK, MAIN, PIPE, RUBBER, SEAT, STEEL, STUFFS, WHITE};
+use crate::machine::{ALLOY, BLACK, BRIGHT, CAST, COVER, DARK, MAIN, PIPE, RUBBER, SEAT, STEEL, STUFFS, TUBE, WHITE};
 use crate::track::Pic;
 
 /// Colours as they are stored.
@@ -14,19 +14,21 @@ pub struct Kit {
     light: [u8; 3],
     boot: [u8; 3],
     glass: [u8; 3],
+    legs: Option<[[u8; 3]; 3]>, // pants that are not as the jersey: their cloth, their blade and the line round it
 }
 
 const COAL: [u8; 3] = [36, 36, 41];
 const SLATE: [u8; 3] = [62, 64, 72];
 const CHALK: [u8; 3] = [236, 236, 234];
 
-pub const KITS: [Kit; 6] = [
-    Kit { name: "Pink", base: COAL, main: [255, 54, 150], dark: SLATE, light: CHALK, boot: CHALK, glass: [255, 90, 170] },
-    Kit { name: "Red", base: [232, 232, 230], main: [214, 22, 30], dark: COAL, light: COAL, boot: CHALK, glass: [255, 120, 40] },
-    Kit { name: "Blue", base: [22, 34, 74], main: [28, 110, 235], dark: [16, 22, 44], light: CHALK, boot: CHALK, glass: [60, 170, 255] },
-    Kit { name: "Orange", base: COAL, main: [255, 104, 12], dark: SLATE, light: CHALK, boot: COAL, glass: [255, 170, 30] },
-    Kit { name: "Lime", base: [34, 37, 40], main: [140, 224, 28], dark: [20, 22, 24], light: CHALK, boot: COAL, glass: [120, 240, 120] },
-    Kit { name: "White", base: [238, 238, 236], main: [150, 154, 162], dark: [70, 73, 80], light: COAL, boot: CHALK, glass: [170, 200, 230] },
+pub const KITS: [Kit; 7] = [
+    Kit { name: "Pink", base: COAL, main: [255, 54, 150], dark: SLATE, light: CHALK, boot: CHALK, glass: [255, 90, 170], legs: None },
+    Kit { name: "Red", base: [232, 232, 230], main: [214, 22, 30], dark: COAL, light: COAL, boot: CHALK, glass: [255, 120, 40], legs: None },
+    Kit { name: "Blue", base: [22, 34, 74], main: [28, 110, 235], dark: [16, 22, 44], light: CHALK, boot: CHALK, glass: [60, 170, 255], legs: None },
+    Kit { name: "Orange", base: COAL, main: [255, 104, 12], dark: SLATE, light: CHALK, boot: COAL, glass: [255, 170, 30], legs: None },
+    Kit { name: "Lime", base: [34, 37, 40], main: [140, 224, 28], dark: [20, 22, 24], light: CHALK, boot: COAL, glass: [120, 240, 120], legs: None },
+    Kit { name: "White", base: [238, 238, 236], main: [150, 154, 162], dark: [70, 73, 80], light: COAL, boot: CHALK, glass: [170, 200, 230], legs: None },
+    Kit { name: "Black and white", base: CHALK, main: [30, 30, 34], dark: SLATE, light: [255, 54, 150], boot: CHALK, glass: [255, 90, 170], legs: Some([[30, 30, 34], [255, 54, 150], CHALK]) },
 ];
 
 /// Colours of hair. What is not among them is as the gear.
@@ -52,7 +54,7 @@ pub struct Paint {
     pub rough: f32,
     pub coat: f32, // of clear varnish
     pub thread: f32, // half as wide as the line, feet
-    pub fade: f32, // over how many feet the first panel breaks up into stripes
+    pub fade: f32, // over how many feet the first panel breaks up into dots
     pub tone: f32, // how much lighter and darker a pattern makes the cloth
     pub seam: f32, // above 0 the last panel is a line half as wide, feet
     pub ribs: f32, // above 0 the last panel stretches, and this is how far apart its ribs are, feet
@@ -89,8 +91,9 @@ impl Kit {
     /// The same colours on a bike.
     pub fn coat(&self) -> Coat {
         const INK: [u8; 3] = [18, 18, 20];
-        // grey gear goes with a white bike
-        let main = if self.main.iter().max().unwrap() - self.main.iter().min().unwrap() < 30 { CHALK } else { self.main };
+        // grey gear goes with a white bike, or one in the colour of its lines
+        let grey = |c: [u8; 3]| c.iter().max().unwrap() - c.iter().min().unwrap() < 30;
+        let main = [self.main, self.light].into_iter().find(|c| !grey(*c)).unwrap_or(CHALK);
         let bright = main[1] > 180;
         let dark = if self.dark.iter().map(|v| *v as u32).sum::<u32>() > 150 { [30, 30, 33] } else { self.dark };
         let of = |colour, rough, metal, coat| Made { colour, panel: INK, line: main, rough, metal, coat };
@@ -108,6 +111,7 @@ impl Kit {
         stuffs[SEAT as usize] = Made { panel: [72, 72, 76], ..of([48, 48, 51], 0.80, 0.0, 0.0) };
         stuffs[BRIGHT as usize] = of(if main == CHALK { [196, 160, 84] } else { main }, 0.30, 0.9, 0.0);
         stuffs[PIPE as usize] = of([196, 184, 172], 0.30, 1.0, 0.0);
+        stuffs[TUBE as usize] = of([190, 146, 84], 0.30, 0.95, 0.0);
         stuffs[COVER as usize] = of([84, 82, 80], 0.50, 0.6, 0.0);
         Coat { stuffs, letters, number: INK, cells: [LEG, PLATE, BLOOM] }
     }
@@ -117,8 +121,11 @@ impl Kit {
         let p = Paint { base: k.base, panels: [k.main, k.dark, k.dark, k.light], line: k.light, ink: [k.light, k.dark], cells: [NONE; 2], cloth: 0.0, rough: 0.5, coat: 0.0, thread: 0.0, fade: 0.0, tone: 0.0, seam: 0.0, ribs: 0.0, matt: 0.0 };
         const RUBBER: [u8; 3] = [24, 24, 25];
         match s {
-            Stuff::Jersey => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [FRONT, BACK], cloth: 1.0, rough: 0.86, fade: 0.17, tone: 0.1, seam: 0.011, ..p },
-            Stuff::Pants => Paint { ribs: 0.036, panels: [k.main, k.dark, k.dark, k.dark], cells: [LEG, LEG], cloth: 0.8, rough: 0.8, thread: 0.007, tone: 0.05, ..p },
+            Stuff::Jersey => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [FRONT, BACK], cloth: 1.0, rough: 0.86, fade: 0.40, tone: 0.06, seam: 0.026, ..p },
+            Stuff::Pants => {
+                let [cloth, blade, line] = k.legs.unwrap_or([k.base, k.main, k.light]);
+                Paint { base: cloth, line, ink: [line, k.dark], ribs: 0.036, panels: [blade, k.dark, k.dark, k.dark], cells: [LEG, LEG], cloth: 0.8, rough: 0.8, thread: 0.007, tone: 0.05, ..p }
+            }
             Stuff::Boots => Paint { base: k.boot, panels: [k.main, RUBBER, SLATE, if k.boot == COAL { SLATE } else { [150, 152, 156] }], rough: 0.42, matt: 0.8, ..p },
             Stuff::Gloves => Paint { base: k.dark, panels: [k.main, k.dark, k.dark, SLATE], cloth: 0.7, rough: 0.8, ..p },
             Stuff::Neck => Paint { base: [30, 30, 33], cloth: 0.8, rough: 0.9, ..p },

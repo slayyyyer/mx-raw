@@ -375,24 +375,33 @@ impl Body {
                 let share = step(-0.06, 0.1, t.far - a.far);
                 let arm = self.sleeve.along(&a);
                 let s = t.ring / S * 0.55; // about feet from the hips
-                // a yoke that comes to a point in the middle, and the sleeves down to past the elbow
-                let yoke = (s - 1.74 + q.x * 0.62) * 0.8;
-                let sleeve = (0.74 - arm) * 0.88 + a.ahead * 0.1;
-                let main = yoke + (sleeve - yoke) * share;
-                // a slash across the ribs and one round the forearm, with the light line that goes along each
-                let slash = |far: f32| { let d = 0.045 - far.abs(); if d < 0.0 { d * 6.0 } else { d } }; // it has a clean edge
-                let ribs = (s - 0.93 - q.x * 0.62) * 0.8;
-                let cuffs = (arm - 1.56) * 0.88 - a.ahead * 0.1;
-                let low = ribs + (cuffs - ribs) * share;
-                // but not behind the number
-                let clear = ((t.ahead - 0.25) * 0.3).max(share - 0.5);
-                let main = main.max(slash(low).min(clear));
-                let light = { let d = low + 0.083; d + d.signum() * 0.3 * step(0.02, -0.02, clear) };
+                // a yoke that ends straight across the chest and in a point between the shoulders, and the sleeves down to past the elbow
+                let front = step(-0.15, 0.25, t.ahead);
+                let edge = (1.74 - q.x * 0.62) * (1.0 - front) + (1.43 + 0.10 * q.x) * front;
+                let yoke = (s - edge) * 0.8;
+                let sleeve = (1.22 - arm) * 0.88 + a.ahead * 0.05;
+                // on the body it has a clean edge, and on the arm one that fades
+                let clean = yoke * 9.0;
+                let main = clean + (sleeve - clean) * share;
+                // one line under it
+                let on_arm = step(0.25, 0.5, share);
+                let light = (yoke + 0.034) * (1.0 - on_arm) - 0.4 * on_arm;
                 // mesh down the sides and in the crook of the arm
                 let mesh = ((t.right.abs() - 0.86) * 0.4).min((1.7 - s) * 0.8) * (1.0 - share) - share;
                 let trim = ((t.ring - 3.5 * S) * 0.03).max(-1.0) * (1.0 - share) + share * ((arm - 1.925) * 0.88);
-                let front = if t.ahead > 0.0 { [0.5 - p.x / 0.72, (1.47 - s) / 0.24 + 0.5] } else { [0.5 + p.x / 0.9, (1.12 - s) / 0.78 + 0.5] };
-                ([main, mesh, trim, light], if share > 0.5 { NO } else { [front[0], front[1]] }, t.ahead, 1.0 - 0.75 * step(1.6, 1.9, arm) * share)
+                let front = if t.ahead > 0.0 { [0.5 - p.x / 0.72, (1.56 - s) / 0.24 + 0.5] } else { [0.5 + p.x / 0.9, (1.12 - s) / 0.78 + 0.5] };
+                // the name goes down the outside of each arm. What lies between that and the other prints is far above or below them all, so none is smeared across
+                let side = p.x.signum();
+                let along = 0.5 - (arm - 0.55) * 0.88 / 0.74 * side;
+                let far = 0.5 + 9.0 * (front[1] - 0.5).signum();
+                let print = match share {
+                    x if x < 0.3 => front,
+                    x if x < 0.5 => [front[0], far],
+                    x if x < 0.9 => [0.5 + 9.0 * side, far],
+                    _ if a.right > -0.3 => [along, 0.5 - if a.right > 0.0 { a.ahead } else { a.ahead.signum() * (2.0 - a.ahead.abs()) } * 0.22 / 0.30],
+                    _ => [0.5 + 9.0 * side, 0.5 - 9.0 * a.ahead.signum()],
+                };
+                ([main, mesh, trim, light], print, if share > 0.5 { 1.0 } else { t.ahead }, 1.0 - 0.75 * step(1.6, 1.9, arm) * share)
             }
             Stuff::Pants => {
                 let (s, l) = (self.seat.by(q), self.trouser.by(q));

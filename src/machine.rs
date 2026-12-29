@@ -24,7 +24,8 @@ pub const SEAT: u8 = 8;
 pub const BRIGHT: u8 = 9; // coloured metal
 pub const PIPE: u8 = 10; // the exhaust, where it is hot
 pub const COVER: u8 = 11; // dark magnesium
-pub const STUFFS: usize = 12;
+pub const TUBE: u8 = 12; // the fork's tubes, which are bronze
+pub const STUFFS: usize = 13;
 
 pub const WHEELS: [f32; 2] = [1.16, 1.08]; // how far out the knobs reach
 
@@ -56,6 +57,14 @@ fn smooth(some: &[[f32; 2]], n: usize) -> Vec<[f32; 2]> {
     let k = some.len();
     let round: Vec<Vec2> = (0..k + 4).map(|i| Vec2::from_array(some[(i + k - 2) % k])).collect();
     through(&round, n)[2 * n..(k + 2) * n].iter().map(|p| p.to_array()).collect()
+}
+
+/// A fender's cross rows, from one side to the other: a raised middle with a sharp line to either side of it.
+fn ridged(some: &[(f32, f32, f32, f32)]) -> Vec<Vec<Vec3>> {
+    some.iter().map(|&(z, y, w, lip)| {
+        let up = 0.10 * w;
+        [(-1.0, y - lip), (-0.92, y - lip * 0.35), (-0.60, y - 0.002), (-0.46, y + up), (-0.46, y + up), (0.0, y + up + 0.006), (0.46, y + up), (0.46, y + up), (0.60, y - 0.002), (0.92, y - lip * 0.35), (1.0, y - lip)].map(|(x, y)| v(x * w, y, z)).to_vec()
+    }).collect()
 }
 
 /// The inside of a panel, which nobody painted.
@@ -143,7 +152,7 @@ fn seat(b: &mut Build) {
 
 /// A sheet laid on the side of what was made from `first` on. Seen from the side it has four corners, each up and back: two
 /// along its front and two along its rear, from below. It stands out so far.
-fn laid(b: &mut Build, first: usize, stuff: u8, [a, c, d, e]: [[f32; 2]; 4], (n, m): (usize, usize), high: f32, thick: f32) {
+fn laid(b: &mut Build, first: usize, stuff: u8, [a, c, d, e]: [[f32; 2]; 4], (n, m): (usize, usize), high: f32, thick: f32, mark: Option<Mark>) {
     let mix = |p: [f32; 2], q: [f32; 2], t: f32| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
     let net: Option<Vec<Vec<Vec3>>> = (0..=n).map(|i| {
         let t = i as f32 / n as f32;
@@ -156,7 +165,7 @@ fn laid(b: &mut Build, first: usize, stuff: u8, [a, c, d, e]: [[f32; 2]; 4], (n,
         }).collect()
     }).collect();
     let net = net.expect("a sheet lies on something all over");
-    b.little(|b| b.pressed(stuff, &net, (1, 1), thick, None));
+    b.little(|b| b.pressed(stuff, &net, (1, 1), thick, mark));
 }
 
 /// Side plastics, on the right.
@@ -167,7 +176,7 @@ fn plastics(b: &mut Build) {
         let (y, z) = (p.y, p.z);
         // a dark blade below the crease, a thin line along it, and the letters above
         let up = y - 0.93 - 0.075 * (z + 0.85);
-        let (u, w) = (0.5 - (z + 0.62) / 0.80, 0.5 - (up - 0.13) / 0.27);
+        let (u, w) = (0.5 - (z + 0.52) / 1.16, 0.5 - (y - 1.115 + 0.03 * (z + 0.52)) / 0.41);
         ([-0.055 - up, up + 0.018, z + 1.08], [u, w], 1.0)
     };
     let first = b.index.len();
@@ -175,22 +184,18 @@ fn plastics(b: &mut Build) {
     b.pressed(MAIN, &creased(&[
         &[[0.50, 0.68, -1.13], [0.57, 0.81, -1.17], [0.605, 0.94, -1.20], [0.545, 1.14, -1.20], [0.43, 1.31, -1.17]],
         &[[0.46, 0.40, -0.80], [0.56, 0.62, -0.84], [0.63, 0.91, -0.90], [0.50, 1.17, -0.93], [0.33, 1.405, -0.93]],
-        &[[0.425, 0.60, -0.37], [0.495, 0.78, -0.41], [0.535, 0.965, -0.45], [0.42, 1.18, -0.49], [0.25, 1.40, -0.53]],
+        &[[0.435, 0.70, -0.42], [0.495, 0.82, -0.43], [0.535, 0.965, -0.45], [0.42, 1.18, -0.49], [0.25, 1.40, -0.53]],
         &[[0.35, 0.86, 0.03], [0.385, 0.94, 0.02], [0.40, 1.03, 0.01], [0.345, 1.14, -0.01], [0.255, 1.275, -0.04]],
         &[[0.31, 1.0, 0.46], [0.322, 1.03, 0.46], [0.325, 1.06, 0.46], [0.312, 1.09, 0.46], [0.292, 1.125, 0.46]],
     ], &[1]), (12, 10), 0.022, Some(shroud));
     b.corner = 0.0;
-    for (at, way) in [(v(0.55, 1.115, -1.12), v(0.8, 0.55, -0.2)), (v(0.425, 0.60, -0.37), v(1.0, -0.4, 0.25)), (v(0.362, 1.045, 0.24), v(1.0, 0.05, 0.12))] { screw(b, at, way.normalize(), BRIGHT); }
+    for (at, way) in [(v(0.55, 1.115, -1.12), v(0.8, 0.55, -0.2)), (v(0.462, 0.755, -0.44), v(1.0, -0.4, 0.25)), (v(0.362, 1.045, 0.24), v(1.0, 0.05, 0.12))] { screw(b, at, way.normalize(), BRIGHT); }
     // a wing of its own over the lower half, with ribs that lead air past the knees
-    laid(b, first, DARK, [[0.50, -0.88], [0.835, -1.115], [0.80, -0.20], [0.905, -0.16]], (16, 8), 0.024, 0.016);
+    let daisy: Mark = &|p, _| ([-1.0, 9.0, -1.0], [0.5 - (p.z + 0.88) / 0.46, 0.5 - (p.y - 0.715) / 0.255], 2.0);
+    laid(b, first, DARK, [[0.50, -0.88], [0.835, -1.115], [0.86, -0.20], [0.925, -0.16]], (16, 8), 0.024, 0.016, Some(daisy));
     for f in [0.22f32, 0.44, 0.66] {
-        let (low, high) = (0.60 + 0.24 * f, 0.77 + 0.13 * f);
-        laid(b, first, DARK, [[low, -0.86 - 0.12 * f], [low + 0.024, -0.86 - 0.12 * f], [high, -0.40], [high + 0.014, -0.40]], (10, 2), 0.036, 0.010);
-    }
-    // three stripes across its rear end
-    for (k, stuff) in [DARK, WHITE, DARK].into_iter().enumerate() {
-        let z = -0.115 + k as f32 * 0.062;
-        laid(b, first, stuff, [[0.955 + 0.012 * k as f32, z - 0.045], [1.16, z + 0.045], [0.955 + 0.012 * k as f32, z - 0.005], [1.16, z + 0.085]], (3, 8), 0.0125, 0.004);
+        let (low, high) = (0.66 + 0.21 * f, 0.81 + 0.10 * f);
+        laid(b, first, DARK, [[low, -0.86 - 0.12 * f], [low + 0.024, -0.86 - 0.12 * f], [high, -0.40], [high + 0.014, -0.40]], (10, 2), 0.036, 0.010, None);
     }
     // a dark scoop inside its front edge
     b.pressed(DARK, &net(&[
@@ -203,8 +208,8 @@ fn plastics(b: &mut Build) {
     }
     b.pressed(DARK, &net(&[
         &[[0.41, 0.42, -0.80], [0.45, 0.52, -0.84], [0.45, 0.70, -0.88]],
-        &[[0.375, 0.24, -0.62], [0.42, 0.42, -0.62], [0.44, 0.66, -0.62]],
-        &[[0.37, 0.50, -0.28], [0.40, 0.62, -0.30], [0.42, 0.76, -0.32]],
+        &[[0.375, 0.37, -0.64], [0.42, 0.48, -0.63], [0.44, 0.66, -0.62]],
+        &[[0.37, 0.66, -0.36], [0.40, 0.73, -0.36], [0.42, 0.82, -0.37]],
     ]), (5, 5), 0.02, None);
     // the side panel, with the number
     let plate: Mark = &|p, o| {
@@ -228,7 +233,7 @@ fn plastics(b: &mut Build) {
     for k in 0..4 {
         let z = 0.80 + k as f32 * 0.035;
         let y = 0.735 + k as f32 * 0.045;
-        laid(b, first, DARK, [[y, z], [y + 0.020, z], [y + 0.045, z + 0.15 - 0.01 * k as f32], [y + 0.065, z + 0.15 - 0.01 * k as f32]], (5, 2), 0.013, 0.006);
+        laid(b, first, DARK, [[y, z], [y + 0.020, z], [y + 0.045, z + 0.15 - 0.01 * k as f32], [y + 0.065, z + 0.15 - 0.01 * k as f32]], (5, 2), 0.013, 0.006, None);
     }
     // the box for the air behind the engine
     b.pressed(DARK, &net(&[
@@ -240,9 +245,9 @@ fn plastics(b: &mut Build) {
 
 fn rear_fender(b: &mut Build) {
     let some = [(1.85f32, 1.31f32, 0.265f32, 0.14f32), (2.2, 1.375, 0.27, 0.13), (2.6, 1.425, 0.262, 0.105), (3.0, 1.462, 0.235, 0.08), (3.28, 1.475, 0.195, 0.055), (3.42, 1.474, 0.14, 0.028), (3.485, 1.468, 0.08, 0.012), (3.51, 1.464, 0.03, 0.004)];
-    let rows: Vec<Vec<Vec3>> = some.iter().map(|(z, y, w, lip)| vec![v(-w, y - lip, *z), v(-w * 0.94, y - 0.03, *z), v(-w * 0.62, y + 0.004, *z), v(0.0, y + 0.012, *z), v(w * 0.62, y + 0.004, *z), v(w * 0.94, y - 0.03, *z), v(*w, y - lip, *z)]).collect();
+    let rows: Vec<Vec<Vec3>> = ridged(&some);
     let mark: Mark = &|p, o| if o.y < 0.2 { PLAIN } else { ([(2.5 + p.x.abs() * 1.3 - p.z) * 0.6, (2.60 + p.x.abs() * 1.3 - p.z) * 0.6, 1.0], [-9.0; 2], 0.0) };
-    b.pressed(MAIN, &rows, (7, 4), 0.02, Some(mark));
+    b.pressed(MAIN, &rows, (7, 2), 0.02, Some(mark));
 }
 
 fn frame(b: &mut Build) {
@@ -252,14 +257,14 @@ fn frame(b: &mut Build) {
     b.turned(ALLOY, place(head, column, Vec3::Z), &[[0.38, 0.085], [0.42, 0.098], [0.50, 0.092], [0.62, 0.092], [0.70, 0.098], [0.74, 0.085]], 24);
     // two beams from there down to the swingarm, and a cradle under the engine
     b.both(|b| {
-        b.beam(ALLOY, &[(v(0.055, 1.36, -1.13), [0.045, 0.13]), (v(0.17, 1.30, -0.92), [0.042, 0.13]), (v(0.262, 1.12, -0.52), [0.04, 0.115]), (v(0.295, 0.88, -0.08), [0.04, 0.10]), (v(0.30, 0.56, 0.28), [0.04, 0.10]), (v(0.30, 0.18, 0.50), [0.042, 0.115]),
+        b.beam(ALLOY, &[(v(0.055, 1.36, -1.13), [0.045, 0.13]), (v(0.17, 1.30, -0.92), [0.042, 0.135]), (v(0.262, 1.12, -0.52), [0.04, 0.128]), (v(0.295, 0.88, -0.08), [0.04, 0.122]), (v(0.30, 0.56, 0.28), [0.04, 0.128]), (v(0.30, 0.18, 0.50), [0.042, 0.145]),
             (v(0.29, -0.20, 0.56), [0.045, 0.14]), (v(0.26, -0.50, 0.50), [0.04, 0.10])], v(0.0, 0.6, 0.8), 5.0, (7, 20), None);
         b.beam(ALLOY, &[(v(0.035, 0.80, -0.95), [0.045, 0.05]), (v(0.045, 0.48, -0.82), [0.042, 0.045]), (v(0.075, 0.10, -0.72), [0.038, 0.042]), (v(0.15, -0.28, -0.70), [0.036, 0.04]), (v(0.205, -0.56, -0.60), [0.034, 0.036]), (v(0.205, -0.68, -0.34), [0.034, 0.034]), (v(0.205, -0.68, 0.10), [0.034, 0.034]), (v(0.245, -0.62, 0.36), [0.036, 0.04]), (v(0.262, -0.50, 0.52), [0.036, 0.04])],
             Vec3::X, 4.0, (6, 14), None);
         // what the seat is on
         b.beam(ALLOY, &[(v(0.27, 0.92, 0.10), [0.024, 0.04]), (v(0.25, 0.99, 0.70), [0.022, 0.034]), (v(0.26, 1.10, 1.45), [0.022, 0.034]), (v(0.238, 1.275, 2.20), [0.016, 0.03])], Vec3::Y, 4.0, (5, 12), None);
         b.beam(ALLOY, &[(v(0.29, 0.30, 0.52), [0.022, 0.03]), (v(0.285, 0.68, 1.15), [0.022, 0.03]), (v(0.255, 1.12, 1.95), [0.02, 0.028])], Vec3::Y, 4.0, (5, 12), None);
-        b.beam(ALLOY, &[(v(0.182, 1.30, -0.92), [0.040, 0.05]), (v(0.274, 1.12, -0.52), [0.040, 0.052]), (v(0.307, 0.88, -0.08), [0.040, 0.05]), (v(0.312, 0.56, 0.28), [0.040, 0.05]), (v(0.312, 0.20, 0.495), [0.040, 0.055]), (v(0.302, -0.02, 0.545), [0.036, 0.04])], v(0.0, 0.6, 0.8), 7.0, (7, 20), None);
+        b.beam(ALLOY, &[(v(0.182, 1.30, -0.92), [0.040, 0.05]), (v(0.274, 1.12, -0.52), [0.040, 0.066]), (v(0.307, 0.88, -0.08), [0.040, 0.070]), (v(0.312, 0.56, 0.28), [0.040, 0.074]), (v(0.312, 0.20, 0.495), [0.040, 0.080]), (v(0.302, -0.02, 0.545), [0.036, 0.04])], v(0.0, 0.6, 0.8), 7.0, (7, 20), None);
         round_weld(b, v(0.10, 1.335, -1.05), v(0.115, -0.06, 0.21), Vec3::X, [0.048, 0.132], 0.011);
         round_weld(b, v(0.295, 0.30, 0.55), v(-0.05, 0.4, 0.6), Vec3::X, [0.026, 0.036], 0.010);
         round_weld(b, v(0.268, 0.925, 0.13), v(0.0, 0.05, 0.6), Vec3::X, [0.028, 0.044], 0.010);
@@ -290,7 +295,7 @@ fn frame(b: &mut Build) {
     // tank and its cap
     let tank = [(-1.06f32, 1.40f32, 0.09f32, 1.0f32, 0.15f32), (-0.90, 1.475, 0.15, 0.95, 0.22), (-0.62, 1.485, 0.18, 0.95, 0.25), (-0.40, 1.44, 0.17, 0.95, 0.26), (-0.15, 1.34, 0.15, 0.95, 0.25)];
     let rows: Vec<Vec<Vec3>> = tank.iter().map(|(z, y, w, low, wide)| vec![v(-wide, *low, *z), v(-(w + wide) * 0.55, (y + low) / 2.0, *z), v(-w, y - 0.06, *z), v(0.0, *y, *z), v(*w, y - 0.06, *z), v((w + wide) * 0.55, (y + low) / 2.0, *z), v(*wide, *low, *z)]).collect();
-    b.pressed(DARK, &rows, (6, 5), 0.03, None);
+    b.pressed(CAST, &rows, (6, 5), 0.03, None);
     b.turned(BRIGHT, place(v(0.0, 1.465, -0.80), v(0.0, 1.0, -0.05), Vec3::Z), &[[0.0, 0.10], [0.035, 0.10], [0.05, 0.085], [0.052, 0.03], [0.075, 0.022]], 14);
     cable(b, &[[0.0, 1.53, -0.80], [0.0, 1.66, -0.92], [0.0, 1.66, -1.08], [0.0, 1.60, -1.10]], 0.011);
     // the shock and its spring
@@ -419,16 +424,20 @@ fn engine(b: &mut Build) {
     band(b, joint + way.normalize() * 0.02, way, 0.081);
     for z in [-0.06f32, 0.24] { let y = 0.07 + 0.36 * z; bolt(b, v(0.462, y, z), Vec3::X, 0.017); }
     b.beam(BLACK, &[(v(0.44, 0.03, -0.15), [0.012, 0.055]), (v(0.455, 0.14, 0.12), [0.012, 0.07]), (v(0.455, 0.25, 0.38), [0.012, 0.05])], Vec3::Y, 3.0, (6, 14), None);
-    b.beam(ALLOY, &[(v(0.375, 0.56, 1.66), [0.074, 0.074]), (v(0.38, 0.60, 1.77), [0.112, 0.125]), (v(0.40, 0.725, 2.15), [0.115, 0.136]), (v(0.42, 0.835, 2.49), [0.110, 0.125])], Vec3::Y, 2.6, (5, 24), Some(&|p, _| ([-1.0, p.z - 1.92, 1.0], [-9.0; 2], 0.0)));
-    let end = place(v(0.42, 0.832, 2.48), v(0.04, 0.31, 1.0), Vec3::Y);
-    b.turned(BLACK, end, &[[-0.035, 0.100], [-0.035, 0.122], [0.0, 0.122], [0.06, 0.112], [0.13, 0.075], [0.15, 0.055], [0.15, 0.042], [0.05, 0.040]], 32);
-    // rivets round either end, and the strap it hangs on
-    for k in 0..12 {
-        let a = k as f32 / 12.0 * std::f32::consts::TAU;
-        let out = end.transform_vector3(v(a.cos(), 0.0, a.sin()));
-        b.turned(STEEL, place(end.transform_point3(v(a.cos() * 0.120, -0.017, a.sin() * 0.120)), out, Vec3::Y), &[[0.0, 0.009], [0.004, 0.007], [0.006, 0.003]], 8);
+    b.beam(ALLOY, &[(v(0.375, 0.56, 1.66), [0.074, 0.074]), (v(0.382, 0.598, 1.78), [0.112, 0.140]), (v(0.392, 0.665, 1.97), [0.122, 0.168]), (v(0.405, 0.733, 2.18), [0.125, 0.174]), (v(0.413, 0.797, 2.37), [0.122, 0.168])], Vec3::Y, 3.6, (5, 24), Some(&|p, _| ([-1.0, p.z - 2.22, 1.0], [-9.0; 2], 0.0)));
+    let end = place(v(0.413, 0.797, 2.37), v(0.04, 0.33, 1.0), Vec3::Y);
+    // its end is drawn in to a hole a hand wide
+    b.beam(BLACK, &[(-0.035f32, [0.128f32, 0.174f32]), (0.02, [0.128, 0.174]), (0.07, [0.118, 0.155]), (0.14, [0.085, 0.100])].map(|(y, r)| (end.transform_point3(v(0.0, y, 0.0)), r)), Vec3::Y, 3.6, (5, 32), None);
+    b.turned(STEEL, end, &[[0.10, 0.030], [0.10, 0.066], [0.165, 0.066], [0.165, 0.058], [0.10, 0.056]], 28);
+    // rivets round it, and the strap it hangs on
+    for k in 0..14 {
+        let (s, c) = ((k as f32 + 0.5) / 14.0 * std::f32::consts::TAU).sin_cos();
+        let round = |a: f32| a.signum() * a.abs().powf(2.0 / 3.6);
+        let (x, y) = (0.128 * round(c), 0.174 * round(s));
+        let out = v(c.signum() * (x / 0.128).abs().powf(2.6) / 0.128, 0.0, s.signum() * (y / 0.174).abs().powf(2.6) / 0.174).normalize();
+        b.turned(STEEL, place(end.transform_point3(v(x, -0.012, y)), end.transform_vector3(out), Vec3::Y), &[[0.0, 0.009], [0.004, 0.007], [0.006, 0.003]], 8);
     }
-    b.beam(BLACK, &[(v(0.396, 0.700, 2.075), [0.121, 0.142]), (v(0.3995, 0.716, 2.125), [0.121, 0.142])], Vec3::Y, 2.6, (2, 28), None);
+    b.beam(BLACK, &[(v(0.3985, 0.700, 2.075), [0.130, 0.179]), (v(0.4015, 0.716, 2.125), [0.131, 0.180])], Vec3::Y, 3.6, (2, 28), None);
     b.beam(BLACK, &[(v(0.34, 0.85, 2.10), [0.014, 0.03]), (v(0.275, 1.05, 2.02), [0.012, 0.028]), (v(0.25, 1.20, 1.98), [0.012, 0.03])], Vec3::Z, 4.0, (4, 10), None);
     bolt(b, v(0.30, 1.04, 2.02), Vec3::X, 0.02);
     // what the right foot pushes: a small pump, what it drinks from, and its hose
@@ -460,7 +469,7 @@ fn upper(b: &mut Build) {
     let way = fork(0.0, 1.0, 0.0);
     b.both(|b| {
         let on = |along: f32| place(fork(LEG, along, LIES[0]), way, Vec3::Z);
-        b.turned(BLACK, on(0.0), &[[-0.80, 0.088], [-0.795, 0.102], [-0.70, 0.104], [-0.69, 0.097], [0.22, 0.099], [0.44, 0.102], [0.70, 0.099], [0.86, 0.097], [0.87, 0.085], [0.89, 0.085], [0.895, 0.05], [0.875, 0.045]], 28);
+        b.turned(TUBE, on(0.0), &[[-0.80, 0.088], [-0.795, 0.102], [-0.70, 0.104], [-0.69, 0.097], [0.22, 0.099], [0.44, 0.102], [0.70, 0.099], [0.86, 0.097], [0.87, 0.085], [0.89, 0.085], [0.895, 0.05], [0.875, 0.045]], 28);
         b.turned(BRIGHT, on(0.862), &[[0.0, 0.088], [0.02, 0.088], [0.03, 0.075]], 24);
         b.turned(STEEL, on(0.89), &[[0.0, 0.035], [0.02, 0.035], [0.025, 0.02]], 6);
         // the seal at its end, and a ring that says how far it went
@@ -521,19 +530,21 @@ fn upper(b: &mut Build) {
     // a pad on the bars
     b.beam(MAIN, &[(v(-0.21, 0.975, 0.43), [0.06, 0.035]), (v(-0.17, 0.985, 0.43), [0.085, 0.05]), (v(0.17, 0.985, 0.43), [0.085, 0.05]), (v(0.21, 0.975, 0.43), [0.06, 0.035])], Vec3::Y, 4.0, (5, 20), Some(&|p, o| ([p.x.abs() - 0.145, 9.0, 1.0], [0.5 + p.x / 0.33, 0.5 + (p.z - 0.425) / 0.115], if o.y > 0.3 { 1.0 } else { 0.0 })));
     // the plate with the number: how far along the fork, how far ahead at the middle and the sides, how wide
-    let some = [(0.17f32, 0.25f32, 0.20f32, 0.12f32), (0.25, 0.30, 0.19, 0.22), (0.42, 0.325, 0.18, 0.345), (0.42, 0.325, 0.18, 0.345), (0.80, 0.30, 0.15, 0.375), (0.80, 0.30, 0.15, 0.375), (1.03, 0.235, 0.14, 0.26)];
+    let some = [(0.17f32, 0.255f32, 0.20f32, 0.17f32), (0.27, 0.295, 0.19, 0.235), (0.45, 0.325, 0.17, 0.29), (0.63, 0.328, 0.155, 0.318), (0.82, 0.305, 0.145, 0.335), (0.96, 0.265, 0.14, 0.31), (1.04, 0.23, 0.14, 0.27)];
     let rows: Vec<Vec<Vec3>> = some.iter().map(|(a, m, s, w)| vec![fork(-w, *a, *s), fork(-w * 0.66, *a, m - 0.012), fork(-w * 0.66, *a, m - 0.012), fork(0.0, *a, *m), fork(w * 0.66, *a, m - 0.012), fork(w * 0.66, *a, m - 0.012), fork(*w, *a, *s)]).collect();
     let plate: Mark = &|p, o| {
         if o.z > -0.2 { return PLAIN; }
         let along = p.dot(fork(0.0, 1.0, 0.0));
         ([(0.20 - along).max(along - 0.985 + p.x.abs() * 0.25), along - 0.235, 1.0], [0.5 - p.x / 0.64, 0.5 - (along - 0.60) / 0.58], -1.0)
     };
-    b.pressed(WHITE, &rows, (6, 6), 0.022, Some(plate));
+    b.corner = 0.09;
+    b.pressed(WHITE, &rows, (9, 6), 0.022, Some(plate));
+    b.corner = 0.0;
     // the front fender: how high it is at the middle, how wide, and how far down its lips go
     let some = [(-1.91f32, -0.085f32, 0.03f32, 0.004f32), (-1.875, -0.062, 0.09, 0.012), (-1.78, -0.005, 0.14, 0.024), (-1.62, 0.08, 0.185, 0.036), (-1.42, 0.165, 0.215, 0.05), (-1.08, 0.275, 0.25, 0.065), (-0.72, 0.358, 0.265, 0.085), (-0.38, 0.375, 0.24, 0.08), (-0.10, 0.31, 0.20, 0.05), (0.14, 0.198, 0.19, 0.035), (0.32, 0.06, 0.18, 0.03)];
-    let rows: Vec<Vec<Vec3>> = some.iter().map(|(z, y, w, lip)| vec![v(-w, y - lip, *z), v(-w * 0.92, y - lip * 0.35, *z), v(-w * 0.5, *y, *z), v(0.0, y + 0.018, *z), v(w * 0.5, *y, *z), v(w * 0.92, y - lip * 0.35, *z), v(*w, y - lip, *z)]).collect();
+    let rows: Vec<Vec<Vec3>> = ridged(&some);
     let mark: Mark = &|p, o| if o.y < 0.2 { PLAIN } else { ([(p.z + 0.62 - p.x.abs() * 1.4) * 0.6, (p.z + 0.72 - p.x.abs() * 1.4) * 0.6, 1.0], [0.5 + p.x / 0.40, 0.5 + (p.z + 1.22) / 0.222], 2.0) };
-    b.pressed(MAIN, &rows, (6, 4), 0.02, Some(mark));
+    b.pressed(MAIN, &rows, (6, 2), 0.02, Some(mark));
     // hoses and cables
     cable(b, &[[0.80, 1.13, 0.545], [0.72, 1.14, 0.46], [0.52, 1.08, 0.31], [0.30, 0.90, 0.18], [-0.05, 0.62, 0.02], [-0.30, 0.25, -0.02], [-0.40, -0.10, -0.12], [-0.43, -0.45, -0.28]], 0.013);
     cable(b, &[[-0.80, 1.13, 0.545], [-0.72, 1.12, 0.45], [-0.50, 1.0, 0.30], [-0.27, 0.78, 0.26], [-0.22, 0.52, 0.44], [-0.25, 0.30, 0.62], [-0.24, -0.05, 0.80]], 0.012);

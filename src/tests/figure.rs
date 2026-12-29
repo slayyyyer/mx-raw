@@ -86,15 +86,55 @@ fn prints_can_be_read_from_outside() {
     for who in [Who::Man, Who::Woman] {
         // from in front of the rider their right hand is on the left, and from behind it is on the right
         let j = of(who, Stuff::Jersey);
-        let some = |front: bool| j.points.iter().filter(move |q| (q.face > 0.5) == front && q.face.abs() > 0.5 && q.print.iter().all(|v| (0.0..1.0).contains(v)));
+        let some = |front: bool| j.points.iter().filter(move |q| (q.face > 0.5) == front && q.face.abs() > 0.5 && q.at.x.abs() < 0.45 && q.print.iter().all(|v| (0.0..1.0).contains(v)));
         assert!(some(true).count() > 0 && some(false).count() > 0);
         // square feet of cloth that is printed on
         let area = |front: bool| j.index.chunks_exact(3).map(|t| [0, 1, 2].map(|k| &j.points[t[k] as usize]))
-            .filter(|t| t.iter().all(|q| (q.face > 0.0) == front && q.face.abs() > 0.15 && q.print.iter().all(|v| (0.0..1.0).contains(v))))
+            .filter(|t| t.iter().all(|q| (q.face > 0.0) == front && q.face.abs() > 0.15 && q.at.x.abs() < 0.45 && q.print.iter().all(|v| (0.0..1.0).contains(v))))
             .map(|[a, b, c]| (b.at - a.at).cross(c.at - a.at).length() / 2.0).sum::<f32>();
         assert!((0.11..0.17).contains(&area(true)) && (0.6..0.8).contains(&area(false)), "{} in front, {} behind", area(true), area(false));
         assert!(some(true).filter(|q| q.at.x.abs() > 0.1).all(|q| (q.print[0] < 0.5) == (q.at.x > 0.0)));
         assert!(some(false).filter(|q| q.at.x.abs() > 0.1).all(|q| (q.print[0] > 0.5) == (q.at.x > 0.0)));
+    }
+}
+
+#[test]
+fn no_print_is_a_mirror_image_or_smeared() {
+    for who in [Who::Man, Who::Woman] {
+        for s in [Stuff::Jersey, Stuff::Pants] {
+            let g = of(who, s);
+            for side in [-1.0, 1.0] {
+                let (mut right, mut wrong, mut all, mut smeared) = (0.0, 0.0, 0.0, 0.0);
+                for t in g.index.chunks_exact(3) {
+                    let [a, b, c] = [0, 1, 2].map(|k| &g.points[t[k] as usize]);
+                    if ![a, b, c].iter().all(|q| q.at.x * side > 0.0 && q.face.abs() > 0.15) { continue; } // nothing is printed on the flanks
+                    // how much of a triangle has letters on it, and whether they are pulled far apart there
+                    let across = |k: usize| { let u = [a, b, c].map(|q| q.print[k]); u.into_iter().fold(f32::MIN, f32::max) - u.into_iter().fold(f32::MAX, f32::min) };
+                    let inked = (0..210).map(|n| { let row = (((8 * n + 1) as f32).sqrt() as usize - 1) / 2; (row, n - row * (row + 1) / 2) }).filter(|&(row, k)| {
+                        let (x, y) = ((row - k) as f32 / 19.0, k as f32 / 19.0);
+                        let at = |k: usize| a.print[k] * (1.0 - x - y) + b.print[k] * x + c.print[k] * y;
+                        (0.07..0.93).contains(&at(0)) && (0.25..0.75).contains(&at(1))
+                    }).count() as f32 / 210.0;
+                    let area = inked * (b.at - a.at).cross(c.at - a.at).length() / 2.0;
+                    all += area;
+                    if across(0) > 0.6 || across(1) > 0.9 { smeared += area; }
+                    if ![a, b, c].iter().all(|q| q.print.iter().all(|v| (0.0..1.0).contains(v))) { continue; }
+                    let (p, q) = ([b.print[0] - a.print[0], b.print[1] - a.print[1]], [c.print[0] - a.print[0], c.print[1] - a.print[1]]);
+                    // to the right across what is up on it is out of the cloth
+                    let turn = -(p[0] * q[1] - p[1] * q[0]) * (b.at - a.at).cross(c.at - a.at).dot(a.out);
+                    if turn > 0.0 { right += turn } else { wrong -= turn }
+                }
+                assert!(s == Stuff::Pants || smeared < 0.001 * all, "{who:?} {side}: {smeared} of {all} smeared");
+                assert!(right > 0.0 && wrong < 0.03 * right, "{who:?} {s:?} {side}: {right} right, {wrong} wrong");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_line_across_the_chest_is_not_on_the_arms() {
+    for who in [Who::Man, Who::Woman] {
+        assert!(of(who, Stuff::Jersey).points.iter().filter(|q| q.at.x.abs() > 0.95).all(|q| q.panels[3] < -0.1), "{who:?}");
     }
 }
 
