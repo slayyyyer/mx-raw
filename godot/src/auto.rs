@@ -1,7 +1,7 @@
 //! A simple rider for measuring: points the stick along the lap and keeps to a speed.
 use glam::{DVec2, DVec3};
-use rutline::bike::Controls;
-use rutline::ride::Ride;
+use mx_raw::bike::Controls;
+use mx_raw::ride::Ride;
 
 pub fn controls(r: &Ride, speed: f64) -> Controls {
     let (at, v) = (DVec2::new(r.bike.at.x, r.bike.at.z), r.bike.go.length());
@@ -15,7 +15,7 @@ pub fn controls(r: &Ride, speed: f64) -> Controls {
 }
 
 /// Where a ride at sixty pictures a second ends, to every digit there is.
-pub fn check(p: &mut rutline::play::Play, seconds: f64) -> String {
+pub fn check(p: &mut mx_raw::play::Play, seconds: f64) -> String {
     p.still = false;
     let mut dug = 0;
     for _ in 0..(seconds * 60.0) as usize {

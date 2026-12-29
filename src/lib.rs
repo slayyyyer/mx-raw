@@ -1,4 +1,4 @@
-//! Rutline: a motocross game that reads MX Simulator's own files.
+//! MX Raw: a motocross game that reads MX Simulator's own files.
 pub mod bike;
 pub mod bind;
 pub mod config;

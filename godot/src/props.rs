@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use godot::classes::{MeshInstance3D, Node3D, ShaderMaterial, Texture2D};
 use glam::Vec3;
 use godot::prelude::*;
-use rutline::jm::Corner;
-use rutline::props::{Face, Props};
+use mx_raw::jm::Corner;
+use mx_raw::props::{Face, Props};
 use std::ops::Range;
 
 use crate::make::{Full, linear, look, mesh};

@@ -1,12 +1,12 @@
-//! Turns what Rutline reads into what Godot draws.
+//! Turns what MX Raw reads into what Godot draws.
 use glam::{DAffine3, DVec3};
 use godot::classes::image::Format;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
 use godot::classes::{ArrayMesh, Image, ImageTexture, Shader, ShaderMaterial, Texture2D};
 use godot::prelude::*;
 use rayon::prelude::*;
-use rutline::jm::Corner;
-use rutline::track::Pic;
+use mx_raw::jm::Corner;
+use mx_raw::track::Pic;
 
 pub fn v3(v: DVec3) -> Vector3 {
     Vector3::new(v.x as f32, v.y as f32, v.z as f32)

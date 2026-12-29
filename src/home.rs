@@ -1,6 +1,6 @@
 //! The game's own folder, with settings, setups and laps in the simulator's formats. Where it has none of its own it
 //! reads the simulator's; it never writes there.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -19,9 +19,17 @@ pub struct Home {
     pub files: Arc<Files>,
 }
 
-/// Where Windows keeps saved games.
+/// The game's own folder, where Windows keeps saved games.
 pub fn usual() -> PathBuf {
-    std::env::var_os("RUTLINE_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Saved Games").join("Rutline"))
+    let games = || PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Saved Games");
+    std::env::var_os("MX_RAW_HOME").map(PathBuf::from).unwrap_or_else(|| settled(&games()))
+}
+
+/// The folder among the saved games. One from when the game was called Rutline moves there, with all that is in it.
+fn settled(games: &Path) -> PathBuf {
+    let (new, old) = (games.join("MX Raw"), games.join("Rutline"));
+    if !new.exists() && old.is_dir() && std::fs::rename(&old, &new).is_err() { return old; }
+    new
 }
 
 /// Whether a file or folder can be called that.

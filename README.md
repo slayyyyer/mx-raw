@@ -1,21 +1,21 @@
-# Rutline
+# MX Raw
 
 A motocross game for Windows that rides the tracks, bikes, gear and setups you have for MX Simulator, with the controls you already use.
 
-It needs MX Simulator installed in its usual place. It reads the simulator's files where they are, contains none of them, and never writes to the simulator's folders. Rutline is not made or supported by the makers of MX Simulator.
+It needs MX Simulator installed in its usual place. It reads the simulator's files where they are, contains none of them, and never writes to the simulator's folders. MX Raw is not made or supported by the makers of MX Simulator.
 
 ## Start
 
-You need [Rust](https://rustup.rs) and [Godot 4.8](https://godotengine.org/download/archive/4.8-stable/), the standard version for Windows. Godot is only unpacked, into a folder `godot-4.8` inside this one or beside it. `RUTLINE_GODOT` can name its program anywhere else.
+You need [Rust](https://rustup.rs) and [Godot 4.8](https://godotengine.org/download/archive/4.8-stable/), the standard version for Windows. Godot is only unpacked, into a folder `godot-4.8` inside this one or beside it. `MX_RAW_GODOT` can name its program anywhere else.
 
 ```powershell
 cargo build --release
 ```
 
-The first build takes some minutes. Then start `target\release\rutline.exe` and pick a track from the list, or go straight to one by its folder name:
+The first build takes some minutes. Then start `target\release\mx-raw.exe` and pick a track from the list, or go straight to one by its folder name:
 
 ```powershell
-target\release\rutline.exe --track BakerHills
+target\release\mx-raw.exe --track BakerHills
 ```
 
 The program has to stay where it is, because it uses the `game` folder and Godot.
@@ -42,7 +42,7 @@ The simulator's keys for recordings have work here too:
 
 ## Where things are kept
 
-The game's own folder is `Saved Games\Rutline`; set `RUTLINE_HOME` to have it elsewhere. Everything in it but the falls is in the simulator's formats:
+The game's own folder is `Saved Games\MX Raw`; set `MX_RAW_HOME` to have it elsewhere. A folder `Rutline` there, as the game was called first, becomes this one at the next start. Everything in it but the falls is in the simulator's formats:
 
 - `config`: taken from the simulator on the first start, without your registration key. After that each game has its own. "Take the simulator's settings again" on the Setups page copies it anew.
 - `setups\`: setups saved here. The list shows the simulator's as well.
@@ -166,7 +166,7 @@ Where things are:
 - `godot`: what joins that to Godot, as a library Godot loads.
 - `game`: the Godot project, with the scene and the shaders.
 
-Three tools, run with `cargo run -p rutline --example NAME --`, use the simulator's config and laps:
+Three tools, run with `cargo run -p mx-raw --example NAME --`, use the simulator's config and laps:
 
 - `compare` makes the table above
 - `crash` rides your last falls again with the same controls on the same ground, and tells how each came about. A setting given to it shows whether that would have changed anything
@@ -178,7 +178,7 @@ For measuring and for pictures, the game itself takes more after `--`:
 godot --path game -- BakerHills auto bench=10
 ```
 
-`auto` rides by itself (`pace=60` at that many feet a second instead of 32), `bench=SECONDS` times it, `check=SECONDS` prints where a ride at a fixed pace ends, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round,dust,mud` leaves parts out, `eyes` is the rider's view, `ghost` keeps the lap to beat a little ahead, `page=NAME` opens a page of the menu, and `shots=FOLDER at=1.5,6` saves pictures. With `bench`, `check` or `shots` nothing is kept. `cargo run --release -p rutline-godot --example native -- BakerHills 60` is the same ride as `check=60` without Godot.
+`auto` rides by itself (`pace=60` at that many feet a second instead of 32), `bench=SECONDS` times it, `check=SECONDS` prints where a ride at a fixed pace ends, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round,dust,mud` leaves parts out, `eyes` is the rider's view, `ghost` keeps the lap to beat a little ahead, `page=NAME` opens a page of the menu, and `shots=FOLDER at=1.5,6` saves pictures. With `bench`, `check` or `shots` nothing is kept. `cargo run --release -p mx-raw-godot --example native -- BakerHills 60` is the same ride as `check=60` without Godot.
 
 The game began as the track viewer of [mx-track-builder](https://github.com/slayyyyer/mx-track-builder).
 

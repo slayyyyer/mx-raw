@@ -1,7 +1,7 @@
 use super::*;
 
 fn folder(name: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("rutline_start_{name}_{}", std::process::id()));
+    let p = std::env::temp_dir().join(format!("mx_raw_start_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
     p
@@ -17,8 +17,8 @@ fn put(p: PathBuf) -> PathBuf {
 fn the_games_folder_is_found_from_where_the_program_lies() {
     let p = folder("root");
     put(p.join("own/game/project.godot"));
-    assert_eq!(root(&p.join("own/target/release/rutline.exe")), Some(p.join("own")));
-    assert_eq!(root(&p.join("other/rutline.exe")), None);
+    assert_eq!(root(&p.join("own/target/release/mx-raw.exe")), Some(p.join("own")));
+    assert_eq!(root(&p.join("other/mx-raw.exe")), None);
     std::fs::remove_dir_all(p).unwrap();
 }
 

@@ -6,7 +6,7 @@ struct Tmp(PathBuf);
 
 impl Tmp {
     fn new(name: &str) -> Tmp {
-        let p = std::env::temp_dir().join(format!("rutline-home-{}-{name}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("mx-raw-home-{}-{name}", std::process::id()));
         drop(std::fs::remove_dir_all(&p));
         std::fs::create_dir_all(p.join("sim/setups")).unwrap();
         std::fs::create_dir_all(p.join("sim/Track")).unwrap();
@@ -161,4 +161,22 @@ fn it_remembers_whether_it_filled_the_screen() {
     assert!(t.home().full());
     h.keep_full(false).unwrap();
     assert!(!t.home().full());
+}
+
+#[test]
+fn what_was_saved_under_the_old_name_comes_along() {
+    let t = Tmp::new("renamed");
+    let (old, new) = (t.0.join("Rutline"), t.0.join("MX Raw"));
+    assert_eq!(settled(&t.0), new, "with nothing there yet it is simply the new one");
+    assert!(!new.exists());
+    std::fs::create_dir_all(old.join("crashes")).unwrap();
+    std::fs::write(old.join("config"), "a").unwrap();
+    std::fs::write(old.join("crashes/last.ride"), "b").unwrap();
+    assert_eq!(settled(&t.0), new);
+    assert!(!old.exists() && std::fs::read(new.join("config")).unwrap() == b"a" && std::fs::read(new.join("crashes/last.ride")).unwrap() == b"b");
+    // and what is there already is never replaced
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("config"), "c").unwrap();
+    assert_eq!(settled(&t.0), new);
+    assert!(old.join("config").exists() && std::fs::read(new.join("config")).unwrap() == b"a");
 }

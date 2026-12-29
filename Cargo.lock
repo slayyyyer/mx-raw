@@ -410,6 +410,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "mx-raw"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "egui",
+ "flate2",
+ "glam 0.29.3",
+ "image",
+ "rayon",
+ "regex",
+ "windows",
+]
+
+[[package]]
+name = "mx-raw-godot"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "glam 0.29.3",
+ "godot",
+ "image",
+ "mx-raw",
+ "rayon",
+]
+
+[[package]]
 name = "nanoserde"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -595,32 +621,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "rutline"
-version = "0.1.0"
-dependencies = [
- "bytemuck",
- "egui",
- "flate2",
- "glam 0.29.3",
- "image",
- "rayon",
- "regex",
- "windows",
-]
-
-[[package]]
-name = "rutline-godot"
-version = "0.1.0"
-dependencies = [
- "egui",
- "glam 0.29.3",
- "godot",
- "image",
- "rayon",
- "rutline",
-]
 
 [[package]]
 name = "scopeguard"

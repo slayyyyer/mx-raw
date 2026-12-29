@@ -16,7 +16,8 @@ const LONG: f64 = 300.0; // and so many seconds of it
 const FEW: f64 = 10.0; // seconds, below which a ride is not worth keeping
 const SAVES: f64 = 30.0; // which are given out this often
 const BEFORE: f64 = 1.5; // seconds in which something went wrong
-const HEAD: &str = "rutline crash 1";
+const HEAD: &str = "mx raw crash 1";
+const OLD: &str = "rutline crash 1"; // as the game was called first
 const WIDE: usize = 58;
 
 /// One step: the controls in it, and the bike before it.
@@ -217,7 +218,7 @@ impl Crash {
             rest = &rest[end + 1..];
         }
         let nums = |l: &str| l.split(' ').map(|w| w.parse::<f64>().ok()).collect::<Option<Vec<f64>>>();
-        let (Some(&[knock, yank, over, lying]), Some(&[steps, ground]), HEAD) = (nums(&lines[5]).as_deref(), nums(&lines[6]).as_deref(), &lines[0][..]) else { return Err(no()) };
+        let (Some(&[knock, yank, over, lying]), Some(&[steps, ground]), HEAD | OLD) = (nums(&lines[5]).as_deref(), nums(&lines[6]).as_deref(), &lines[0][..]) else { return Err(no()) };
         let (steps, ground) = ((steps as usize).min(100_000), (ground as usize).min(10_000_000));
         let mut all = vec![];
         flate2::read::ZlibDecoder::new(rest).take((steps * WIDE * 8 + ground * 12) as u64).read_to_end(&mut all).map_err(|e| e.to_string())?;

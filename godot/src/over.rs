@@ -1,4 +1,4 @@
-//! The menu and the display over a ride: Rutline's own, laid out by egui and painted by Godot's 2D drawing.
+//! The menu and the display over a ride: MX Raw's own, laid out by egui and painted by Godot's 2D drawing.
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -11,7 +11,7 @@ use godot::classes::rendering_server::CanvasItemTextureFilter as Filter;
 use godot::classes::{CanvasItemMaterial, DisplayServer, ImageTexture, InputEvent, InputEventKey, InputEventMouse, InputEventMouseButton, RenderingServer};
 use godot::global::MouseButton;
 use godot::prelude::*;
-use rutline::ui;
+use mx_raw::ui;
 
 use crate::keys::meant;
 use crate::make::image;

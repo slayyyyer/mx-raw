@@ -20,14 +20,14 @@ use godot::classes::{Camera3D, CanvasLayer, DisplayServer, Engine as Machine, IN
 use godot::global::Key;
 use godot::prelude::*;
 use rayon::prelude::*;
-use rutline::bind::{Binding, Input as Pressed};
-use rutline::config::{known, Config, Kind};
-use rutline::files::{installed, Files};
-use rutline::hands::{Hands, Pads, Thumb, Wait};
-use rutline::home::{usual, Home};
-use rutline::look::{bikes, stem, wearable};
-use rutline::sound::Sound;
-use rutline::ui::{self, Ask, Gear, Known, Menu, Row};
+use mx_raw::bind::{Binding, Input as Pressed};
+use mx_raw::config::{known, Config, Kind};
+use mx_raw::files::{installed, Files};
+use mx_raw::hands::{Hands, Pads, Thumb, Wait};
+use mx_raw::home::{usual, Home};
+use mx_raw::look::{bikes, stem, wearable};
+use mx_raw::sound::Sound;
+use mx_raw::ui::{self, Ask, Gear, Known, Menu, Row};
 
 use crate::auto;
 use crate::keys::name;
@@ -61,7 +61,7 @@ struct Spent {
 
 #[derive(GodotClass)]
 #[class(base = Node3D)]
-struct Rutline {
+struct MxRaw {
     base: Base<Node3D>,
     asked: HashMap<String, String>,
     tell: Sender<Got>,
@@ -101,14 +101,14 @@ struct Rutline {
 }
 
 #[godot_api]
-impl INode3D for Rutline {
+impl INode3D for MxRaw {
     fn init(base: Base<Node3D>) -> Self {
         let asked = Os::singleton().get_cmdline_user_args().as_slice().iter().map(|a| {
             let a = a.to_string();
             a.split_once('=').map_or((a.clone(), String::new()), |(k, v)| (k.into(), v.into()))
         }).collect();
         let (config, (tell, coming)) = (Config::default(), channel());
-        Rutline {
+        MxRaw {
             base, asked, tell, coming, first: None, home: None, gone: false, hands: Hands::new(&config), config, changed: None, undressed: None, looks: 0, menu: Menu::default(), open: true, tracks: vec![], setups: vec![],
             bikes: vec![], gear: Gear::default(), missing: vec![], scene: None, loading: None, over: None, pads: Pads::default(), thumb: Thumb::default(), keys: HashSet::new(), was: Pressed::default(), wait: None, sound: None,
             started: Instant::now(), last: Instant::now(), slow: 1.0 / 60.0, note: (String::new(), 0.0), front: false, shot: false, spent: Spent::default(), shots: vec![],
@@ -194,7 +194,7 @@ impl INode3D for Rutline {
     }
 }
 
-impl Rutline {
+impl MxRaw {
     fn asks(&self, what: &str) -> bool {
         self.asked.contains_key(what)
     }
@@ -333,7 +333,7 @@ impl Rutline {
             Got::None => self.gone = true,
             Got::Home(home) => {
                 // by now Godot has given the window its own title, which says that this is its program for building games
-                DisplayServer::singleton().window_set_title("Rutline");
+                DisplayServer::singleton().window_set_title("MX Raw");
                 self.config = home.config();
                 self.setups = home.setups();
                 if !self.measured() && home.full() { self.fill(true); }
@@ -487,9 +487,9 @@ impl Rutline {
             if let Some(name) = &self.loading {
                 ui::loading(ctx, self.tracks.iter().find(|t| t.name == *name).map_or(name, |t| &t.title), "Loading the track");
             } else if self.gone {
-                ui::loading(ctx, "Rutline", "MX Simulator was not found. Rutline rides its tracks and bikes, so install it first.");
+                ui::loading(ctx, "MX Raw", "MX Simulator was not found. MX Raw rides its tracks and bikes, so install it first.");
             } else if self.home.is_none() {
-                ui::loading(ctx, "Rutline", "Looking through your tracks and gear");
+                ui::loading(ctx, "MX Raw", "Looking through your tracks and gear");
             } else if self.open {
                 let riding = self.scene.as_ref().map(|s| s.track.name.as_str());
                 let known = Known { tracks: &self.tracks, setups: &self.setups, bikes: &self.bikes, gear: &self.gear, missing: &self.missing, riding };

@@ -519,7 +519,7 @@ pub fn menu(ctx: &Context, m: &mut Menu, c: &mut Config, k: &Known) -> Vec<Ask> 
     CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
         let mut y = all.top() + 22.0;
         let p = ui.painter();
-        p.text(pos2(all.left() + EDGE, y), Align2::LEFT_TOP, "Rutline", font("wide", 25.0), INK);
+        p.text(pos2(all.left() + EDGE, y), Align2::LEFT_TOP, "MX Raw", font("wide", 25.0), INK);
         y += 50.0;
         let side = |y: f32, high: f32| Rect::from_min_size(pos2(all.left() + EDGE, y), vec2(SIDE - EDGE, high));
         if k.riding.is_some() {

@@ -6,7 +6,7 @@ struct Tmp(PathBuf);
 
 impl Tmp {
     fn new(name: &str) -> Tmp {
-        let p = std::env::temp_dir().join(format!("rutline-{}-{name}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("mx-raw-{}-{name}", std::process::id()));
         drop(std::fs::remove_dir_all(&p));
         std::fs::create_dir_all(p.join("own")).unwrap();
         std::fs::create_dir_all(p.join("game")).unwrap();

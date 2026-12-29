@@ -86,11 +86,15 @@ fn what_is_no_recording_is_refused() {
     let mut k = Recorder::default();
     (0..9).for_each(|_| k.step(&r.bike, &Controls::default()));
     let whole = k.crash("crf450", Why::default(), &r.ground).write();
+    // those from before the game had its name are read as well
+    assert!(whole.starts_with(b"mx raw crash 1\n"));
+    let older = [&b"rutline crash 1"[..], &whole[b"mx raw crash 1".len()..]].concat();
+    assert_eq!(Crash::read(&older).unwrap(), Crash::read(&whole).unwrap());
     assert!(Crash::read(&whole).is_ok());
     for cut in [0, 5, 30, whole.len() - 20] {
         assert!(Crash::read(&whole[..cut]).is_err(), "{cut}");
     }
-    assert!(Crash::read(b"rutline crash 1\na\nb\n\nc\n1 2 3 4\n9999999999 1\nxxxx").is_err());
+    assert!(Crash::read(b"mx raw crash 1\na\nb\n\nc\n1 2 3 4\n9999999999 1\nxxxx").is_err());
 }
 
 #[test]

@@ -3,7 +3,7 @@ members = ["godot"]
 default-members = [".", "godot"]
 
 [package]
-name = "rutline"
+name = "mx-raw"
 version = "0.1.0"
 edition = "2021"
 license-file = "LICENSE"

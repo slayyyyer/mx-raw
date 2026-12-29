@@ -1,7 +1,7 @@
 //! Makes round what a model of few triangles means to be round. Every triangle becomes sixteen, and the new corners go
 //! out to where the surface curves by its own directions. Sharp edges and flat faces stay as they are.
 use glam::Vec3;
-use rutline::jm::{Corner, Mesh};
+use mx_raw::jm::{Corner, Mesh};
 use std::collections::HashMap;
 
 type At = [u32; 3];
