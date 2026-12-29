@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use rutline::spray::Speck;
 use rutline::jm::Mesh;
 use rutline::look::{Look, Part, Piece};
-use rutline::pose::{Pose, BONES, FRAME, FRONT, REAR};
+use rutline::pose::{bone, Pose, BONES, FRAME, FRONT, REAR};
 use rutline::track::Camera;
 
 use crate::make::{look, mesh, placed, surface, v3, Bent, Full};
@@ -79,7 +79,7 @@ pub struct Rider {
 /// The four bones that move each corner most.
 fn bent(m: &Mesh) -> Bent {
     let torso = BONES.len() - 1;
-    let which: Vec<usize> = m.bones.iter().map(|n| BONES.iter().position(|b| b.eq_ignore_ascii_case(n)).unwrap_or(torso)).collect();
+    let which: Vec<usize> = m.bones.iter().map(|n| bone(n)).collect();
     let mut out: Bent = (vec![], vec![]);
     for k in 0..m.corners.len() {
         let mut by: Vec<(usize, f32)> = which.iter().enumerate().map(|(b, bone)| (*bone, m.weights[k * which.len() + b])).collect();

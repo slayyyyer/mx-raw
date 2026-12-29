@@ -27,7 +27,7 @@ use crate::grass::Grass;
 use crate::ground::{Ground, Ready};
 use crate::make::{chain, image, linear, look, texture, v3, Full};
 use crate::paint::Paint;
-use crate::props::{airy, leaves, lift, soft, Stands};
+use crate::props::{airy, shows, tidy, leaves, lift, soft, Stands};
 use crate::rider::{Dirt, Rider, Suit, Worn};
 use crate::roost::{lump, Roost};
 use crate::soil;
@@ -82,8 +82,13 @@ impl Loaded {
             p
         }, || Looks::load(f, c, bike.as_deref(), round));
         let full = |p: Vec<Pic>| p.into_par_iter().map(Full::of).collect::<Vec<_>>();
+        let faces = shows(&track.props);
         let (pics, bits, props) = (std::mem::take(&mut track.pics), std::mem::take(&mut track.bits), std::mem::take(&mut track.props.pics));
-        let props = props.into_par_iter().map(|p| { let (s, l, a, up) = (soft(&p.px), leaves(&p.px), airy(&p.px), lift(&p.px)); (Full::of(p), s, l, a, up) }).collect();
+        let props = props.into_par_iter().zip(faces).map(|(mut p, f)| {
+            if airy(&p.px) { tidy(&mut p.px, p.w as usize, &f); }
+            let (s, l, a, up) = (soft(&p.px), leaves(&p.px), airy(&p.px), lift(&p.px));
+            (Full::of(p), s, l, a, up)
+        }).collect();
         Ok(Box::new(Loaded {
             soil: chain(soil::SIDE, soil::SIDE, 4, soil::make()), ground: Ready::new(&track.h, track.n, track.scale),
             pics: full(pics), bits: full(bits), props, sky: std::mem::take(&mut track.sky).into(), track, play, looks,
@@ -138,6 +143,12 @@ fn stored(c: f32) -> f32 {
     if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
+/// How much brighter shade has to be: ground in the sun lights up the shade beside it, however dark the track's maker
+/// left that. Under a very bright sun the ground there could not be made out.
+fn bounce(shade: f32, full: f32) -> f32 {
+    (0.045 * full / shade).clamp(1.0, 3.0)
+}
+
 /// Sun, sky and air as the track has them.
 fn light(node: &Gd<Node3D>, l: &mut Loaded, without: &str) {
     let [way, sun, shade] = l.track.sun;
@@ -158,7 +169,8 @@ fn light(node: &Gd<Node3D>, l: &mut Loaded, without: &str) {
     let gray = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let seen = l.sky.iter().flatten().map(|p| { let some: Vec<f32> = p.px.chunks_exact(4).step_by(97).map(|c| gray([c[0], c[1], c[2]].map(|v| linear(v as f32 / 255.0)))).collect(); some.iter().sum::<f32>() / some.len().max(1) as f32 });
     let (sky, want) = (seen.sum::<f32>() / l.sky.iter().flatten().count().max(1) as f32, gray(shade.map(linear)).max(0.001));
-    air.set_ambient_light_energy(((2.6 * want - sky) / want).clamp(0.4, 3.0));
+    let more = bounce(want, full);
+    air.set_ambient_light_energy(((2.6 * want * more - sky) / want).clamp(0.4, 3.0 * more));
     let [r, g, b, thick] = l.track.fog;
     air.set_fog_enabled(thick > 0.0);
     if thick > 0.0 {
@@ -313,4 +325,17 @@ impl Scene {
 /// Everything that has come in from work done elsewhere.
 pub fn all<T>(from: &Receiver<T>) -> Vec<T> {
     from.try_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shade_under_a_very_bright_sun_is_lit_by_the_ground() {
+        assert_eq!(bounce(0.095, 1.9), 1.0, "a usual day stays as it was made");
+        assert_eq!(bounce(0.4, 0.4), 1.0, "no sun at all");
+        assert!((1.8..2.2).contains(&bounce(0.073, 3.25)), "{}", bounce(0.073, 3.25));
+        assert!(bounce(0.001, 3.0) <= 3.0, "a black night stays dark");
+    }
 }

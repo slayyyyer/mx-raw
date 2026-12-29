@@ -18,6 +18,20 @@ pub const REAR: usize = 5;
 /// The bones that move the figure.
 pub const BONES: [&str; 9] = ["armlowerleft", "armlowerright", "armupperleft", "armupperright", "leglowerleft", "leglowerright", "legupperleft", "legupperright", "torso"];
 
+/// Which of them a model means by a name. The stock figure has `armlowerleft`, and many others `armlower_L`.
+pub fn bone(name: &str) -> usize {
+    let name = name.to_lowercase();
+    let has = |s: &str| name.contains(s);
+    let side = |long: &str, short: &str| has(long) || name.split(|c: char| !c.is_alphanumeric()).any(|w| w == short);
+    let limb = if has("arm") { 0 } else if has("leg") { 4 } else { return BONES.len() - 1 };
+    let half = if has("lower") { 0 } else if has("upper") { 2 } else { return BONES.len() - 1 };
+    match (side("left", "l"), side("right", "r")) {
+        (true, false) => limb + half,
+        (false, true) => limb + half + 1,
+        _ => BONES.len() - 1,
+    }
+}
+
 // points of the models, as they are drawn: the figure stands with its arms held out, and these are on its right
 const SHOULDER: DVec3 = DVec3::new(0.62, 0.85, 0.0);
 const ELBOW: DVec3 = DVec3::new(1.45, 0.85, 0.02);

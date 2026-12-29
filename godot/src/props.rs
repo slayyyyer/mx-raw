@@ -6,6 +6,7 @@ use glam::Vec3;
 use godot::prelude::*;
 use rutline::jm::Corner;
 use rutline::props::{Face, Props};
+use std::ops::Range;
 
 use crate::make::{Full, linear, look, mesh};
 
@@ -42,6 +43,35 @@ fn rounded(corners: &[Corner]) -> Vec<Corner> {
     }).collect()
 }
 
+/// The columns of a picture of leaves that hold only scraps: next to the tree, clear of it, and far smaller.
+/// They hang in the air wherever a card shows the whole picture.
+fn scraps(px: &[u8], w: usize) -> Vec<Range<usize>> {
+    let mut solid = vec![0usize; w];
+    px.chunks_exact(4).enumerate().for_each(|(k, p)| solid[k % w] += (p[3] >= 128) as usize);
+    // what is less than a fiftieth of the picture apart belongs together
+    let mut parts: Vec<Range<usize>> = vec![];
+    for x in (0..w).filter(|x| solid[*x] > 0) {
+        match parts.last_mut() {
+            Some(l) if (x - l.end) * 50 < w => l.end = x + 1,
+            _ => parts.push(x..x + 1),
+        }
+    }
+    let all: usize = solid.iter().sum();
+    parts.retain(|p| p.len() * 5 < w && solid[p.clone()].iter().sum::<usize>() * 6 < all);
+    parts
+}
+
+/// Without its scraps, unless some face of a model shows those alone. `faces`: from where to where each goes across.
+pub fn tidy(px: &mut [u8], w: usize, faces: &[(f32, f32)]) {
+    let edge = 0.02;
+    for s in scraps(px, w) {
+        let (from, to) = (s.start as f32 / w as f32, s.end as f32 / w as f32);
+        if faces.iter().any(|(a, b)| *a > from - edge && *b < to + edge) { continue; }
+        let s = s.start.saturating_sub(2)..(s.end + 2).min(w); // with their soft edges
+        px.chunks_exact_mut(4 * w).for_each(|row| row[s.start * 4..s.end * 4].chunks_exact_mut(4).for_each(|p| p[3] = 0));
+    }
+}
+
 /// How much brighter a picture has to be. Some trees are painted so dark that they would be black in the light here:
 /// no leaf or bark gives back as little.
 pub fn lift(px: &[u8]) -> f32 {
@@ -56,6 +86,19 @@ pub fn lift(px: &[u8]) -> f32 {
 /// Whether a flat picture so many feet wide and high is somebody who watches.
 fn watches(wide: f32, high: f32, leafy: bool) -> bool {
     !leafy && (4.0..8.5).contains(&high) && wide < high
+}
+
+/// Which part of its picture, across, every face of the models shows. For each picture.
+pub fn shows(all: &Props) -> Vec<Vec<(f32, f32)>> {
+    let mut out = vec![vec![]; all.pics.len()];
+    for (model, pic) in all.props.iter().map(|p| (p.model, all.shown(p.pic, 0.0))).collect::<HashSet<_>>() {
+        for (_, range) in &all.models[model].levels {
+            out[pic].extend(all.index[range.start as usize..range.end as usize].chunks_exact(3).map(|t| {
+                t.iter().map(|k| all.corners[*k as usize].uv[0]).fold((f32::MAX, f32::MIN), |(a, b), u| (a.min(u), b.max(u)))
+            }));
+        }
+    }
+    out
 }
 
 pub struct Stands {
@@ -177,6 +220,26 @@ mod tests {
         assert!(airy(&px([50, 70, 30], 50)));
         assert!(!airy(&px([50, 70, 30], 5)), "a green board");
         assert!(!airy(&px([90, 70, 60], 50)), "people");
+    }
+
+    /// A picture 100 across and 10 high: solid where `solid` says so.
+    fn leafy(solid: impl Fn(usize, usize) -> bool) -> Vec<u8> {
+        (0..1000).flat_map(|k| if solid(k % 100, k / 100) { [60, 80, 40, 255] } else { [60, 80, 40, 0] }).collect()
+    }
+
+    #[test]
+    fn scraps_beside_a_tree_are_left_out() {
+        let tree = |x: usize, y: usize| x < 75 && (x + y) % 2 == 0;
+        let both = leafy(|x, y| tree(x, y) || ((85..95).contains(&x) && y % 3 == 0));
+        assert_eq!(scraps(&both, 100), [85..95]);
+        let mut px = both.clone();
+        tidy(&mut px, 100, &[(0.0, 1.0), (0.5, 1.0)]);
+        assert_eq!(px.iter().skip(3).step_by(4).filter(|a| **a > 0).count(), 375, "the tree is all that is left");
+        let mut px = both.clone();
+        tidy(&mut px, 100, &[(0.0, 1.0), (0.84, 0.96)]);
+        assert_eq!(px, both, "a face of its own shows them");
+        assert!(scraps(&leafy(|x, y| x < 45 && y > 1 || x > 55 && y > 2), 100).is_empty(), "two trees side by side");
+        assert!(scraps(&leafy(|x, y| tree(x, y) || x == 75 || x == 77), 100).is_empty(), "a twig right beside it");
     }
 
     #[test]

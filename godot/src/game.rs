@@ -25,7 +25,7 @@ use rutline::config::{known, Config, Kind};
 use rutline::files::{installed, Files};
 use rutline::hands::{Hands, Pads, Thumb, Wait};
 use rutline::home::{usual, Home};
-use rutline::look::{bikes, offered, stem};
+use rutline::look::{bikes, stem, wearable};
 use rutline::sound::Sound;
 use rutline::ui::{self, Ask, Gear, Known, Menu, Row};
 
@@ -44,7 +44,7 @@ enum Got {
     None, // there is no simulator here
     Tracks(Vec<Row>),
     Gear(Vec<String>, Gear),
-    Graphics(String, Vec<String>), // for a bike
+    Graphics(String, Vec<(String, bool)>), // for a bike
     Ready(Result<Box<Loaded>, String>),
     Looks(u32, Box<Looks>),
     Shot(Result<PathBuf, String>),
@@ -276,7 +276,7 @@ impl Rutline {
         if let (true, Some(home)) = (key.is_none_or(|k| k == "bike"), self.home.clone()) {
             let bike = self.config.text("bike").to_string();
             self.away(move || {
-                let g = offered(&home.files, &stem(&home.files, &bike));
+                let g = wearable(&home.files, &stem(&home.files, &bike));
                 Got::Graphics(bike, g)
             });
         }
@@ -334,7 +334,7 @@ impl Rutline {
                 self.away(move || {
                     let f = &home.files;
                     let mut gear = Gear::new();
-                    for (key, part) in [("rider_texture", "rider_body"), ("head_texture", "rider_head"), ("wheel_texture", "wheels")] { gear.insert(key, offered(f, part)); }
+                    for (key, part) in [("rider_texture", "rider_body"), ("head_texture", "rider_head"), ("wheel_texture", "wheels")] { gear.insert(key, wearable(f, part)); }
                     Got::Gear(bikes(f), gear)
                 });
                 if let Some(name) = self.first.take() { self.load(name); }

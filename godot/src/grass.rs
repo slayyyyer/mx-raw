@@ -1,4 +1,4 @@
-//! Grass, wherever the ground is painted green. It stands around the camera, comes and goes with it, and is only seen.
+//! Grass, wherever the ground is painted green, and shorter and thinner where it is painted dry. It stands around the camera, comes and goes with it, and is only seen.
 use glam::{DVec2, DVec3, IVec2};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::multi_mesh::TransformFormat;
@@ -20,6 +20,16 @@ pub struct Grass {
     paint: Vec<u8>,
     world: f64,
     cells: HashMap<IVec2, Option<(Gd<MultiMeshInstance3D>, i32)>>,
+}
+
+/// How likely a tuft stands where the ground has this colour, and how tall it grows there.
+fn grows(c: [f32; 3]) -> (f32, f32) {
+    let [red, green, blue] = c.map(|v| v / c[1].max(1.0));
+    // dirt has more red than green, and grass that is not fresh about as much; thinner toward the edge of that
+    let fresh = (((green - red).min(green - blue - 0.15) + 0.03) / 0.06).clamp(0.0, 1.0);
+    // dry grass is a little redder still, but unlike dirt it stays yellow
+    let dry = ((green - red + 0.1) / 0.04).clamp(0.0, 1.0) * ((green - blue - 0.2) / 0.04).clamp(0.0, 1.0);
+    (fresh.max(0.6 * dry), 0.55 + 0.45 * fresh)
 }
 
 fn tuft() -> Gd<ArrayMesh> {
@@ -59,14 +69,14 @@ impl Grass {
         let mut any = || { r ^= r << 13; r ^= r >> 17; r ^= r << 5; r as f64 / u32::MAX as f64 };
         for k in 0..ACROSS * ACROSS {
             let p = (cell.as_dvec2() + (DVec2::new((k % ACROSS) as f64, (k / ACROSS) as f64) + DVec2::new(any(), any())) / ACROSS as f64) * CELL;
-            let (turn, tall, tone) = (any() * std::f64::consts::TAU, 0.42 + 0.55 * any() * any(), 0.7 + 0.5 * any());
+            let (turn, mut tall, tone) = (any() * std::f64::consts::TAU, 0.42 + 0.55 * any() * any(), 0.7 + 0.5 * any());
             if p.min_element() < 1.0 || p.max_element() > self.world - 1.0 { continue; }
             let px = (p / self.world * self.side as f64).as_ivec2();
             let c = &self.paint[(px.y as usize * self.side + px.x as usize) * 4..][..3];
             let [red, green, blue] = [c[0] as f32, c[1] as f32, c[2] as f32];
-            // dirt has more red than green, and grass that is not fresh about as much; thinner toward the edge of that
-            let lead = ((green - red) / green.max(1.0)).min((green - blue) / green.max(1.0) - 0.15);
-            if (lead as f64) < -0.03 + 0.06 * any() { continue; }
+            let (many, high) = grows([red, green, blue]);
+            if many as f64 <= any() { continue; }
+            tall *= high as f64;
             let (n, c2) = (turn.sin() * tall, turn.cos() * tall);
             let tint = [red, green, blue].map(|v| linear(v / 255.0) * tone as f32);
             room.push([c2 as f32, 0.0, n as f32, p.x as f32, 0.0, tall as f32, 0.0, height(p) as f32 - 0.03, -n as f32, 0.0, c2 as f32, p.y as f32, tint[0], tint[1], tint[2], 1.0]);
@@ -107,6 +117,21 @@ impl Grass {
             let Some((n, all)) = n else { continue };
             let share = 1.0 - 0.8 * ((away(*c) - 30.0) / (FAR - 30.0)).clamp(0.0, 1.0);
             n.get_multimesh().unwrap().set_visible_instance_count((*all as f64 * share) as i32);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grass_grows_where_it_is_painted_green_or_dry_and_never_on_dirt() {
+        assert_eq!(grows([95.0, 117.0, 62.0]), (1.0, 1.0), "green");
+        let (many, tall) = grows([139.0, 130.0, 92.0]);
+        assert!((0.3..0.9).contains(&many) && (0.3..0.8).contains(&tall), "dry: {many} {tall}");
+        for dirt in [[170.0, 155.0, 135.0], [215.0, 180.0, 130.0], [150.0, 120.0, 80.0], [139.0, 102.0, 72.0], [128.0, 122.0, 110.0], [120.0, 120.0, 120.0]] {
+            assert_eq!(grows(dirt).0, 0.0, "{dirt:?}");
         }
     }
 }

@@ -1270,3 +1270,25 @@ fn a_rider_who_helps_little_leaves_slides_alone_until_they_go_round() {
     let far = little(0.2, 5.0);
     assert!((28.0..40.0).contains(&far), "one of thirty degrees stays the player's to play with: {far:.0}");
 }
+
+#[test]
+fn a_rider_who_helps_little_turns_as_the_lean_allows() {
+    // held up by the rider while the stick still pushed the bars outward, it lay over and hardly turned
+    let g = flat();
+    let turns = |speed: f64, stick: f64| {
+        let mut b = helped(0.2);
+        steered(&mut b, &g, speed, 1.2, |_| stick);
+        let was = flat_way(&b);
+        steered_on(&mut b, &g, speed, 0.5, stick);
+        // how fast it goes round, of what would balance it at this lean
+        was.angle_to(flat_way(&b)).abs() / 0.5 / (32.2 * b.lean().abs().tan() / b.go.length())
+    };
+    for (speed, stick) in [(18.0, 1.0), (30.0, 1.0), (45.0, 1.0), (18.0, 0.6), (35.0, 0.6)] {
+        let share = turns(speed, stick);
+        assert!((0.42..1.25).contains(&share), "at {speed} ft/s and {stick} of the stick it turns {share:.2} of that");
+    }
+}
+
+fn flat_way(b: &Bike) -> DVec2 {
+    DVec2::new(b.go.x, b.go.z)
+}

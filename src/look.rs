@@ -1,11 +1,13 @@
 //! What a bike and its rider look like: the models and pictures the config names, or the stock ones.
+use std::collections::BTreeMap;
+
 use glam::{DAffine3, DVec3};
 use image::RgbaImage;
 
 use crate::config::Config;
 use crate::files::Files;
 use crate::jm::{self, Corner, Mesh};
-use crate::pose::{self, BONES};
+use crate::pose::{self, bone};
 use crate::track::{decode, premultiplied, reduce, Pic};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -60,6 +62,16 @@ pub fn offered(f: &Files, part: &str) -> Vec<String> {
     f.gears(&start).iter().filter_map(|n| n.get(start.len()..)?.strip_suffix(".png")).filter(|n| !ends.iter().any(|e| n.ends_with(e))).map(String::from).collect()
 }
 
+/// The same for the menu, with what is locked by its maker as long as its model can be shown. Those are marked.
+pub fn wearable(f: &Files, part: &str) -> Vec<(String, bool)> {
+    let shape = if part == "wheels" { "front_wheel".into() } else if f.has(&format!("{part}_frame.jm")) { format!("{part}_frame") } else { part.to_string() };
+    let start = format!("{part}-");
+    let mut out: BTreeMap<String, (String, bool)> = f.gears(&start).iter().filter_map(|n| n.get(start.len()..)?.strip_suffix(".png.scram"))
+        .filter(|n| own(f, &shape, n).is_some()).map(|n| (n.to_lowercase(), (n.to_string(), true))).collect();
+    out.extend(offered(f, part).into_iter().map(|n| (n.to_lowercase(), (n, false))));
+    out.into_values().collect()
+}
+
 /// The pictures of the rider, the bike, the wheels and the helmet, as a recorded ride names them.
 pub fn worn(f: &Files, c: &Config) -> [String; 4] {
     [("rider_body", "rider_texture"), (&*stem(f, c.text("bike")), "bike_texture"), ("wheels", "wheel_texture"), ("rider_head", "head_texture")].map(|(base, key)| {
@@ -69,14 +81,50 @@ pub fn worn(f: &Files, c: &Config) -> [String; 4] {
     })
 }
 
-/// The model a look has for a part: the longest beginning of its name that has one, up to a dash.
-fn model(f: &Files, part: &str, look: &str) -> Option<Vec<Mesh>> {
+/// The model a look has for a part, and what it is called: the longest beginning of its name that has one, up to a dash.
+fn model(f: &Files, part: &str, look: &str) -> Option<(String, Vec<Mesh>)> {
+    let mut name = look;
+    loop {
+        let (called, file) = own(f, part, name)?;
+        if let Some(m) = f.read(&file).and_then(|d| jm::parts(&d)) { return Some((called.to_lowercase(), m)); }
+        name = called.rsplit_once('-')?.0;
+    }
+}
+
+/// That name and its file, without reading it.
+fn own<'a>(f: &Files, part: &str, look: &'a str) -> Option<(&'a str, String)> {
     let mut name = look.split('[').next().unwrap_or("").trim();
     loop {
-        if let Some(m) = (!name.is_empty()).then(|| f.read(&f.gear(&format!("{part}-{name}.jm"))?)).flatten().and_then(|d| jm::parts(&d)) {
-            return Some(m);
-        }
+        if let Some(file) = (!name.is_empty()).then(|| f.gear(&format!("{part}-{name}.jm"))).flatten() { return Some((name, file)); }
         name = name.rsplit_once('-')?.0;
+    }
+}
+
+/// The colour there is most of in a picture, apart from all that is about gray.
+fn paint(p: &Pic) -> Option<[u8; 3]> {
+    let mut all = [([0u64; 3], 0u64); 12];
+    for c in p.px.chunks_exact(4).filter(|c| c[3] > 200) {
+        let [r, g, b] = [c[0] as f32, c[1] as f32, c[2] as f32];
+        let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+        if most < 90.0 || most - least < 0.5 * most { continue; }
+        let turn = if most == r { (g - b) / (most - least) } else if most == g { 2.0 + (b - r) / (most - least) } else { 4.0 + (r - g) / (most - least) };
+        let one = &mut all[(turn * 2.0).round().rem_euclid(12.0) as usize];
+        (0..3).for_each(|k| one.0[k] += c[k] as u64);
+        one.1 += 1;
+    }
+    let most = all.iter().max_by_key(|a| a.1).filter(|a| a.1 * 50 > p.px.len() as u64 / 4)?;
+    Some(most.0.map(|v| (v / most.1) as u8))
+}
+
+/// What a part of a model is made of, by how sharp it shines and how much of the sky shows in it: a guess from many bikes.
+fn plain(m: &Mesh, plastic: [u8; 3]) -> [u8; 3] {
+    match (m.shine[0], m.mirror) {
+        (_, k) if k >= 0.3 => [190, 190, 194], // chrome
+        (_, k) if k >= 0.12 => [160, 160, 164], // aluminium
+        (s, k) if s >= 40.0 && k >= 0.08 => plastic,
+        (_, k) if k >= 0.06 => [128, 126, 123], // bare metal
+        (_, k) if k >= 0.03 => [54, 54, 57], // engine and small parts
+        _ => [30, 30, 32], // rubber and cables
     }
 }
 
@@ -142,18 +190,42 @@ impl Look {
         for (label, key, base, parts) in sets {
             let look = c.text(key).trim();
             let own = if look.is_empty() { None } else { f.gear(&format!("{base}-{look}.png")).and_then(|n| read(&n)) };
+            let locked = own.is_none() && !look.is_empty() && f.gear(&format!("{base}-{look}.png.scram")).is_some();
+            // a locked picture stays locked, but the model it was painted for need not be
+            let made = |look: &str| model(f, &parts[0].1, look).map(|m| m.0);
+            let whose = if locked { made(look) } else { None };
+            let kin = whose.as_ref().and_then(|w| {
+                let mut some: Vec<_> = offered(f, &base).into_iter().filter(|o| o.to_lowercase().starts_with(w.as_str())).collect();
+                some.sort_by_key(|o| o.len());
+                some.iter().filter(|o| made(o).as_ref() == Some(w)).find_map(|o| read(&f.gear(&format!("{base}-{o}.png"))?))
+            });
             if own.is_none() && !look.is_empty() {
-                let why = if f.gear(&format!("{base}-{look}.png.scram")).is_some() { "is locked by its maker" } else { "was not found" };
+                let why = match (locked, &whose, &kin) {
+                    (false, ..) => "was not found, so the stock look stands in for it",
+                    (_, None, _) => "is locked by its maker, so the stock look stands in for it",
+                    (_, _, Some(_)) => "is locked by its maker, so its model is shown with another picture",
+                    _ => "is locked by its maker, so its model is shown in plain colours",
+                };
                 out.missing.push(format!("{label} \"{look}\" {why}"));
             }
-            let look = if own.is_some() { look } else { "" };
-            let pic = own.or_else(|| read(&format!("{base}.png")));
+            let bare = whose.is_some() && kin.is_none();
+            let look = if own.is_some() || whose.is_some() { look } else { "" };
+            let pic = own.or(kin).or_else(|| read(&format!("{base}.png")));
             out.pics.push(pic.unwrap_or(Pic::dot([200, 200, 200, 255])));
+            let first = out.pics.len() - 1;
+            let plastic = bare.then(|| paint(&out.pics[first])).flatten().unwrap_or([215, 215, 215]);
             for (part, name) in parts {
                 let stock = || f.read(&format!("{name}.jm")).and_then(|d| jm::parts(&d));
-                for mesh in model(f, &name, look).or_else(stock).into_iter().flatten() {
+                let theirs = model(f, &name, look).map(|m| m.1);
+                let unpainted = bare && theirs.is_some();
+                for mesh in theirs.or_else(stock).into_iter().flatten() {
                     let mesh = if part == Part::Arms { forearms(mesh) } else { mesh };
-                    out.pieces.push(Piece { part, mesh, pic: out.pics.len() - 1 });
+                    let pic = if unpainted {
+                        let [r, g, b] = plain(&mesh, plastic);
+                        out.pics.push(Pic::dot([r, g, b, 255]));
+                        out.pics.len() - 1
+                    } else { first };
+                    if !mesh.index.is_empty() { out.pieces.push(Piece { part, mesh, pic }); }
                 }
             }
         }
@@ -171,7 +243,7 @@ impl Look {
 /// What you see of your own arms: from the elbows on, because the rest is beside your eyes.
 fn forearms(mut m: Mesh) -> Mesh {
     let n = m.bones.len();
-    let low: Vec<bool> = m.bones.iter().map(|b| b.to_lowercase().starts_with("armlower")).collect();
+    let low: Vec<bool> = m.bones.iter().map(|b| bone(b) < 2).collect();
     let on = |k: u32| low.iter().zip(&m.weights[k as usize * n..]).filter(|l| *l.0).map(|l| l.1).sum::<f32>() >= 0.5;
     if n > 0 {
         m.index = m.index.chunks_exact(3).filter(|t| t.iter().all(|k| on(*k))).flatten().copied().collect();
@@ -181,8 +253,7 @@ fn forearms(mut m: Mesh) -> Mesh {
 
 /// Puts the corners of a figure where its bones are now.
 pub fn skin(m: &Mesh, bones: &[DAffine3; 9], out: &mut Vec<Corner>) {
-    let torso = BONES.len() - 1;
-    let which: Vec<usize> = m.bones.iter().map(|n| BONES.iter().position(|b| b.eq_ignore_ascii_case(n)).unwrap_or(torso)).collect();
+    let which: Vec<usize> = m.bones.iter().map(|n| bone(n)).collect();
     let bones: Vec<_> = which.iter().map(|&k| bones[k]).collect();
     let still = [DAffine3::IDENTITY];
     for (i, c) in m.corners.iter().enumerate() {

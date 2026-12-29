@@ -86,13 +86,81 @@ fn gear_comes_with_its_own_models() {
 }
 
 #[test]
+fn bones_go_by_more_than_one_name() {
+    let end = |s: &str| pose::BONES.iter().position(|b| *b == s).unwrap();
+    for (name, want) in [("armlowerleft", "armlowerleft"), ("ArmLowerRight", "armlowerright"), ("armlower_L", "armlowerleft"), ("armupper_R", "armupperright"),
+        ("leglower_L", "leglowerleft"), ("legupper_R", "legupperright"), ("Leg_Upper.L", "legupperleft"), ("R-arm-lower", "armlowerright"), ("left_leg_upper", "legupperleft"), ("torso", "torso"), ("spine", "torso")] {
+        assert_eq!(pose::bone(name), end(want), "{name}");
+    }
+}
+
+#[test]
+fn a_figure_with_other_names_for_its_bones_moves_its_arms() {
+    // one corner, held by the left lower arm alone
+    let data = "JM2\n2 armlower_L,torso\n1 1 0 0 0\n3 1\n-2 1 0 0 1 0 0 0 1 0\n-2 0 0 0 1 0 0 0 1 0\n-1 1 0 0 1 0 0 0 1 0\n0 1 2\n";
+    let m = jm::parts(data.as_bytes()).unwrap().remove(0);
+    let mut bones = [DAffine3::IDENTITY; 9];
+    bones[0] = DAffine3::from_translation(DVec3::new(0.0, 0.0, 5.0));
+    let mut out = vec![];
+    skin(&m, &bones, &mut out);
+    assert_eq!(out[0].at, [-2.0, 1.0, 5.0]);
+}
+
+/// The colours a part of the look is shown in.
+fn colours(l: &Look, part: Part) -> Vec<(f32, [u8; 3])> {
+    l.pieces.iter().filter(|p| p.part == part).map(|p| { let c = &l.pics[p.pic].px; (p.mesh.corners[1].at[0], [c[0], c[1], c[2]]) }).collect()
+}
+
+#[test]
+fn a_model_is_shown_although_its_picture_is_locked() {
+    let t = Tmp::stock("kin");
+    t.model("rider_body-Six.jm", 2.0);
+    t.model("rider_body-Six-Slim.jm", 4.0);
+    t.put("rider_body-Six-Me.png.scram", b"not for us");
+    t.dot("rider_body-Six-Slim-Red.png", [66, 0, 0, 255]);
+    t.dot("rider_body-Six-Blue.png", [77, 0, 0, 255]);
+    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_texture=Six-Me\n"));
+    assert_eq!(of(&l, Part::Body), (2.0, 77), "a picture that was painted for the very same model");
+    assert_eq!(l.missing, ["Gear \"Six-Me\" is locked by its maker, so its model is shown with another picture"]);
+}
+
+#[test]
+fn a_model_without_any_picture_is_plain_but_not_all_one_colour() {
+    let t = Tmp::stock("plain");
+    let part = |shine: f64, mirror: f64, x: f64| {
+        let tri = format!("3 1\n0 0 0 0 1 0 0 0\n{x} 0 0 0 1 0 1 0\n0 1 0 0 1 0 0 1\n0 1 2\n");
+        format!("{shine} 1 1 1 1\n{tri}-1 {mirror} 1 1 1\n{tri}")
+    };
+    t.put("rm250_frame-Own.jm", format!("JM1\n{}{}{}", part(50.0, 0.1, 1.5), part(7.0, 0.15, 1.6), part(9.0, 0.0, 1.7)).as_bytes());
+    t.put("rm250-Own-Me.png.scram", b"not for us");
+    t.dot("rm250.png", [200, 30, 20, 255]);
+    let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nbike_texture=Own-Me\n"));
+    let c = colours(&l, Part::Rigid(pose::FRAME));
+    assert_eq!(c.iter().map(|c| c.0).take(3).collect::<Vec<_>>(), [1.5, 1.6, 1.7]);
+    assert_eq!(c[0].1, [200, 30, 20], "its plastic has the colour of the stock bike");
+    assert!(c[1].1[0] > 120 && c[1].1[0].abs_diff(c[1].1[2]) < 12, "metal: {:?}", c[1]);
+    assert!(c[2].1.iter().all(|v| *v < 60), "rubber: {:?}", c[2]);
+    assert_eq!(of(&l, Part::Rigid(pose::ARM)), (1.0, 200), "what it has no model for is all stock");
+    assert_eq!(l.missing, ["Graphics \"Own-Me\" is locked by its maker, so its model is shown in plain colours"]);
+}
+
+#[test]
+fn what_is_locked_can_be_chosen_if_its_model_can_be_shown() {
+    let t = Tmp::stock("menu");
+    t.model("rm250_frame-Own.jm", 2.0);
+    for n in ["rm250-Own-Me.png.scram", "rm250-Flat.png.scram", "rm250-Zed.png.scram"] { t.put(n, b"x"); }
+    for n in ["rm250-Free.png", "rm250-Zed.png"] { t.dot(n, [1, 2, 3, 255]); }
+    let got = wearable(&t.open(), "rm250");
+    assert_eq!(got, [("Free".to_string(), false), ("Own-Me".into(), true), ("Zed".into(), false)]);
+}
+
+#[test]
 fn a_locked_picture_is_left_alone_and_said() {
     let t = Tmp::stock("locked");
-    t.model("rider_body-New.jm", 2.0);
     t.put("rider_body-New-Me.png.scram", b"not for us");
     let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_texture=New-Me\nwheel_texture=Gone\n"));
-    assert_eq!(of(&l, Part::Body), (1.0, 30)); // the stock picture belongs on the stock model
-    assert_eq!(l.missing, ["Gear \"New-Me\" is locked by its maker", "Wheels \"Gone\" was not found"]);
+    assert_eq!(of(&l, Part::Body), (1.0, 30));
+    assert_eq!(l.missing, ["Gear \"New-Me\" is locked by its maker, so the stock look stands in for it", "Wheels \"Gone\" was not found, so the stock look stands in for it"]);
 }
 
 /// Digits of a colour of their own, each as wide as its number says, with a red dot where it begins.

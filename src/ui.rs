@@ -89,7 +89,7 @@ pub struct Row {
 }
 
 /// What there is of each part of the gear.
-pub type Gear = HashMap<&'static str, Vec<String>>;
+pub type Gear = HashMap<&'static str, Vec<(String, bool)>>;
 
 pub struct Known<'a> {
     pub tracks: &'a [Row],
@@ -458,7 +458,7 @@ fn settings(ui: &mut Ui, page: Page, m: &mut Menu, c: &mut Config, k: &Known, as
                     c.set(name, &s);
                 }
                 Kind::Text => {
-                    let gone = k.missing.iter().any(|m| !was.is_empty() && m.contains(was.as_str()));
+                    let gone = k.missing.iter().any(|m| !was.is_empty() && m.contains(was.as_str()) && m.contains("stock look"));
                     let text = match was.as_str() { "" => "Stock".into(), _ if gone => format!("{was} (stock look)"), _ => was.clone() };
                     let (got, hit) = press(ui, id, r, MOUSE);
                     ui.painter().rect_filled(r, RADIUS, if got.hovered() { PINK } else { NIGHT_2 });
@@ -483,7 +483,7 @@ fn settings(ui: &mut Ui, page: Page, m: &mut Menu, c: &mut Config, k: &Known, as
         if page == Page::Look {
             ui.add_space(14.0);
             for why in k.missing {
-                ui.label(egui::RichText::new(format!("{why}, so the stock look stands in for it.")).font(font("regular", 13.0)).color(INK_2));
+                ui.label(egui::RichText::new(format!("{why}.")).font(font("regular", 13.0)).color(INK_2));
                 ui.add_space(4.0);
             }
         }
@@ -492,12 +492,13 @@ fn settings(ui: &mut Ui, page: Page, m: &mut Menu, c: &mut Config, k: &Known, as
 
 fn picking(ui: &mut Ui, name: &'static str, m: &mut Menu, c: &mut Config, k: &Known, ask: &mut Vec<Ask>) {
     let none = vec![];
-    let of = if name == "bike" { k.bikes } else { k.gear.get(name).unwrap_or(&none) };
+    let bikes: Vec<_> = if name == "bike" { k.bikes.iter().map(|b| (b.clone(), false)).collect() } else { vec![] };
+    let of = if name == "bike" { &bikes } else { k.gear.get(name).unwrap_or(&none) };
     let mut rows: Vec<Entry> = vec![];
     if name != "bike" {
         rows.push(Entry { text: "Stock", name: "", aside: String::new(), head: false });
     }
-    rows.extend(of.iter().map(|o| Entry { text: o, name: o, aside: if o == c.text(name) { "now".into() } else { String::new() }, head: false }));
+    rows.extend(of.iter().map(|(o, locked)| Entry { text: o, name: o, aside: if o == c.text(name) { "now".into() } else if *locked { "model only, its picture is locked".into() } else { String::new() }, head: false }));
     if let Some(i) = list(ui, name, (&mut m.search, &mut m.inside, m.seen), "Search", &rows) {
         let to = if name != "bike" && i == 0 { "" } else { rows[i].text };
         c.set(name, to);
