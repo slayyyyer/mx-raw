@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, specular_disabled;
+render_mode cull_disabled;
 #include "common.gdshaderinc"
 #include "heights.gdshaderinc"
 
@@ -125,5 +125,8 @@ void fragment() {
 		seen *= mix(1.0, 0.75 + 0.5 * texture(soil, xz / 53.0).b, 0.5 * rough); // drier and damper places
 	}
 	ALBEDO = seen;
+	// dry dirt has no shine at all, and damp dirt that wheels have pressed smooth has some
+	ROUGHNESS = mix(1.0, 0.62, wet);
+	SPECULAR = 0.3 * wet;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(n), 0.0)).xyz);
 }

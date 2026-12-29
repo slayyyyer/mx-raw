@@ -80,7 +80,7 @@ pub fn lift(px: &[u8]) -> f32 {
     if solid.is_empty() || (all - solid.len()) * 7 < all { return 1.0; }
     let [r, g, b] = std::array::from_fn(|k| solid.iter().map(|p| p[k] as f32).sum::<f32>() / solid.len() as f32 / 255.0);
     if g < r * 0.9 || b > g * 0.97 { return 1.0; } // cloth, boards and people
-    (0.045 / (0.21 * linear(r) + 0.72 * linear(g) + 0.07 * linear(b))).clamp(1.0, 2.5)
+    (0.075 / (0.21 * linear(r) + 0.72 * linear(g) + 0.07 * linear(b))).clamp(1.0, 3.4)
 }
 
 /// Whether a flat picture so many feet wide and high is somebody who watches.
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn trees_painted_nearly_black_are_lifted_and_nothing_else() {
         let px = |c: [u8; 3], holes: usize| (0..100).flat_map(|k| if k < holes { [0; 4] } else { [c[0], c[1], c[2], 255] }).collect::<Vec<u8>>();
-        assert!((1.8..=2.5).contains(&lift(&px([34, 36, 29], 50))), "dark leaves");
+        assert!((2.6..=3.4).contains(&lift(&px([34, 36, 29], 50))), "dark leaves");
         assert!(lift(&px([52, 48, 41], 80)) > 1.2, "a tree that is mostly bark");
         assert_eq!(lift(&px([90, 110, 60], 50)), 1.0, "fresh leaves");
         assert_eq!(lift(&px([21, 21, 21], 40)), 1.0, "a black cloth");

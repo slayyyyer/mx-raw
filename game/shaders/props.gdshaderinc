@@ -51,7 +51,7 @@ void vertex() {
 // Leaves have the light of a whole crown, brighter on top and darker underneath. All else is lit as its model says.
 vec3 lit(vec3 c, float up) {
 	c *= lift;
-	return sways ? c * green * (0.82 + 0.3 * up) : c;
+	return sways ? c * green * vec3(1.1, 1.04, 0.78) * (0.86 + 0.26 * up) : c; // the blue of the sky is on them anyway
 }
 
 // A crown is made of flat cards. One seen from its edge is only a line, so it goes before it gets there.

@@ -5,6 +5,9 @@
 - The ground looks torn up: lumps you can see from the saddle, drier and richer patches, and loose clods and crumbs that sink into ruts with it.
 - Fuller grass, and meadows that are not one flat green.
 - Trees with round crowns, each its own green, without the straight lines and hard shadows of flat cards.
+- Leaves and bushes are no longer nearly black, and glow with the sun behind them.
+- Far hills fade into the air, in the colour of that track's sky.
+- Bigger, rounder dust that hangs longer, and a slight sheen on damp dirt.
 - Motion blur is half as strong, so the ground near you stays sharp.
 
 ## 0.1.0 (2026-12-29)

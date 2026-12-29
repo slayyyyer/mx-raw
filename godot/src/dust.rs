@@ -7,7 +7,7 @@ use mx_raw::spray::{Dice, Speck};
 use crate::soil::noise;
 
 const SIDE: usize = 128;
-const MOST: usize = 320;
+const MOST: usize = 420;
 const WIND: DVec3 = DVec3::new(1.9, 0.25, 1.1); // the same way as the leaves lean, feet a second
 
 struct Puff {
@@ -94,7 +94,7 @@ impl Dust {
                 let across = DVec3::new(-b.go.z, 0.0, b.go.x).normalize_or_zero();
                 self.all.push(Puff {
                     at: foot - b.go * dt * when + across * side * 0.3, go: b.go * (0.3 + 0.4 * back) + across * side * (1.6 + burst) + DVec3::Y * (0.8 + 2.4 * up),
-                    age: 0.0, lasts: 1.3 + 1.9 * any(), size: 3.6 + 4.4 * any() + 0.03 * speed, thick: much * (0.3 + 0.2 * any()) * (0.7 + 0.008 * speed).min(1.2), turn: any() * 6.3, tone: 0.92 + 0.16 * any(),
+                    age: 0.0, lasts: 1.6 + 2.8 * any(), size: 4.4 + 6.6 * any() + 0.04 * speed, thick: much * (0.3 + 0.22 * any()) * (0.7 + 0.008 * speed).min(1.2), turn: any() * 6.3, tone: 0.92 + 0.16 * any(),
                 });
             }
         }

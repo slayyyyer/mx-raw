@@ -11,5 +11,5 @@ void fragment() {
 	ALPHA = IN_SHADOW_PASS ? c.a : c.a * edge(VERTEX);
 	// a crown is one round thing: its cards do not shade each other, but what stands before it does
 	if (sways) { LIGHT_VERTEX = VERTEX + NORMAL * 7.0; }
-	BACKLIGHT = ALBEDO * leaves;
+	BACKLIGHT = ALBEDO * leaves * vec3(1.35, 1.3, 0.6); // a leaf with the sun behind it is yellow
 }

@@ -132,6 +132,7 @@ pub struct Scene {
     pub close: Option<[f64; 4]>, // for pictures: degrees round from behind, how far, how high, and what height is looked at
 }
 
+const THIN: f32 = 0.00016; // of what is seen, lost in each foot of clear air
 const SHUTTER: f64 = 1.0 / 100.0; // seconds it is open at most
 
 /// A picture over the whole view, before all that can be seen through.
@@ -192,6 +193,22 @@ fn middle(p: &Pic, part: f32) -> [f32; 3] {
     std::array::from_fn(|k| some.iter().map(|c| c[k]).sum::<f32>() / some.len().max(1) as f32)
 }
 
+/// The middle colour of a side of the sky just above where it meets the ground.
+fn horizon(p: &Pic) -> [f32; 3] {
+    let (w, h) = (p.w as usize, p.h as usize);
+    let part = &p.px[w * (h * 42 / 100) * 4..(w * (h * 49 / 100).max(h * 42 / 100 + 1) * 4).min(p.px.len())];
+    let n = (part.len() / 4).max(1) as f32;
+    std::array::from_fn(|k| part.chunks_exact(4).map(|c| linear(c[k] as f32 / 255.0)).sum::<f32>() / n)
+}
+
+/// The colour of the air and how much each foot of it takes: the maker's own, but never none.
+fn haze(own: [f32; 3], thick: f32, low: [f32; 3]) -> ([f32; 3], f32) {
+    if thick >= THIN { (own, thick) } else {
+        let k = thick / THIN;
+        (std::array::from_fn(|i| low[i] + (own[i] - low[i]) * k), THIN)
+    }
+}
+
 /// Sun, sky and air as the track has them.
 fn light(node: &Gd<Node3D>, l: &mut Loaded) -> Shine {
     let [way, sun, shade] = l.track.sun;
@@ -222,14 +239,17 @@ fn light(node: &Gd<Node3D>, l: &mut Loaded) -> Shine {
         over: std::array::from_fn(|k| 1.15 * much * want * (0.5 * tint(shade.map(linear), k) + 0.5 * tint(seen, k).clamp(0.4, 1.8))),
         down: std::array::from_fn(|k| 0.85 * bright[k] * up + much * linear(shade[k])),
     };
+    // what is far away is lost in the air a little on every track, in the colour of the sky low down where the maker chose none
     let [r, g, b, thick] = l.track.fog;
-    air.set_fog_enabled(thick > 0.0);
-    if thick > 0.0 {
-        air.set_fog_light_color(Color::from_rgb(r, g, b));
-        air.set_fog_density(thick * 0.6); // light adds up here, so a bright haze covers more
-        air.set_fog_sky_affect(0.0);
-        air.set_fog_aerial_perspective(0.0);
-    }
+    let low: Vec<_> = l.sky[..4].iter().flatten().map(horizon).collect();
+    let low: [f32; 3] = std::array::from_fn(|k| stored(low.iter().map(|c| c[k]).sum::<f32>() / low.len().max(1) as f32));
+    let (tint, thick) = haze([r, g, b], thick * 0.6, low); // light adds up here, so a bright haze covers more
+    air.set_fog_enabled(true);
+    air.set_fog_light_color(Color::from_rgb(tint[0], tint[1], tint[2]));
+    air.set_fog_density(thick);
+    air.set_fog_sun_scatter(0.12);
+    air.set_fog_sky_affect(0.0);
+    air.set_fog_aerial_perspective(0.0);
     let mut sky = air.get_sky().unwrap().get_material().unwrap().cast::<ShaderMaterial>();
     sky.set_shader_parameter("top", &l.sky[4].is_some().to_variant());
     for (n, p) in ["north", "east", "south", "west", "above"].iter().zip(std::mem::take(&mut l.sky)) {
@@ -399,6 +419,25 @@ pub fn all<T>(from: &Receiver<T>) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn far_hills_are_hazy_on_every_track_and_the_makers_own_haze_stays() {
+        let (own, sky) = ([0.9, 0.1, 0.1], [0.5, 0.6, 0.7]);
+        assert_eq!(haze(own, 0.002, sky), (own, 0.002), "as the maker has it");
+        assert_eq!(haze(own, 0.0, sky), (sky, THIN), "none chosen: that of the sky");
+        let (c, thick) = haze(own, THIN / 2.0, sky);
+        assert!(thick == THIN && c[0] > sky[0] && c[0] < own[0]);
+        assert!((-THIN * 100.0).exp() > 0.97, "none on what is close");
+    }
+
+    #[test]
+    fn the_haze_has_the_colour_of_the_sky_low_down() {
+        // blue on top, white above the middle, brown below it
+        let row = |c: [u8; 4]| c.repeat(8);
+        let px = (0..100).flat_map(|y| row(if y < 40 { [0, 0, 255, 255] } else if y < 50 { [255; 4] } else { [90, 50, 10, 255] })).collect();
+        assert_eq!(horizon(&Pic { w: 8, h: 100, px, ..Pic::dot(BACKDROP) }), [1.0; 3]);
+        assert!(horizon(&Pic::dot(BACKDROP)).iter().all(|v| v.is_finite()), "a sky of one dot");
+    }
 
     #[test]
     fn shade_under_a_very_bright_sun_is_lit_by_the_ground() {

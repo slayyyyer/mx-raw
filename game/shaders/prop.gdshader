@@ -14,5 +14,5 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ALPHA_ANTIALIASING_EDGE = 0.3;
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(picture, 0));
-	BACKLIGHT = ALBEDO * leaves;
+	BACKLIGHT = ALBEDO * leaves * vec3(1.35, 1.3, 0.6); // a leaf with the sun behind it is yellow
 }
