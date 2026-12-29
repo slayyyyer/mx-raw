@@ -104,7 +104,7 @@ impl Kit {
         stuffs[DARK as usize] = of([50, 50, 53], 0.50, 0.0, 0.0);
         stuffs[WHITE as usize] = Made { panel: main, line: INK, ..of(CHALK, 0.42, 0.0, 0.3) };
         stuffs[ALLOY as usize] = of([200, 201, 203], 0.42, 0.95, 0.0);
-        stuffs[CAST as usize] = of([150, 150, 152], 0.58, 0.85, 0.0);
+        stuffs[CAST as usize] = of([186, 185, 183], 0.52, 0.85, 0.0);
         stuffs[STEEL as usize] = of([204, 204, 206], 0.24, 1.0, 0.0);
         stuffs[BLACK as usize] = of([44, 44, 47], 0.36, 0.3, 0.0);
         stuffs[RUBBER as usize] = of([50, 48, 47], 0.86, 0.0, 0.0);
@@ -112,7 +112,7 @@ impl Kit {
         stuffs[BRIGHT as usize] = of(if main == CHALK { [196, 160, 84] } else { main }, 0.30, 0.9, 0.0);
         stuffs[PIPE as usize] = of([196, 184, 172], 0.30, 1.0, 0.0);
         stuffs[TUBE as usize] = of([190, 146, 84], 0.30, 0.95, 0.0);
-        stuffs[COVER as usize] = of([84, 82, 80], 0.50, 0.6, 0.0);
+        stuffs[COVER as usize] = of([158, 152, 144], 0.40, 0.8, 0.0);
         Coat { stuffs, letters, number: INK, cells: [LEG, PLATE, BLOOM] }
     }
 

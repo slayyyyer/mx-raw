@@ -72,6 +72,7 @@ void fragment() {
 	if (abs(UV2.x) > 0.5 && all(greaterThan(UV, vec2(0.0))) && all(lessThan(UV, vec2(1.0)))) {
 		vec4 ink = texture(prints, cell.xy + clamp(UV, vec2(0.01), vec2(0.99)) * cell.zw);
 		if (stuff == RUBBER) { c = min(c * (1.0 + 0.55 * ink.r), vec3(1.0)); } // moulded, not printed
+		else if (stuff == COVER || stuff == PIPE) { c *= 1.0 - 0.5 * ink.r; } // cut into the metal
 		else if (UV2.x > 1.5) { c = mix(mix(c, vec3(0.98, 0.74, 0.16), ink.g), vec3(0.93), ink.r); }
 		else {
 			if (UV2.x > 0.0) { c = mix(c, panels[stuff], ink.g); } // the letters have an edge
@@ -93,12 +94,11 @@ void fragment() {
 
 	if (stuff == PIPE) {
 		// it was hottest near the engine, and has the colours of that
-		float hot = smoothstep(0.95, -0.95, made.z + 0.35 * (fine.b - 0.4));
-		// titanium goes from straw over purple to blue, and pales again where it glowed
-		vec3 burnt = mix(vec3(0.52, 0.42, 0.28), vec3(0.50, 0.29, 0.12), smoothstep(0.15, 0.38, hot));
-		burnt = mix(burnt, vec3(0.27, 0.12, 0.28), smoothstep(0.38, 0.55, hot));
-		burnt = mix(burnt, vec3(0.10, 0.19, 0.46), smoothstep(0.55, 0.70, hot));
-		burnt = mix(burnt, vec3(0.36, 0.40, 0.44), smoothstep(0.76, 0.95, hot));
+		float hot = smoothstep(1.7, -0.95, made.z + 0.25 * (fine.b - 0.4));
+		// titanium goes from straw over purple to blue
+		vec3 burnt = mix(vec3(0.60, 0.52, 0.40), vec3(0.60, 0.42, 0.23), smoothstep(0.15, 0.70, hot));
+		burnt = mix(burnt, vec3(0.36, 0.18, 0.26), 0.8 * smoothstep(0.86, 0.94, hot));
+		burnt = mix(burnt, vec3(0.16, 0.23, 0.46), 0.8 * smoothstep(0.93, 0.975, hot));
 		seen = mix(seen, burnt, 0.85 * smoothstep(0.02, 0.3, hot));
 		hard += 0.06 * hot;
 	} else if (stuff == CAST || stuff == COVER) {

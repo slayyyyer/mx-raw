@@ -54,6 +54,15 @@ fn no_wheel_touches_the_bike_however_far_it_is_pushed_in() {
 }
 
 #[test]
+fn light_reaches_the_spokes() {
+    // their ends are in the hub and in the rim, so what is between those has to have points of its own
+    for k in [FRONT, REAR] {
+        let free: Vec<f32> = part(k).points.iter().filter(|q| q.panels[3] as u8 == CAST && (0.25..0.7).contains(&q.at.y.hypot(q.at.z))).map(|q| q.open).collect();
+        assert!(free.len() > 300 && free.iter().sum::<f32>() / free.len() as f32 > 0.35, "{} of {:?}", free.len(), free.iter().take(4).collect::<Vec<_>>());
+    }
+}
+
+#[test]
 fn hands_and_feet_find_what_they_hold() {
     let grip = GRIP.as_vec3();
     for side in [1.0, -1.0] {

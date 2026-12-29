@@ -18,7 +18,9 @@
 - A new cut for the jersey: a yoke with one line across the chest, the name down each sleeve, and forearms that fade out in dots.
 - A new kit, Black and white, with pink lines and a pink bike.
 - The bike has bronze fork tubes, its name across the whole side, a daisy on the lower panel, wider frame beams, ridged fenders, a rounder number plate and a shorter, fatter silencer.
-- Side panels with moulded round corners, and an exhaust burnt blue and purple where it gets hot.
+- An engine of light cast metal with a wide clutch lid, a header that loops down beside the wheel into a boxed chamber, and slats in the side panels.
+- Spokes, chain and the fork's inner tubes shine as metal: they were in the dark, as light was only measured at their hidden ends.
+- Side panels with moulded round corners, and an exhaust of golden titanium, burnt purple and blue where it gets hot.
 - Motion blur is half as strong, so the ground near you stays sharp.
 
 ## 0.1.0 (2026-12-29)

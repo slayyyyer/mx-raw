@@ -122,6 +122,19 @@ impl Build {
     pub fn turned(&mut self, stuff: u8, on: Affine3A, some: &[[f32; 2]], sides: usize) {
         let tail = some[0] == some[some.len() - 1];
         let some = if tail { &some[1..] } else { some };
+        // a long part has points between its ends too: those are often inside of something, where no light comes
+        let mut more = vec![some[0]];
+        for w in some.windows(2) {
+            let ([y0, r0], [y1, r1]) = (w[0], w[1]);
+            let long = (y1 - y0).abs();
+            if long > 0.2 {
+                let n = (long / 0.40).ceil() as usize;
+                let end = 0.05 / long;
+                more.extend((0..=n).map(|k| { let t = end + (1.0 - 2.0 * end) * k as f32 / n as f32; [y0 + (y1 - y0) * t, r0 + (r1 - r0) * t] }));
+            }
+            more.push(w[1]);
+        }
+        let some = more;
         let rows: Vec<Vec<Vec3>> = some.iter().map(|[y, r]| (0..sides).map(|k| {
             let a = k as f32 / sides as f32 * std::f32::consts::TAU;
             on.transform_point3(Vec3::new(a.cos() * r, *y, a.sin() * r))

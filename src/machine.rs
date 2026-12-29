@@ -97,7 +97,7 @@ fn weld(b: &mut Build, line: &[Vec3], r: f32) {
         let mut at = -owed;
         while at + r * 1.1 <= long {
             at += r * 1.1;
-            b.little(|b| b.turned(ALLOY, place(w[0] + way * at, way + Vec3::Y * 0.12, Vec3::X), &[[-r * 0.75, r * 0.55], [-r * 0.2, r], [r * 0.35, r * 0.95], [r * 0.8, r * 0.5]], 7));
+            b.little(|b| b.turned(ALLOY, place(w[0] + way * at, way + Vec3::Y * 0.12, Vec3::X), &[[-r * 0.75, r * 0.55], [-r * 0.2, r], [r * 0.35, r * 0.95], [r * 0.8, r * 0.5]], 6));
         }
         owed = long - at;
     }
@@ -229,11 +229,13 @@ fn plastics(b: &mut Build) {
     ], &[1]), (10, 9), 0.02, Some(plate));
     b.corner = 0.0;
     for (at, way) in [(v(0.362, 0.66, 0.80), v(1.0, 0.0, -0.1)), (v(0.39, 1.01, 2.03), v(1.0, 0.25, 0.1))] { screw(b, at, way.normalize(), BRIGHT); }
-    // slots that let air in behind it
+    // an opening that lets air in behind it, with slats across
+    laid(b, first, DARK, [[0.655, 0.835], [0.875, 0.775], [0.735, 1.045], [0.905, 1.085]], (8, 8), 0.007, 0.004, None);
     for k in 0..4 {
-        let z = 0.80 + k as f32 * 0.035;
-        let y = 0.735 + k as f32 * 0.045;
-        laid(b, first, DARK, [[y, z], [y + 0.020, z], [y + 0.045, z + 0.15 - 0.01 * k as f32], [y + 0.065, z + 0.15 - 0.01 * k as f32]], (5, 2), 0.013, 0.006, None);
+        let t = 0.10 + k as f32 * 0.235;
+        let (low, high) = (0.655 + 0.220 * t, 0.735 + 0.170 * t);
+        let (z0, z1) = (0.835 - 0.060 * t, 1.045 + 0.040 * t);
+        laid(b, first, MAIN, [[low, z0 - 0.012], [low + 0.026, z0 - 0.016], [high, z1 + 0.012], [high + 0.020, z1 + 0.014]], (7, 2), 0.020, 0.010, None);
     }
     // the box for the air behind the engine
     b.pressed(DARK, &net(&[
@@ -320,7 +322,7 @@ fn engine(b: &mut Build) {
     // rounds with a screw in each along that rim, and along the covers
     let rim = smooth(&case, 3);
     for [y, z] in rim.iter().skip(1).step_by(3) {
-        b.rod(CAST, v(-0.06, *y, *z), v(0.06, *y, *z), 0.027, 14);
+        b.rod(CAST, v(-0.06, *y, *z), v(0.06, *y, *z), 0.027, 10);
         bolt(b, v(0.06, *y, *z), Vec3::X, 0.017);
     }
     // cover plates on either side, each with a flat rim of its own
@@ -333,7 +335,7 @@ fn engine(b: &mut Build) {
         b.plate(COVER, across(0.193 * way, 0.0, 0.0), &side(&some), 0.018, 0.006, None);
         b.plate(COVER, across(0.205 * way, 0.0, 0.0), &side(&less(0.90)), 0.030, 0.022, None);
         for [y, z] in less(0.955).iter().step_by(3) {
-            b.rod(COVER, v(0.18 * way, *y, *z), v(0.221 * way, *y, *z), 0.026, 14);
+            b.rod(COVER, v(0.18 * way, *y, *z), v(0.221 * way, *y, *z), 0.026, 10);
             bolt(b, v(0.221 * way, *y, *z), Vec3::X * way, 0.017);
         }
     }
@@ -341,24 +343,23 @@ fn engine(b: &mut Build) {
     let ring = |b: &mut Build, at: Vec3, r: f32, n: usize| for k in 0..n {
         let a = k as f32 / n as f32 * std::f32::consts::TAU + 0.3;
         let (at, way) = (at + v(0.0, a.cos(), a.sin()) * r, Vec3::X * at.x.signum());
-        b.rod(COVER, at - way * 0.05, at, 0.027, 14);
+        b.rod(COVER, at - way * 0.05, at, 0.027, 10);
         bolt(b, at, way, 0.017);
     };
     // clutch, oil filter and water pump on the right, the generator and the chain's cover on the left
-    round(b, v(0.225, -0.26, 0.17), 0.215, 0.105, COVER);
-    ring(b, v(0.285, -0.26, 0.17), 0.232, 7);
-    for k in 0..6 {
-        // ribs from its middle out
-        let a = k as f32 / 6.0 * std::f32::consts::TAU + 0.55;
-        let way = v(0.0, a.cos(), a.sin());
-        b.beam(COVER, &[(v(0.322, -0.26, 0.17) + way * 0.055, [0.006, 0.010]), (v(0.322, -0.26, 0.17) + way * 0.125, [0.006, 0.008])], Vec3::X, 3.0, (2, 8), None);
-    }
-    round(b, v(0.225, -0.42, -0.14), 0.082, 0.055, COVER);
-    ring(b, v(0.262, -0.42, -0.14), 0.092, 3);
-    round(b, v(0.215, -0.19, -0.23), 0.105, 0.09, CAST);
-    ring(b, v(0.25, -0.19, -0.23), 0.112, 4);
-    b.rod(CAST, v(0.24, -0.20, -0.22), v(0.234, -0.09, -0.345), 0.029, 14);
-    b.turned(BRIGHT, across(0.222, -0.04, 0.02), &[[0.0, 0.045], [0.02, 0.045], [0.03, 0.036], [0.03, 0.02]], 14);
+    // a wide smooth lid over the clutch, half of it a little higher, with the name on it
+    let lid = v(0.225, -0.235, 0.12);
+    b.turned(COVER, place(lid, Vec3::X, Vec3::Z), &[[-0.05, 0.282], [0.040, 0.282], [0.048, 0.276], [0.052, 0.264], [0.080, 0.258], [0.094, 0.247], [0.101, 0.228], [0.103, 0.200], [0.103, 0.0]], 56);
+    let half: Vec<[f32; 2]> = (0..=20).map(|k| { let (s, c) = (-0.55 + k as f32 / 20.0 * 2.65f32).sin_cos(); [lid.y + c * 0.212, lid.z + s * 0.212] }).collect();
+    let name: Mark = &|p, o| if o.x < 0.5 { PLAIN } else { ([-1.0, 9.0, -1.0], [0.5 - (p.z - 0.205) / 0.21, 0.5 - (p.y + 0.150) / 0.068], 1.0) };
+    b.plate(COVER, across(lid.x + 0.104, 0.0, 0.0), &side(&half), 0.007, 0.005, Some(name));
+    ring(b, lid + v(0.050, 0.0, 0.0), 0.296, 7);
+    round(b, v(0.225, -0.42, -0.215), 0.078, 0.055, COVER);
+    ring(b, v(0.262, -0.42, -0.215), 0.090, 3);
+    round(b, v(0.215, -0.17, -0.285), 0.098, 0.09, CAST);
+    ring(b, v(0.25, -0.17, -0.285), 0.105, 4);
+    b.rod(CAST, v(0.24, -0.18, -0.28), v(0.234, -0.09, -0.355), 0.029, 14);
+    b.turned(BRIGHT, across(0.200, 0.055, -0.10), &[[0.0, 0.045], [0.02, 0.045], [0.03, 0.036], [0.03, 0.02]], 14);
     round(b, v(-0.225, -0.26, -0.11), 0.185, 0.085, COVER);
     ring(b, v(-0.265, -0.26, -0.11), 0.20, 6);
     b.turned(STEEL, across(-0.31, -0.26, -0.11), &[[-0.012, 0.03], [0.0, 0.034], [0.03, 0.034]], 6);
@@ -379,18 +380,18 @@ fn engine(b: &mut Build) {
     b.plate(STEEL, at(0.3245), &block(0.184, 0.204), 0.004, 0.001, None);
     b.plate(CAST, at(0.41), &block(0.180, 0.200), 0.084, 0.016, None);
     b.plate(STEEL, at(0.4985), &block(0.172, 0.192), 0.004, 0.001, None);
-    b.plate(COVER, at(0.515), &block(0.176, 0.196), 0.014, 0.005, None);
-    b.plate(COVER, at(0.575), &block(0.152, 0.176), 0.055, 0.035, None);
-    for z in [-0.08, 0.0, 0.08] { let on = at(0.632); b.beam(COVER, &[(on.transform_point3(v(-0.09, 0.0, z)), [0.007, 0.008]), (on.transform_point3(v(0.09, 0.0, z)), [0.007, 0.008])], up, 3.0, (2, 8), None); }
+    b.plate(BLACK, at(0.515), &block(0.176, 0.196), 0.014, 0.005, None);
+    b.plate(BLACK, at(0.575), &block(0.152, 0.176), 0.055, 0.035, None);
+    for z in [-0.08, 0.0, 0.08] { let on = at(0.632); b.beam(BLACK, &[(on.transform_point3(v(-0.09, 0.0, z)), [0.007, 0.008]), (on.transform_point3(v(0.09, 0.0, z)), [0.007, 0.008])], up, 3.0, (2, 8), None); }
     b.both(|b| for z in [-0.15, 0.15] {
         for (h, x) in [(0.522f32, 0.150f32), (0.12, 0.170)] {
             let p = at(h).transform_point3(v(x, 0.0, z * 0.95));
-            b.rod(COVER, p - up * 0.03, p + up * 0.006, 0.026, 14);
+            b.rod(COVER, p - up * 0.03, p + up * 0.006, 0.026, 10);
             bolt(b, p + up * 0.006, up, 0.018);
         }
         // and one from the side, low in the head
         let p = at(0.37).transform_point3(v(0.176, 0.0, z * 0.6));
-        b.rod(CAST, p - Vec3::X * 0.03, p + Vec3::X * 0.008, 0.026, 14);
+        b.rod(CAST, p - Vec3::X * 0.03, p + Vec3::X * 0.008, 0.026, 10);
         bolt(b, p + Vec3::X * 0.008, Vec3::X, 0.018);
     });
     // the chain that turns the cams goes up inside this
@@ -412,9 +413,15 @@ fn engine(b: &mut Build) {
     b.turned(RUBBER, place(v(0.0, 0.524, 0.20), along, Vec3::Y), &[[0.0, 0.082], [0.05, 0.082], [0.06, 0.092], [0.075, 0.092], [0.085, 0.084], [0.095, 0.084], [0.105, 0.098], [0.16, 0.12]], 24);
     band(b, v(0.0, 0.527, 0.225), along, 0.083);
     for x in [0.105, -0.10] { cable(b, &[[x, 0.54, 0.13], [x * 1.4, 0.64, 0.10], [x * 1.9, 0.80, -0.10], [x * 1.6, 0.95, -0.40]], 0.011); }
-    // the exhaust: out ahead, down the right side and back
-    let pipe: Vec<(Vec3, [f32; 2])> = [([0.06, 0.42, -0.36], 0.056), ([0.15, 0.38, -0.53], 0.058), ([0.27, 0.20, -0.63], 0.06), ([0.345, 0.0, -0.55], 0.062), ([0.365, -0.03, -0.28], 0.065), ([0.375, 0.10, 0.10], 0.068), ([0.385, 0.23, 0.50], 0.07), ([0.38, 0.34, 0.95], 0.072), ([0.375, 0.47, 1.40], 0.073), ([0.375, 0.575, 1.72], 0.074)].map(|(p, r)| (Vec3::from_array(p), [r; 2])).to_vec();
-    b.beam(PIPE, &pipe, Vec3::ZERO, 2.0, (8, 18), None);
+    // the exhaust: out of the head, down beside the front wheel, round and up again and back past the cylinder
+    let pipe: Vec<(Vec3, [f32; 2])> = [([0.06, 0.42, -0.36], 0.056), ([0.10, 0.39, -0.55], 0.057), ([0.21, 0.285, -0.725], 0.058), ([0.255, 0.11, -0.845], 0.059), ([0.272, -0.07, -0.86], 0.060), ([0.312, -0.135, -0.765], 0.061), ([0.347, -0.03, -0.65], 0.062), ([0.360, 0.12, -0.545], 0.063), ([0.366, 0.225, -0.38], 0.064), ([0.372, 0.245, -0.10], 0.066),
+        ([0.380, 0.255, 0.20], 0.068), ([0.385, 0.285, 0.55], 0.07), ([0.38, 0.36, 0.95], 0.072), ([0.375, 0.475, 1.40], 0.073), ([0.375, 0.575, 1.72], 0.074)].map(|(p, r)| (Vec3::from_array(p), [r; 2])).to_vec();
+    b.beam(PIPE, &pipe, Vec3::ZERO, 2.0, (7, 18), None);
+    // a chamber on it that swallows some of the noise, with a flat face
+    let chamber: Vec<(Vec3, [f32; 2])> = [(-0.335f32, 0.060f32, 0.060f32), (-0.29, 0.072, 0.082), (-0.24, 0.080, 0.112), (-0.02, 0.082, 0.114), (0.03, 0.074, 0.084), (0.075, 0.066, 0.066)].map(|(z, w, h)| (v(0.374 + 0.012 * z, 0.245 + 0.03 * (z + 0.1), z), [w, h])).to_vec();
+    b.beam(PIPE, &chamber, Vec3::Y, 3.4, (4, 24), None);
+    let name: Mark = &|p, o| if o.x < 0.5 { PLAIN } else { ([-1.0, 9.0, -1.0], [0.5 - (p.z + 0.13) / 0.27, 0.5 - (p.y - 0.245) / 0.085], 1.0) };
+    b.plate(PIPE, across(0.455, 0.0, 0.0), &side(&smooth(&[[0.31, -0.21], [0.318, -0.05], [0.245, -0.005], [0.18, -0.05], [0.172, -0.21], [0.245, -0.255]], 3)), 0.005, 0.003, Some(name));
     b.turned(STEEL, place(v(0.06, 0.42, -0.34), v(0.35, -0.1, -1.0), Vec3::Y), &[[0.0, 0.085], [0.025, 0.085]], 16);
     // springs hold it to the head
     b.both(|b| b.pipe(STEEL, &(0..=40).map(|k| { let (t, a) = (k as f32 / 40.0, k as f32 * 1.1); [0.085 + a.cos() * 0.011, 0.42 - 0.03 * t + a.sin() * 0.011, -0.33 - 0.13 * t] }).collect::<Vec<_>>(), 0.0045, 2, 5));
@@ -422,8 +429,6 @@ fn engine(b: &mut Build) {
     let (joint, way) = (v(0.3755, 0.50, 1.50), v(0.0, 0.30, 0.95));
     b.turned(STEEL, place(joint, way, Vec3::Y), &[[-0.05, 0.074], [-0.05, 0.081], [0.05, 0.081], [0.05, 0.074]], 24);
     band(b, joint + way.normalize() * 0.02, way, 0.081);
-    for z in [-0.06f32, 0.24] { let y = 0.07 + 0.36 * z; bolt(b, v(0.462, y, z), Vec3::X, 0.017); }
-    b.beam(BLACK, &[(v(0.44, 0.03, -0.15), [0.012, 0.055]), (v(0.455, 0.14, 0.12), [0.012, 0.07]), (v(0.455, 0.25, 0.38), [0.012, 0.05])], Vec3::Y, 3.0, (6, 14), None);
     b.beam(ALLOY, &[(v(0.375, 0.56, 1.66), [0.074, 0.074]), (v(0.382, 0.598, 1.78), [0.112, 0.140]), (v(0.392, 0.665, 1.97), [0.122, 0.168]), (v(0.405, 0.733, 2.18), [0.125, 0.174]), (v(0.413, 0.797, 2.37), [0.122, 0.168])], Vec3::Y, 3.6, (5, 24), Some(&|p, _| ([-1.0, p.z - 2.22, 1.0], [-9.0; 2], 0.0)));
     let end = place(v(0.413, 0.797, 2.37), v(0.04, 0.33, 1.0), Vec3::Y);
     // its end is drawn in to a hole a hand wide
@@ -557,8 +562,8 @@ fn lower(b: &mut Build) {
     b.both(|b| {
         let on = place(fork(LEG, 0.0, LIES[1]), way, Vec3::Z);
         b.turned(STEEL, on, &[[axle + 0.20, 0.0785], [0.98, 0.0785]], 24);
-        b.turned(BLACK, on, &[[axle - 0.10, 0.05], [axle - 0.09, 0.07], [axle + 0.12, 0.085], [axle + 0.24, 0.098], [axle + 0.30, 0.098], [axle + 0.315, 0.085]], 20);
-        b.turned(BLACK, across(LEG - 0.06, fork(0.0, axle, 0.063).y, fork(0.0, axle, 0.063).z), &[[0.0, 0.088], [0.12, 0.088], [0.13, 0.078]], 20);
+        b.turned(CAST, on, &[[axle - 0.10, 0.05], [axle - 0.09, 0.07], [axle + 0.12, 0.085], [axle + 0.24, 0.098], [axle + 0.30, 0.098], [axle + 0.315, 0.085]], 20);
+        b.turned(CAST, across(LEG - 0.06, fork(0.0, axle, 0.063).y, fork(0.0, axle, 0.063).z), &[[0.0, 0.088], [0.12, 0.088], [0.13, 0.078]], 20);
         bolt(b, fork(LEG + 0.07, axle, 0.063), Vec3::X, 0.045);
         // two screws pinch the axle, and three hold the guard
         for a in [-0.075, 0.075] { bolt(b, fork(LEG + 0.03, axle + a, 0.135), fork(0.0, 0.0, 1.0), 0.016); }
@@ -628,7 +633,7 @@ fn swingarm(b: &mut Build) {
         let (a, c) = (get(all * k as f32 / n as f32), get(all * ((k as f32 + 1.0) / n as f32).min(0.9999)));
         let wide = if k % 2 == 0 { 0.022 } else { 0.016 };
         let on = place((a + c) / 2.0, c - a, Vec3::X);
-        for s in [-1.0, 1.0] { b.brick(STEEL, on * Affine3A::from_translation(v(0.0, 0.0, s * wide)), v(0.016, 0.036, 0.0035), 0.0015); }
+        for s in [-1.0, 1.0] { b.brick(CAST, on * Affine3A::from_translation(v(0.0, 0.0, s * wide)), v(0.021, 0.036, 0.0035), 0.0015); }
         b.turned(STEEL, place(a, Vec3::X, Vec3::Y), &[[-0.026, 0.007], [-0.0155, 0.007], [-0.015, 0.013], [0.015, 0.013], [0.0155, 0.007], [0.026, 0.007]], 7);
     }
     // it slides over this, and through that
@@ -662,7 +667,7 @@ fn wheel(b: &mut Build, rear: bool) {
     skin.push([w * 0.8, rim + 0.01]);
     skin.push(skin[0]);
     let wall = b.points.len();
-    b.turned(RUBBER, on, &skin, 144);
+    b.turned(RUBBER, on, &skin, 120);
     let wall = b.points.len() - wall;
     // the name is moulded into its walls four times round, on the bare part between the rim and the knobs
     let on_wall = |r: f32| ((r - rim) / deep).clamp(0.0, 1.0);
@@ -705,7 +710,7 @@ fn wheel(b: &mut Build, rear: bool) {
         let (side, way) = (if k % 2 == 0 { 1.0 } else { -1.0 }, if k % 4 < 2 { 1.0 } else { -1.0 });
         let from = Quat::from_rotation_x(a - way * 1.15) * v(side * (h - 0.015), 0.115, 0.0);
         let to = Quat::from_rotation_x(a) * v(side * 0.018, rim - 0.03, 0.0);
-        b.turned(STEEL, place(from, to - from, Vec3::X), &[[0.0, 0.0085], [from.distance(to), 0.0085]], 5);
+        b.turned(CAST, place(from, to - from, Vec3::X), &[[0.0, 0.0085], [from.distance(to), 0.0095]], 5);
         let way = (from - to).normalize();
         b.turned(BRIGHT, place(to - way * 0.01, way, Vec3::X), &[[0.0, 0.017], [0.05, 0.015]], 6);
     }
