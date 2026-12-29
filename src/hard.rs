@@ -3,7 +3,7 @@
 use glam::Affine3A;
 
 use super::*;
-use crate::build::{place, Build, Shade};
+use crate::build::{place, Build, Mark, Shade};
 
 // which of its panels each is coloured like, plus one, and 0 for the piece itself
 const MAIN: u8 = 1;
@@ -49,8 +49,16 @@ fn boot(b: &mut Build, own: &Body) {
     let narrow = |t: f32| 1.0 - 0.28 * step(1.5, 1.8, t);
     b.pressed(PALE, &net(&[1.325, 1.36, 1.45, 1.55, 1.65, 1.755, 1.785], &[(18.0, 0.011), (30.0, 0.017), (48.0, 0.020), (48.0, 0.020), (90.0, 0.030), (132.0, 0.020), (132.0, 0.020), (150.0, 0.017), (162.0, 0.011)], &narrow), (3, 4), 0.016, None);
     b.pressed(MAIN, &net(&[1.36, 1.385, 1.5, 1.61, 1.635], &[(60.0, 0.026), (68.0, 0.036), (90.0, 0.043), (112.0, 0.036), (120.0, 0.026)], &narrow), (4, 4), 0.012, None);
+    // the name on the plate behind, in the middle of it
+    let back = own.leg.ring(1.52, [0.0; 3]);
+    let middle = leg(1.52, 276.0, 0.0);
+    let name: Mark = &|p, o| {
+        if o.dot(back.ahead) > -0.3 { return crate::build::PLAIN; }
+        let q = p - middle;
+        (crate::build::PLAIN.0, [0.5 + q.dot(back.right) / 0.34, 0.5 + q.dot(own.leg.ways[1]) / 0.105], 1.0)
+    };
     // round the calf, and rubber inside where the leg holds the bike
-    b.pressed(PALE, &net(&[1.335, 1.37, 1.55, 1.70, 1.74], &[(222.0, 0.012), (236.0, 0.017), (280.0, 0.020), (324.0, 0.017), (338.0, 0.012)], &|_| 1.0), (3, 4), 0.016, None);
+    b.pressed(PALE, &net(&[1.335, 1.37, 1.55, 1.70, 1.74], &[(222.0, 0.012), (236.0, 0.017), (280.0, 0.020), (324.0, 0.017), (338.0, 0.012)], &|_| 1.0), (3, 4), 0.016, Some(name));
     b.pressed(RUBBER, &net(&[1.40, 1.43, 1.62, 1.83, 1.86], &[(172.0, 0.009), (180.0, 0.012), (196.0, 0.014), (210.0, 0.012), (217.0, 0.009)], &|_| 1.0), (3, 3), 0.012, None);
     for k in 0..7 {
         let t = 1.45 + k as f32 * 0.06;
@@ -90,6 +98,21 @@ fn boot(b: &mut Build, own: &Body) {
         let a = 46.0 + k as f32 * 7.0;
         b.brick(SLATE, place(instep(a, 0.0, 0.022), on.transform_vector3(turned(Vec3::X, up, a)), on.transform_vector3(along)), v(0.0055, 0.004, 0.026), 0.002);
     }
+    // a cup round the heel
+    let rows: Vec<Vec<Vec3>> = [-0.243f32, -0.20, -0.125, -0.065, -0.045].map(|y| (0..=10).map(|k| {
+        let a = (-12.0 + k as f32 * 20.4f32).to_radians();
+        // lower at its ends than behind
+        let low = y - 0.05 * (1.0 - a.sin().max(0.0)) * ((y + 0.228) / 0.183);
+        on.transform_point3(onto(&foot, v(0.0, low, 0.02), v(a.cos(), 0.0, a.sin()), 0.010))
+    }).collect()).to_vec();
+    b.pressed(SLATE, &rows, (3, 2), 0.013, None);
+    // an arm on either side from the ankle up to the shaft, which only lets it bend forward
+    for (s, a) in [(1.0f32, 352.0f32), (-1.0, 190.0)] {
+        let low = on.transform_point3(onto(&foot, v(0.0, 0.0, 0.05), Vec3::X * s, 0.006));
+        let line = [(low, [0.040, 0.008]), (low.lerp(leg(1.86, a, 0.016), 0.55), [0.030, 0.008]), (leg(1.86, a, 0.016), [0.028, 0.008]), (leg(1.76, a, 0.014), [0.036, 0.008])];
+        b.beam(PALE, &line, on.transform_vector3(Vec3::X * s), 3.0, (5, 12), None);
+        b.turned(SLATE, place(leg(1.785, a, 0.020), on.transform_vector3(Vec3::X * s), Vec3::Y), &[[-0.01, 0.017], [0.006, 0.017], [0.010, 0.012], [0.010, 0.004]], 12);
+    }
     // where the ankle turns
     for s in [1.0f32, -1.0] {
         let at = on.transform_point3(onto(&foot, v(0.0, 0.0, 0.05), Vec3::X * s, 0.010));
@@ -106,6 +129,8 @@ fn boot(b: &mut Build, own: &Body) {
     let layer = |b: &mut Build, stuff: u8, more: f32, low: f32, high: f32, bevel: f32| b.plate(stuff, on * Affine3A::from_translation(v(0.0, (low + high) / 2.0, 0.0)), &around(more), (high - low) / 2.0, bevel, None);
     layer(b, RUBBER, 0.004, -0.300, -0.258, 0.006);
     layer(b, SLATE, 0.010, -0.258, -0.240, 0.005);
+    // coloured where the peg goes
+    b.plate(MAIN, on * Affine3A::from_translation(v(0.0, -0.279, -0.145)), &[[-0.153, -0.060], [-0.153, 0.060], [0.153, 0.060], [0.153, -0.060]], 0.013, 0.004, None);
     for k in 0..15 {
         let z = -0.745 + k as f32 * 0.066;
         if (-0.20..-0.09).contains(&z) { continue; } // the arch

@@ -118,6 +118,19 @@ void fragment() {
 	float light = dot(seen, vec3(0.2126, 0.7152, 0.0722));
 	seen *= (1.0 - 0.15 * light) * mix(1.0, calm, smoothstep(0.1, 0.6, light)); // nothing is as white as paper
 	float hard = matt > 0.0 ? mix(rough, matt, on(inside.y)) : rough;
+	if (matt > 0.0) {
+		// boots are scratched along by the bike, most of all low down
+		vec4 cuts = three(made.xyz * vec3(5.0, 14.0, 1.6), flat_way);
+		float worn = smoothstep(0.47, 0.56, cuts.b) * (0.35 + 0.65 * three(made.xyz * 1.3, flat_way).r);
+		seen = mix(seen, mix(seen * 0.45, vec3(0.16), 0.4), 0.55 * worn);
+		hard = mix(hard, 0.75, worn);
+	}
+	if (glass > 0.0) {
+		// a mirror whose colour turns with how it is looked at
+		float turn = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+		seen = mix(seen, seen.brg * 0.7 + seen * 0.3, smoothstep(0.05, 0.75, turn));
+		seen = mix(seen, vec3(light + 0.35), 0.25);
+	}
 	SPECULAR = 0.5 - 0.25 * cloth;
 	if (cloth > 0.0) {
 		// a weave that is seen from near; the folds are in the shape
@@ -150,9 +163,9 @@ void fragment() {
 		NORMAL = raised(NORMAL, VERTEX, high);
 	}
 	CLEARCOAT = coat;
-	CLEARCOAT_ROUGHNESS = 0.12;
-	METALLIC = 0.75 * glass;
-	AO = made.w;
+	CLEARCOAT_ROUGHNESS = 0.05;
+	METALLIC = glass;
+	AO = mix(made.w, 1.0, glass);
 	IRRADIANCE = around(over, under, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	AO_LIGHT_AFFECT = 0.45 + 0.3 * cloth;
 #ifdef SOLID

@@ -493,10 +493,10 @@ impl Helmet {
         let mut d = join(egg, c.far, 0.1);
         if d > 0.2 { return d; }
         // creases: the shell above the sweep stands out, and a spine runs over the top
-        d -= 0.02 * step(-0.012, 0.012, Helmet::sweep(p)) * step(0.05, 0.12, q.x);
+        d -= 0.02 * step(-0.020, 0.020, Helmet::sweep(p)) * step(0.05, 0.12, q.x);
         d -= 0.022 * step(0.1, 0.07, q.x - 0.03 * step(0.0, 0.4, p.z)) * step(0.5, 0.62, p.y);
         // the jaw stands out below a line from the mouth to behind the ear
-        d -= 0.016 * step(-0.01, 0.01, Helmet::jaw(p)) * step(0.06, 0.1, q.x);
+        d -= 0.016 * step(-0.018, 0.018, Helmet::jaw(p)) * step(0.06, 0.1, q.x);
         // a lip at the back
         d -= 0.03 * step(0.06, 0.0, (p.y - 0.17 - 0.1 * step(0.3, 0.0, p.z)).abs()) * step(0.18, 0.34, p.z);
         // two vents behind, two on top and three slits at the mouth
@@ -554,7 +554,7 @@ impl Helmet {
     }
 
     fn strap(&self, p: Vec3) -> f32 {
-        let d = join(Helmet::egg(p), self.chin.by(p).far, 0.1) - 0.02 * step(-0.012, 0.012, Helmet::sweep(p)) * step(0.05, 0.12, p.x.abs());
+        let d = join(Helmet::egg(p), self.chin.by(p).far, 0.1) - 0.02 * step(-0.020, 0.020, Helmet::sweep(p)) * step(0.05, 0.12, p.x.abs());
         let y = p.y - EYES.y + 0.04 * step(-0.2, 0.4, p.z);
         meet(meet(d - 0.016, y.abs() - 0.05, 0.012), (-0.27 - p.z).max(-0.012 - d), 0.01)
     }
@@ -574,8 +574,9 @@ impl Helmet {
         let s = Helmet::sweep(p);
         match stuff {
             Stuff::Shell => {
-                let main = (s * 0.8).min((q.x - 0.1 - 0.03 * step(0.0, 0.4, p.z)) * 0.8);
-                let low = Helmet::jaw(p) * 0.9;
+                // the colours meet where a crease ends, not on its slope
+                let main = ((s - 0.022) * 0.8).min((q.x - 0.1 - 0.03 * step(0.0, 0.4, p.z)) * 0.8).min(p.y - 0.53 + 2.0 * (0.36 - p.z).max(0.0));
+                let low = (Helmet::jaw(p) - 0.018) * 0.9;
                 // dark inside, in the vents and behind the mouth
                 let egg = join(Helmet::egg(p), self.chin.by(p).far, 0.1);
                 let dark = -0.026 - egg;
@@ -692,7 +693,7 @@ pub fn make(who: Who) -> Vec<Piece> {
                 let face = |p: Vec3| { let q = to.transform_point3(p.as_dvec3()).as_vec3(); join(ball(q - v(0.0, 0.40, -0.02), v(0.29, 0.34, 0.33)), rod(q, v(0.0, 0.40, -0.33), v(0.0, 0.31, -0.375), 0.03, 0.045), 0.06) };
                 piece(s, |p| join(own.throat.by(p).far, face(p), 0.08), round(own.spine[6].at, 0.75), 0.03, &held, &sewn)
             }
-            Stuff::Shell => piece(s, |p| h.solid(s, p), round(v(0.0, 0.42, -0.1), 0.72), 0.018, &head, &|p| h.sewn(s, p)),
+            Stuff::Shell => piece(s, |p| h.solid(s, p), round(v(0.0, 0.42, -0.1), 0.72), 0.0170, &head, &|p| h.sewn(s, p)),
             Stuff::Peak => piece(s, |p| h.solid(s, p), round(v(0.0, 0.75, -0.5), 0.45), 0.013, &head, &|p| h.sewn(s, p)),
             _ => piece(s, |p| h.solid(s, p), round(v(0.0, 0.42, -0.1), 0.65), 0.0155, &head, &|p| h.sewn(s, p)),
         }
