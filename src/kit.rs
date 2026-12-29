@@ -54,6 +54,8 @@ pub struct Paint {
     pub thread: f32, // half as wide as the line, feet
     pub fade: f32, // over how many feet the first panel breaks up into stripes
     pub tone: f32, // how much lighter and darker a pattern makes the cloth
+    pub seam: f32, // above 0 the last panel is a line half as wide, feet
+    pub matt: f32, // how rough the second panel is, where it is not as the rest
 }
 
 /// What a part of the bike is made of.
@@ -91,12 +93,12 @@ impl Kit {
         let bright = main[1] > 180;
         let dark = if self.dark.iter().map(|v| *v as u32).sum::<u32>() > 150 { [30, 30, 33] } else { self.dark };
         let of = |colour, rough, metal, coat| Made { colour, panel: INK, line: main, rough, metal, coat };
-        let mut stuffs = [of(main, 0.34, 0.0, 0.5); STUFFS];
+        let mut stuffs = [of(main, 0.42, 0.0, 0.3); STUFFS];
         let letters = if bright { INK } else { CHALK };
         stuffs[MAIN as usize].panel = dark;
         stuffs[MAIN as usize].line = letters;
         stuffs[DARK as usize] = of([50, 50, 53], 0.50, 0.0, 0.0);
-        stuffs[WHITE as usize] = Made { panel: main, line: INK, ..of(CHALK, 0.34, 0.0, 0.5) };
+        stuffs[WHITE as usize] = Made { panel: main, line: INK, ..of(CHALK, 0.42, 0.0, 0.3) };
         stuffs[ALLOY as usize] = of([200, 201, 203], 0.42, 0.95, 0.0);
         stuffs[CAST as usize] = of([150, 150, 152], 0.58, 0.85, 0.0);
         stuffs[STEEL as usize] = of([204, 204, 206], 0.24, 1.0, 0.0);
@@ -111,13 +113,13 @@ impl Kit {
 
     pub fn paint(&self, s: Stuff) -> Paint {
         let k = self;
-        let p = Paint { base: k.base, panels: [k.main, k.dark, k.dark, k.light], line: k.light, ink: [k.light, k.dark], cells: [NONE; 2], cloth: 0.0, rough: 0.5, coat: 0.0, thread: 0.0, fade: 0.0, tone: 0.0 };
+        let p = Paint { base: k.base, panels: [k.main, k.dark, k.dark, k.light], line: k.light, ink: [k.light, k.dark], cells: [NONE; 2], cloth: 0.0, rough: 0.5, coat: 0.0, thread: 0.0, fade: 0.0, tone: 0.0, seam: 0.0, matt: 0.0 };
         const RUBBER: [u8; 3] = [24, 24, 25];
         match s {
-            Stuff::Jersey => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [FRONT, BACK], cloth: 1.0, rough: 0.86, fade: 0.17, tone: 0.1, ..p },
+            Stuff::Jersey => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [FRONT, BACK], cloth: 1.0, rough: 0.86, fade: 0.17, tone: 0.1, seam: 0.011, ..p },
             Stuff::Pants => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [LEG, LEG], cloth: 0.8, rough: 0.8, thread: 0.007, tone: 0.05, ..p },
-            Stuff::Boots => Paint { base: k.boot, panels: [k.main, RUBBER, SLATE, if k.boot == COAL { SLATE } else { [150, 152, 156] }], rough: 0.42, ..p },
-            Stuff::Gloves => Paint { base: k.dark, panels: [k.main, k.dark, k.dark, k.dark], cloth: 0.7, rough: 0.8, ..p },
+            Stuff::Boots => Paint { base: k.boot, panels: [k.main, RUBBER, SLATE, if k.boot == COAL { SLATE } else { [150, 152, 156] }], rough: 0.42, matt: 0.8, ..p },
+            Stuff::Gloves => Paint { base: k.dark, panels: [k.main, k.dark, k.dark, SLATE], cloth: 0.7, rough: 0.8, ..p },
             Stuff::Neck => Paint { base: [30, 30, 33], cloth: 0.8, rough: 0.9, ..p },
             Stuff::Shell => Paint { panels: [k.main, k.dark, [12, 12, 13], k.light], ink: [CHALK, [250, 190, 40]], cells: [BLOOM; 2], rough: 0.3, coat: 1.0, ..p },
             Stuff::Peak => Paint { panels: [k.main, k.dark, k.dark, k.light], rough: 0.34, coat: 0.8, ..p },

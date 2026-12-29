@@ -172,10 +172,11 @@ void fragment() {
 	seen = mix(seen, dirt, 0.92 * film);
 	float dull = max(film, dust);
 	NORMAL = normalize(NORMAL + (VIEW_MATRIX * MODEL_MATRIX * vec4(bump, 0.0)).xyz);
-	SPECULAR = (stuff == RUBBER || stuff == SEAT ? 0.3 : 0.5) * mix(0.25, 1.0, made.w) * (1.0 - 0.7 * dull);
+	// low sun on plastic would be a white sheet if it shone as much as metal does
+	SPECULAR = (stuff == RUBBER || stuff == SEAT ? 0.3 : metal > 0.0 ? 0.5 : 0.2) * mix(0.25, 1.0, made.w) * (1.0 - 0.7 * dull);
 	METALLIC = metal * (1.0 - dull);
 	CLEARCOAT = varnish * (1.0 - min(dull * 1.5, 1.0)) * made.w;
-	CLEARCOAT_ROUGHNESS = 0.10;
+	CLEARCOAT_ROUGHNESS = 0.20;
 	AO = made.w;
 	AO_LIGHT_AFFECT = 0.3;
 	IRRADIANCE = around(over, under, way);

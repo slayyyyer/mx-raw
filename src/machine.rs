@@ -126,12 +126,37 @@ fn seat(b: &mut Build) {
         let d = y - low;
         vec![v(-wide, *low, *z), v(-(w + wide) * 0.52, low + d * 0.55, *z), v(-w * 0.93, y - 0.045, *z), v(-w * 0.55, y - 0.006, *z), v(0.0, *y, *z), v(w * 0.55, y - 0.006, *z), v(w * 0.93, y - 0.045, *z), v((w + wide) * 0.52, low + d * 0.55, *z), v(*wide, *low, *z)]
     }).collect();
-    // ribs across it that hold the rider, and a stripe along the sides
-    let mark = |p: Vec3, _: Vec3| {
-        let rib = 0.012 - ((p.z / 0.15).fract().abs() - 0.5).abs() * 0.15;
-        ([rib.min(p.z - 0.15).min(1.75 - p.z), 9.0, 1.0], [-9.0; 2], 0.0)
-    };
-    b.pressed(SEAT, &rows, (12, 4), 0.03, Some(&mark));
+    let first = b.index.len();
+    b.pressed(SEAT, &rows, (12, 4), 0.03, None);
+    // ribs across it that hold the rider
+    for k in 0..12 {
+        let z = 0.16 + k as f32 * 0.135;
+        let line: Vec<_> = (0..=12).filter_map(|n| {
+            let (s, c) = (18.0 + n as f32 * 12.0f32).to_radians().sin_cos();
+            let way = v(c, s, 0.0);
+            let at = b.cast(first, v(0.0, 1.10, z) + way * 0.7, -way)?;
+            Some((at, if n == 0 || n == 12 { [0.005, 0.002] } else { [0.009, 0.008] }))
+        }).collect();
+        b.little(|b| b.beam(SEAT, &line, Vec3::ZERO, 2.0, (2, 8), None));
+    }
+}
+
+/// A sheet laid on the side of what was made from `first` on. Seen from the side it has four corners, each up and back: two
+/// along its front and two along its rear, from below. It stands out so far.
+fn laid(b: &mut Build, first: usize, stuff: u8, [a, c, d, e]: [[f32; 2]; 4], (n, m): (usize, usize), high: f32, thick: f32) {
+    let mix = |p: [f32; 2], q: [f32; 2], t: f32| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    let net: Option<Vec<Vec<Vec3>>> = (0..=n).map(|i| {
+        let t = i as f32 / n as f32;
+        let (low, top) = (mix(a, d, t), mix(c, e, t));
+        (0..=m).map(|j| {
+            let [y, z] = mix(low, top, j as f32 / m as f32);
+            let at = b.cast(first, v(1.5, y, z), -Vec3::X)?;
+            let edge = i == 0 || j == 0 || i == n || j == m;
+            Some(at + Vec3::X * if edge && high > 0.01 { high * 0.6 } else { high })
+        }).collect()
+    }).collect();
+    let net = net.expect("a sheet lies on something all over");
+    b.little(|b| b.pressed(stuff, &net, (1, 1), thick, None));
 }
 
 /// Side plastics, on the right.
@@ -145,6 +170,7 @@ fn plastics(b: &mut Build) {
         let (u, w) = (0.5 - (z + 0.62) / 0.80, 0.5 - (up - 0.13) / 0.27);
         ([-0.055 - up, up + 0.018, z + 1.08], [u, w], 1.0)
     };
+    let first = b.index.len();
     b.pressed(MAIN, &creased(&[
         &[[0.50, 0.68, -1.13], [0.57, 0.81, -1.17], [0.605, 0.94, -1.20], [0.545, 1.14, -1.20], [0.43, 1.31, -1.17]],
         &[[0.45, 0.34, -0.76], [0.56, 0.62, -0.84], [0.63, 0.91, -0.90], [0.50, 1.17, -0.93], [0.33, 1.405, -0.93]],
@@ -153,10 +179,16 @@ fn plastics(b: &mut Build) {
         &[[0.31, 1.0, 0.46], [0.322, 1.03, 0.46], [0.325, 1.06, 0.46], [0.312, 1.09, 0.46], [0.292, 1.125, 0.46]],
     ], &[1]), (8, 7), 0.022, Some(shroud));
     for (at, way) in [(v(0.55, 1.115, -1.12), v(0.8, 0.55, -0.2)), (v(0.425, 0.60, -0.37), v(1.0, -0.4, 0.25)), (v(0.40, 1.03, 0.01), v(1.0, 0.05, 0.12))] { screw(b, at, way.normalize(), BRIGHT); }
-    // ribs that lead air past the knees
-    for f in [0.16f32, 0.42, 0.68] {
-        let (from, to) = (v(0.555, 0.60, -0.80).lerp(v(0.622, 0.87, -0.86), f), v(0.492, 0.78, -0.44).lerp(v(0.53, 0.94, -0.47), f));
-        b.little(|b| b.beam(DARK, &[(from, [0.014, 0.009]), (from.lerp(to, 0.5) + v(0.010, 0.0, 0.0), [0.022, 0.012]), (to, [0.014, 0.008])], Vec3::Y, 3.0, (5, 8), None));
+    // a wing of its own over the lower half, with ribs that lead air past the knees
+    laid(b, first, DARK, [[0.50, -0.88], [0.835, -1.115], [0.80, -0.20], [0.905, -0.16]], (16, 8), 0.024, 0.016);
+    for f in [0.22f32, 0.44, 0.66] {
+        let (low, high) = (0.60 + 0.24 * f, 0.77 + 0.13 * f);
+        laid(b, first, DARK, [[low, -0.86 - 0.12 * f], [low + 0.024, -0.86 - 0.12 * f], [high, -0.40], [high + 0.014, -0.40]], (10, 2), 0.036, 0.010);
+    }
+    // three stripes across its rear end
+    for (k, stuff) in [DARK, WHITE, DARK].into_iter().enumerate() {
+        let z = -0.115 + k as f32 * 0.062;
+        laid(b, first, stuff, [[0.955 + 0.012 * k as f32, z - 0.045], [1.16, z + 0.045], [0.955 + 0.012 * k as f32, z - 0.005], [1.16, z + 0.085]], (3, 8), 0.0125, 0.004);
     }
     // a dark scoop inside its front edge
     b.pressed(DARK, &net(&[
@@ -179,6 +211,7 @@ fn plastics(b: &mut Build) {
         let tail = (p.z - 1.93) * 0.8 - (p.y - 0.95) * 0.35;
         ([edge.max(tail), edge + 0.045, 1.0], [0.5 - (p.z - 1.44) / 0.62, 0.5 - (p.y - 0.70 - 0.22 * (p.z - 1.44)) / 0.52], -1.0)
     };
+    let first = b.index.len();
     b.pressed(WHITE, &creased(&[
         &[[0.31, 0.40, 0.80], [0.345, 0.53, 0.77], [0.36, 0.66, 0.745], [0.345, 0.82, 0.715], [0.315, 0.96, 0.69]],
         &[[0.37, 0.34, 1.16], [0.405, 0.51, 1.15], [0.425, 0.68, 1.14], [0.385, 0.85, 1.13], [0.325, 0.985, 1.12]],
@@ -187,6 +220,12 @@ fn plastics(b: &mut Build) {
         &[[0.31, 1.10, 2.46], [0.315, 1.15, 2.49], [0.315, 1.20, 2.52], [0.30, 1.26, 2.54], [0.265, 1.34, 2.56]],
     ], &[1]), (7, 6), 0.02, Some(plate));
     for (at, way) in [(v(0.362, 0.66, 0.80), v(1.0, 0.0, -0.1)), (v(0.39, 1.01, 2.03), v(1.0, 0.25, 0.1))] { screw(b, at, way.normalize(), BRIGHT); }
+    // slots that let air in behind it
+    for k in 0..4 {
+        let z = 0.80 + k as f32 * 0.035;
+        let y = 0.735 + k as f32 * 0.045;
+        laid(b, first, DARK, [[y, z], [y + 0.020, z], [y + 0.045, z + 0.15 - 0.01 * k as f32], [y + 0.065, z + 0.15 - 0.01 * k as f32]], (5, 2), 0.013, 0.006);
+    }
     // the box for the air behind the engine
     b.pressed(DARK, &net(&[
         &[[0.24, 0.42, 0.28], [0.27, 0.70, 0.24], [0.27, 1.02, 0.20]],
@@ -723,7 +762,7 @@ fn build() -> Vec<Part> {
     for p in &mut all {
         let shade = &shades[match p.part { FRONT => 1, REAR => 2, _ => 0 }];
         let places: Vec<_> = p.points.iter().map(|q| (at[p.part].transform_point3(q.at), at[p.part].transform_vector3(q.out))).collect();
-        for (q, o) in p.points.iter_mut().zip(shade.open(&places)) { q.open = o; }
+        for (q, o) in p.points.iter_mut().zip(shade.open(&places, 1.6)) { q.open = o; }
     }
     all
 }

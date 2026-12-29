@@ -138,7 +138,7 @@ fn painted(kit: &Kit, stuff: Stuff, print: &Gd<Texture2D>, soil: &Gd<Texture2D>)
     for (k, c) in [("base", p.base), ("panel0", p.panels[0]), ("panel1", p.panels[1]), ("panel2", p.panels[2]), ("panel3", p.panels[3]), ("line", p.line), ("ink", p.ink[0]), ("ink_edge", p.ink[1])] {
         m.set_shader_parameter(k, &rgb(c));
     }
-    for (k, v) in [("thread", p.thread), ("fade", p.fade), ("tone", p.tone), ("cloth", p.cloth), ("rough", p.rough), ("coat", p.coat), ("glass", (stuff == Stuff::Lens) as u8 as f32)] { m.set_shader_parameter(k, &v.to_variant()); }
+    for (k, v) in [("thread", p.thread), ("fade", p.fade), ("tone", p.tone), ("seam", p.seam), ("matt", p.matt), ("cloth", p.cloth), ("rough", p.rough), ("coat", p.coat), ("glass", (stuff == Stuff::Lens) as u8 as f32)] { m.set_shader_parameter(k, &v.to_variant()); }
     for (k, [x, y, z, w]) in [("front", p.cells[0]), ("back", p.cells[1])] { m.set_shader_parameter(k, &Vector4::new(x, y, z, w).to_variant()); }
     m.set_shader_parameter("prints", &print.to_variant());
     m.set_shader_parameter("soil", &soil.to_variant());
@@ -164,7 +164,7 @@ fn faint(part: Part, m: &Gd<ShaderMaterial>) -> Gd<ShaderMaterial> {
     let hair = part == Part::Own(Stuff::Hair);
     let (mut first, mut then) = (look("ghost_first"), look(if bike { "bike_ghost" } else if hair { "hair_ghost" } else if own { "own_ghost" } else { "ghost" }));
     if own {
-        for k in if bike { &COAT[..] } else if hair { &["colour"][..] } else { &["base", "panel0", "panel1", "panel2", "panel3", "line", "ink", "ink_edge", "thread", "fade", "tone", "cloth", "rough", "coat", "glass", "front", "back", "prints", "soil"] } { then.set_shader_parameter(*k, &m.get_shader_parameter(*k)); }
+        for k in if bike { &COAT[..] } else if hair { &["colour"][..] } else { &["base", "panel0", "panel1", "panel2", "panel3", "line", "ink", "ink_edge", "thread", "fade", "tone", "seam", "matt", "cloth", "rough", "coat", "glass", "front", "back", "prints", "soil"] } { then.set_shader_parameter(*k, &m.get_shader_parameter(*k)); }
         first.set_render_priority(-1);
         first.set_next_pass(&then);
         return first;

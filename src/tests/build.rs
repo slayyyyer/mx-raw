@@ -65,9 +65,9 @@ fn an_edge_is_sharp_and_a_drum_is_round() {
 fn what_is_covered_is_dark() {
     let floor = [[Vec3::new(-9.0, 0.5, -9.0), Vec3::new(9.0, 0.5, -9.0), Vec3::new(0.0, 0.5, 18.0)]];
     let s = Shade::new(floor.to_vec());
-    let open = s.open(&[(Vec3::ZERO, Vec3::Y), (Vec3::Y, Vec3::Y)]);
+    let open = s.open(&[(Vec3::ZERO, Vec3::Y), (Vec3::Y, Vec3::Y)], 1.6);
     assert!(open[0] < 0.2 && open[1] > 0.99, "{open:?}");
-    assert!(Shade::new(vec![]).open(&[(Vec3::ZERO, Vec3::Y)])[0] > 0.99);
+    assert!(Shade::new(vec![]).open(&[(Vec3::ZERO, Vec3::Y)], 1.6)[0] > 0.99);
 }
 
 #[test]
@@ -80,4 +80,16 @@ fn small_things_are_known_as_such() {
     let both = b.index.len();
     b.turned(1, Affine3A::IDENTITY, &ball, 8);
     assert_eq!(b.smalls, vec![big..both]);
+}
+
+#[test]
+fn a_ray_finds_the_near_side_and_not_what_was_made_before() {
+    let mut b = Build::default();
+    b.brick(1, Affine3A::from_translation(Vec3::X), Vec3::splat(0.1), 0.01);
+    let first = b.index.len();
+    b.left = true; // what is made is mirrored, and asked for as if it were not
+    b.brick(1, Affine3A::from_translation(Vec3::X * 0.5), Vec3::splat(0.1), 0.01);
+    let at = b.cast(first, Vec3::X * 3.0, -Vec3::X).unwrap();
+    assert!((at.x - 0.6).abs() < 1e-3, "{at}");
+    assert!(b.cast(first, Vec3::new(3.0, 1.0, 0.0), -Vec3::X).is_none());
 }

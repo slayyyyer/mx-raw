@@ -15,16 +15,18 @@ fn every_piece_is_whole_and_not_too_heavy() {
             let mut edges = std::collections::HashMap::new();
             for t in p.index.chunks_exact(3) {
                 for k in 0..3 {
-                    let (a, b) = (t[k], t[(k + 1) % 3]);
+                    // what has a sharp edge has more than one point at the same place
+                    let [a, b] = [t[k], t[(k + 1) % 3]].map(|k| (p.points[k as usize].at * 5000.0).round().as_ivec3().to_array());
+                    if a == b { continue; }
                     *edges.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
                 }
             }
-            let open = edges.iter().find(|e| *e.1 != 0).map(|e| p.points[e.0.0 as usize].at);
-            assert!(open.is_none(), "{:?} has a hole at {}", p.stuff, open.unwrap());
+            let open = edges.iter().find(|e| *e.1 != 0).map(|e| (e.0.0.map(|v| v as f32 / 5000.0), *e.1));
+            assert!(open.is_none(), "{:?} has a hole at {:?}", p.stuff, open.unwrap());
             all += p.index.len() / 3;
             println!("{:?} {} triangles", p.stuff, p.index.len() / 3);
         }
-        assert!((40_000..260_000).contains(&all), "{all} triangles");
+        assert!((40_000..280_000).contains(&all), "{all} triangles");
     }
 }
 
@@ -135,4 +137,41 @@ fn she_has_a_figure_of_her_own() {
     let out = |who: Who| ahead(who, 0.16) - ahead(who, 0.0);
     assert!(out(Who::Woman) > out(Who::Man) + 0.02, "{:.3} and {:.3}", out(Who::Woman), out(Who::Man));
     assert!(rest(Who::Woman)[ARM + 1].translation.x < rest(Who::Man)[ARM + 1].translation.x - 0.05, "narrower shoulders");
+}
+
+#[test]
+fn every_hard_part_is_closed() {
+    let own = Body::new(Who::Man);
+    for stuff in [Stuff::Boots, Stuff::Gloves] {
+        let b = hard::parts(&own, stuff);
+        assert!(b.smalls.len() > 20, "{:?} has {}", stuff, b.smalls.len());
+        for (k, part) in b.smalls.iter().enumerate() {
+            let mut edges = std::collections::HashMap::new();
+            for t in b.index[part.clone()].chunks_exact(3) {
+                for k in 0..3 {
+                    let [a, b] = [t[k], t[(k + 1) % 3]].map(|k| (b.points[k as usize].at * 20000.0).round().as_ivec3().to_array());
+                    if a == b { continue; }
+                    *edges.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+                }
+            }
+            let open: Vec<_> = edges.iter().filter(|e| *e.1 != 0).map(|e| (e.0.0.map(|v| v as f32 / 20000.0), e.0.1.map(|v| v as f32 / 20000.0), *e.1)).collect();
+            assert!(open.is_empty(), "{stuff:?} part {k} of {} triangles: {} open edges, {:?}", part.len() / 3, open.len(), &open[..open.len().min(4)]);
+        }
+    }
+}
+
+#[test]
+fn nothing_on_a_boot_is_stretched() {
+    let own = Body::new(Who::Man);
+    let foot = own.at[FOOT + 1].inverse();
+    let b = hard::parts(&own, Stuff::Boots);
+    for part in &b.smalls {
+        for t in b.index[part.clone()].chunks_exact(3) {
+            let at = [0, 1, 2].map(|k| b.points[t[k] as usize].at);
+            // the sole is flat, so its triangles go from one side to the other
+            if foot.transform_point3((at[0] * Vec3::new(at[0].x.signum(), 1.0, 1.0)).as_dvec3()).y < -0.23 { continue; }
+            let long = at[0].distance(at[1]).max(at[1].distance(at[2])).max(at[2].distance(at[0]));
+            assert!(long < 0.16, "{long} at {}", at[0]);
+        }
+    }
 }

@@ -11,6 +11,8 @@ uniform vec3 line;   // along the edge of the first panel, twice `thread` wide
 uniform float thread = 0.0;
 uniform float fade = 0.0; // over how many feet the first panel breaks up into stripes
 uniform float tone = 0.0; // how strong the pattern in the cloth is
+uniform float seam = 0.0; // above 0 the last panel is a line, and this half its width
+uniform float matt = 0.0; // how rough the second panel is, above 0
 uniform vec3 ink;
 uniform vec3 ink_edge;
 uniform vec4 front = vec4(0.0); // where in the prints the one on the front is, and the one on the back
@@ -51,6 +53,12 @@ float on(float far) {
 	return smoothstep(-0.5, 0.5, far / max(fwidth(far), 0.0005));
 }
 
+// A thin line where it is 0, so wide to either side. What is thinner than a pixel fades: where the value jumps past 0 there is none.
+float line_at(float far, float wide) {
+	float share = min(2.0 * wide / max(fwidth(far), 0.0005), 1.0);
+	return on(wide - abs(far)) * share * share;
+}
+
 vec4 three(vec3 p, vec3 n) {
 	vec3 w = pow(abs(n), vec3(4.0));
 	w /= w.x + w.y + w.z;
@@ -59,7 +67,7 @@ vec4 three(vec3 p, vec3 n) {
 
 void fragment() {
 	vec3 flat_way = normalize(cross(dFdx(made.xyz), dFdy(made.xyz)));
-	vec3 c = mix(base, panel3, on(inside.w));
+	vec3 c = mix(base, panel3, seam > 0.0 ? line_at(inside.w, seam) : on(inside.w));
 	c = mix(c, panel0, on(inside.x));
 	if (fade > 0.0) {
 		float d = -inside.x;
@@ -88,7 +96,7 @@ void fragment() {
 	vec3 seen = linear(c);
 	float light = dot(seen, vec3(0.2126, 0.7152, 0.0722));
 	seen *= (1.0 - 0.15 * light) * mix(1.0, calm, smoothstep(0.1, 0.6, light)); // nothing is as white as paper
-	float hard = rough;
+	float hard = matt > 0.0 ? mix(rough, matt, on(inside.y)) : rough;
 	SPECULAR = 0.5 - 0.25 * cloth;
 	if (cloth > 0.0) {
 		// a weave that is seen from near; the folds are in the shape

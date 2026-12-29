@@ -46,6 +46,9 @@ pub struct Piece {
     pub index: Vec<u32>,
 }
 
+#[path = "hard.rs"]
+mod hard;
+
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
@@ -232,43 +235,20 @@ impl Body {
         let q = v(p.x.abs(), p.y, p.z);
         let l = self.at[FOOT + 1].inverse().transform_point3(q.as_dvec3()).as_vec3();
         let (s, f) = (self.shaft.by(q), self.foot.by(q));
-        let mut d = join(s.far, f.far, 0.09);
+        // the toe is one round cap
+        let toe = ball(l - v(0.0, -0.215, -0.60), v(0.182, 0.112, 0.185));
+        let mut d = join(join(s.far, f.far + 0.12 * step(-0.54, -0.70, l.z), 0.09), toe, 0.03);
         if d.abs() > 0.14 { return d; }
         let t = self.shaft.along(&s);
         let on = (s.far < f.far + 0.03) as u8 as f32;
-        // the plate over the shin and the one round the calf
-        let plate = (s.ahead - 0.42).min((1.93 - t) * 2.0).min((t - 1.31) * 3.0);
-        let calf = (-s.ahead - 0.25).min((1.72 - t) * 2.0).min((t - 1.33) * 3.0);
-        d -= on * 0.016 * (step(-0.03, 0.03, plate) + step(-0.03, 0.03, calf));
         // pleats where it bends
-        let pleat = step(0.16, 0.04, (t - 1.94).abs()) * step(0.45, 0.1, plate + 0.45);
+        let pleat = step(0.16, 0.04, (t - 1.94).abs()) * step(0.75, 0.35, s.ahead) * on;
         d -= 0.007 * pleat * ((t - 1.94) * 95.0).sin();
         // a collar that keeps the dirt out
-        d -= 0.012 * step(0.02, 0.0, (t - 1.29).abs());
-        // three straps round the leg and one over the foot, with their buckles outside
-        for (k, at) in [1.41f32, 1.57, 1.74].into_iter().enumerate() {
-            let y = (t - at) * self.leg.long[1] + s.ahead * 0.03;
-            d = d.min(meet(meet(s.far - 0.022, y.abs() - 0.034, 0.012), -0.1 - s.right, 0.02));
-            let r = self.leg.ring(at, [0.0; 3]);
-            let out = r.at + r.right * (0.247 - 0.012 * k as f32) + r.ahead * 0.06;
-            let b = q - out;
-            let b = v(b.dot(r.right), b.dot(self.leg.ways[1]), b.dot(r.ahead));
-            d = d.min(brick(b, v(0.024, 0.045, 0.078), 0.014)).min(brick(b - v(0.02, 0.0, -0.01), v(0.02, 0.022, 0.06), 0.012));
-        }
-        let y = (l.z + 0.2) * 0.8 + (l.y + 0.05) * 0.6;
-        d = d.min(meet(meet(f.far.min(s.far) - 0.02, y.abs() - 0.034, 0.012), -0.2 - l.y, 0.02));
-        d = d.min(brick(l - v(0.165, -0.1, -0.17), v(0.024, 0.045, 0.07), 0.014));
-        // the toe is capped
-        d -= 0.012 * step(-0.02, 0.02, -0.5 - l.z + 0.25 * (l.y + 0.2).max(0.0)) * step(0.0, 0.05, l.y + 0.26);
-        // and the sole: flat, with an edge that stands out
-        let wide = if l.z > -0.1 { 0.128 + 0.02 * step(0.05, -0.1, l.z) } else { 0.148 + 0.05 * step(-0.1, -0.45, l.z) - 0.065 * step(-0.55, -0.78, l.z) };
-        let (heel, toe) = (0.23 - l.z, l.z + 0.80);
-        let round = |x: f32, r: f32| if x < r { r - (r * r - (r - x) * (r - x)).max(0.0).sqrt() } else { 0.0 };
-        let edge = l.x.abs() - wide + round(heel.max(0.0), 0.12) + round(toe.max(0.0), 0.16) * 0.8;
-        let flat = meet(edge, (-heel).max(-toe), 0.02);
-        let teeth = 0.006 * ((l.z * 70.0).sin() > 0.3) as u8 as f32;
-        let sole = meet(flat + teeth * step(-0.27, -0.29, l.y), (l.y + 0.281).abs() - 0.031, 0.012);
-        join(d.max(-0.3 - l.y), sole, 0.012)
+        d -= 0.012 * step(0.02, 0.0, (t - 1.29).abs()) * on;
+        d -= 0.010 * step(-0.015, 0.015, -0.505 - l.z) * step(0.12, 0.05, l.y);
+        // it stands on its sole
+        d.max(-0.262 - l.y)
     }
 
     fn gloves(&self, p: Vec3) -> f32 {
@@ -282,19 +262,20 @@ impl Body {
             brick(v(m.x, m.y * c + m.z * n, m.z * c - m.y * n), v(0.158 - 0.03 * step(0.02, -0.16, m.y), 0.175, 0.056), 0.05)
         };
         let mut d = palm;
-        for (k, (x, r)) in [(-0.122f32, 0.042), (-0.041, 0.044), (0.040, 0.043), (0.116, 0.038)].into_iter().enumerate() {
-            let short = if k == 3 { 0.92 } else { 1.0 };
-            let way: [(f32, f32); 4] = if k == 0 { [(0.29, 0.105), (0.415, 0.085), (0.515, 0.035), (0.545, -0.045)] } else { [(0.29, 0.105), (0.40, 0.035), (0.385, -0.07), (0.29, -0.102)] };
-            let at = way.map(|(y, z)| v(x * if y > 0.3 { 0.97 } else { 1.0 }, 0.27 + (y - 0.27) * short, z * short));
-            let f = join(join(rod(l, at[0], at[1], r + 0.004, r), rod(l, at[1], at[2], r, r - 0.002), 0.012), rod(l, at[2], at[3], r - 0.002, r - 0.006), 0.012);
-            // each has a pad on its back
-            let pad = brick({ let m = l - (at[0] + at[1]) / 2.0; let (n, c) = f32::atan2(at[0].z - at[1].z, at[1].y - at[0].y).sin_cos(); v(m.x, m.y * c - m.z * n, m.y * n + m.z * c - r) }, v(0.024, 0.045, 0.012), 0.01);
-            d = join(d, f, 0.022).min(pad);
+        for k in 0..4 {
+            // thick at the joints and thin between them
+            let some = finger(k);
+            let mut f = f32::MAX;
+            for w in some.windows(2) {
+                let ((a, r), (b, s)) = (w[0], w[1]);
+                let (c, t) = (a.lerp(b, 0.5), (r + s) / 2.0 - 0.0035);
+                f = join(f, join(rod(l, a, c, r, t), rod(l, c, b, t, s), 0.01), 0.008);
+            }
+            d = join(d, f, 0.012);
         }
         let thumb = join(rod(l, v(-0.12, 0.07, 0.015), v(-0.178, 0.19, -0.055), 0.052, 0.046), rod(l, v(-0.178, 0.19, -0.055), v(-0.145, 0.3, -0.105), 0.045, 0.038), 0.015);
         d = join(d, thumb, 0.035);
-        // knuckles, and a cuff that goes into the sleeve
-        d = join(d, brick(l - v(0.0, 0.255, 0.118), v(0.14, 0.035, 0.014), 0.012), 0.012);
+        // a cuff that goes into the sleeve
         let back = -self.at[HAND + 1].matrix3.transpose().mul_vec3(self.arm.ways[1].as_dvec3()).as_vec3();
         let cuff = Tube::of([(-0.03f32, 0.104f32), (0.06, 0.1), (0.24, 0.098)].map(|(t, w)| Ring { at: v(0.0, 0.03, 0.01) + back * t, right: Vec3::X, ahead: Vec3::X.cross(back).normalize(), wide: v(w, w * 0.88, w * 0.88) }).to_vec(), 2.0);
         let c = cuff.by(l);
@@ -395,7 +376,7 @@ impl Body {
                 // but not behind the number
                 let clear = ((t.ahead - 0.25) * 0.3).max(share - 0.5);
                 let main = main.max(slash(low).min(clear));
-                let light = (0.011 - (low + 0.083).abs()).min(clear);
+                let light = { let d = low + 0.083; d + d.signum() * 0.3 * step(0.02, -0.02, clear) };
                 // mesh down the sides and in the crook of the arm
                 let mesh = ((t.right.abs() - 0.86) * 0.4).min((1.7 - s) * 0.8) * (1.0 - share) - share;
                 let trim = ((t.ring - 3.5 * S) * 0.03).max(-1.0) * (1.0 - share) + share * ((arm - 1.925) * 0.88);
@@ -409,7 +390,7 @@ impl Body {
                 let band = 0.055 - (s.ring / S - 1.86).abs() * 0.6 - share;
                 // a blade along the outside of the thigh, and the knee
                 let across = l.ahead * 0.3 + (t - 0.5) * 0.3;
-                let outside = ((l.right - 0.15) * 0.3).min((0.84 - t) * 1.2) - (1.0 - share) * 0.1;
+                let outside = ((l.right - 0.15) * 0.3).min((0.77 - t) * 1.2) - (1.0 - share) * 0.1;
                 let blade = (0.05 - (across - 0.135).abs()).min(outside);
                 let back = ((-l.ahead - 0.45) * 0.25).min((1.35 - t) * 1.0) - (1.0 - share);
                 // the letters read from the front to the back on the right, and the other way on the left
@@ -419,24 +400,30 @@ impl Body {
             }
             Stuff::Boots => {
                 let l = self.at[FOOT + 1].inverse().transform_point3(q.as_dvec3()).as_vec3();
+                let toe = (-0.505 - l.z).min(0.1 - l.y);
                 let s = self.shaft.by(q);
-                let t = self.shaft.along(&s);
-                let plate = (s.ahead - 0.42).min((1.93 - t) * 2.0).min((t - 1.31) * 3.0) * 0.2;
-                let calf = (-s.ahead - 0.25).min((1.72 - t) * 2.0).min((t - 1.33) * 3.0) * 0.2;
-                let toe = (-0.5 - l.z + 0.25 * (l.y + 0.2).max(0.0)).min(l.y + 0.25).min(-l.y - 0.02);
-                let strap = [1.41f32, 1.57, 1.74].into_iter().map(|at| 0.036 - ((t - at) * 1.36 + s.ahead * 0.03).abs()).fold(-1.0, f32::max).min((s.far - 0.012) * 4.0)
-                    .max((0.036 - ((l.z + 0.2) * 0.8 + (l.y + 0.05) * 0.6).abs()).min((self.foot.by(q).far.min(s.far) - 0.012) * 4.0).min(l.y + 0.24));
-                ([(0.03 - (s.ahead - 0.99).abs().max((t - 1.5).abs() * 0.12)).min(plate), (-0.247 - l.y).max(toe), strap, calf], NO, 1.0, 0.0)
+                let collar = (1.335 - self.shaft.along(&s)) * 1.36;
+                let toe = toe.max(collar);
+                ([-1.0, toe, -1.0, -1.0], NO, 1.0, 0.0)
             }
             Stuff::Gloves => {
                 let l = self.at[HAND + 1].inverse().transform_point3(q.as_dvec3()).as_vec3();
                 let back = l.z - 0.045 - 0.35 * (l.y - 0.2).max(0.0);
                 let fingers = (l.y - 0.33).max(-0.03 - l.z);
-                ([back.min(l.y - 0.02), fingers, 0.03 - (l.y - 0.255).abs().max((l.z - 0.125).abs()), -0.02 - l.y], NO, 1.0, 0.0)
+                ([back.min(l.y - 0.02), fingers, -0.02 - l.y, -1.0], NO, 1.0, 0.0)
             }
             _ => ([-1.0; 4], NO, 1.0, 0.0),
         }
     }
+}
+
+/// The joints of a finger, from the hand to its tip, and how thick it is there. The first one lies on the lever.
+fn finger(k: usize) -> [(Vec3, f32); 4] {
+    let (x, r) = [(-0.122f32, 0.040f32), (-0.041, 0.042), (0.040, 0.041), (0.116, 0.036)][k];
+    let short = if k == 3 { 0.92 } else { 1.0 };
+    let way: [(f32, f32); 4] = if k == 0 { [(0.27, 0.095), (0.415, 0.085), (0.515, 0.035), (0.545, -0.045)] } else { [(0.27, 0.095), (0.40, 0.035), (0.385, -0.07), (0.29, -0.102)] };
+    let thick = [r + 0.004, r + 0.002, r, r - 0.007];
+    std::array::from_fn(|n| { let (y, z) = way[n]; (v(x * if y > 0.3 { 0.97 } else { 1.0 }, 0.27 + (y - 0.27) * short, z * short), thick[n]) })
 }
 
 /// The helmet stands about its own point, where the neck ends: x to the right, y up and the way it looks at -z.
@@ -579,6 +566,14 @@ impl Helmet {
     }
 }
 
+/// The four bones that hold it most.
+fn strongest(all: &[f32; BONES]) -> ([u8; 4], [f32; 4]) {
+    let mut most: Vec<(f32, u8)> = all.iter().zip(0..).map(|(s, k)| (*s, k)).collect();
+    most.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let sum: f32 = most[..4].iter().map(|m| m.0).sum();
+    (std::array::from_fn(|k| most[k].1), std::array::from_fn(|k| most[k].0 / sum))
+}
+
 type Sewn<'a> = &'a (dyn Fn(Vec3) -> ([f32; 4], [f32; 2], f32, f32) + Sync);
 
 fn piece(stuff: Stuff, solid: impl Fn(Vec3) -> f32 + Sync, (low, high): (Vec3, Vec3), size: f32, held: &(dyn Fn(Vec3) -> [f32; BONES] + Sync), sewn: Sewn) -> Piece {
@@ -588,12 +583,9 @@ fn piece(stuff: Stuff, solid: impl Fn(Vec3) -> f32 + Sync, (low, high): (Vec3, V
         for _ in 0..2 { p -= way(&solid, p, size * 0.3) * solid(p).clamp(-size, size) * 0.8; }
         let out = way(&solid, p, size * 0.45);
         let open = [0.05f32, 0.12, 0.25].into_iter().map(|h| (solid(p + out * h) / h).clamp(0.0, 1.0)).sum::<f32>() / 3.0;
-        let all = held(p);
-        let mut most: Vec<(f32, u8)> = all.iter().zip(0..).map(|(s, k)| (*s, k)).collect();
-        most.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let sum: f32 = most[..4].iter().map(|m| m.0).sum();
+        let (bones, shares) = strongest(&held(p));
         let (panels, print, face, loose) = sewn(p);
-        Point { at: p, out, open: (open * 1.25).min(1.0), panels, print, face, loose, bones: std::array::from_fn(|k| most[k].1), shares: std::array::from_fn(|k| most[k].0 / sum) }
+        Point { at: p, out, open: (open * 1.25).min(1.0), panels, print, face, loose, bones, shares }
     }).collect();
     // each square is parted along its shorter diagonal
     let index = squares.iter().flat_map(|&[a, b, c, d]| {
@@ -668,8 +660,8 @@ pub fn make(who: Who) -> Vec<Piece> {
             // the jersey goes into the pants, and the pants into the boots
             Stuff::Jersey => dressed(own, piece(s, |p| own.jersey(p), (v(low.x, low.y + 1.0, low.z), high), 0.025, &held, &sewn), |p| own.jersey(p)),
             Stuff::Pants => dressed(own, piece(s, |p| own.pants(p), mirrored((v(0.0, foot.y + 0.15, knee.z - 0.6), v(knee.x + 0.6, own.spine[2].at.y + 0.5, own.spine[0].at.z + 0.8))), 0.026, &held, &sewn), |p| own.pants(p)),
-            Stuff::Boots => piece(s, |p| own.boots(p), mirrored(ends), 0.0195, &held, &sewn),
-            Stuff::Gloves => { let w = own.arm.end; piece(s, |p| own.gloves(p), mirrored((w - v(0.45, 0.6, 0.75), w + v(0.45, 0.55, 0.55))), 0.0145, &held, &sewn) }
+            Stuff::Boots => hard::worn(own, piece(s, |p| own.boots(p), mirrored(ends), 0.0195, &held, &sewn)),
+            Stuff::Gloves => { let w = own.arm.end; hard::worn(own, piece(s, |p| own.gloves(p), mirrored((w - v(0.45, 0.6, 0.75), w + v(0.45, 0.55, 0.55))), 0.0135, &held, &sewn)) }
             Stuff::Neck => {
                 let to = own.at[HEAD].inverse();
                 let face = |p: Vec3| { let q = to.transform_point3(p.as_dvec3()).as_vec3(); join(ball(q - v(0.0, 0.40, -0.02), v(0.29, 0.34, 0.33)), rod(q, v(0.0, 0.40, -0.33), v(0.0, 0.31, -0.375), 0.03, 0.045), 0.06) };
@@ -686,7 +678,7 @@ pub fn make(who: Who) -> Vec<Piece> {
 pub fn stamp() -> u64 {
     let mut h = 0xcbf29ce484222325u64;
     let mut add = |b: u8| h = (h ^ b as u64).wrapping_mul(0x100000001b3);
-    for text in [include_str!("figure.rs"), include_str!("sculpt.rs"), include_str!("cloth.rs"), include_str!("rig.rs")] { text.bytes().filter(|b| *b != b'\r').for_each(&mut add); }
+    for text in [include_str!("figure.rs"), include_str!("hard.rs"), include_str!("build.rs"), include_str!("sculpt.rs"), include_str!("cloth.rs"), include_str!("rig.rs")] { text.bytes().filter(|b| *b != b'\r').for_each(&mut add); }
     for who in [Who::Man, Who::Woman] { for b in rest(who) { for v in b.translation.to_array() { ((v * 200.0).round() as i32).to_le_bytes().into_iter().for_each(&mut add); } } }
     h
 }

@@ -227,6 +227,22 @@ impl Build {
         self.shell(stuff, &at, &squares, 0.6, mark);
     }
 
+    /// Where a ray first meets what was made from `first` in the index on. Both are as they were given, before any mirror.
+    pub fn cast(&self, first: usize, from: Vec3, way: Vec3) -> Option<Vec3> {
+        let side = if self.left { Vec3::new(-1.0, 1.0, 1.0) } else { Vec3::ONE };
+        self.index[first..].chunks_exact(3).filter_map(|t| {
+            let [a, b, c] = [0, 1, 2].map(|k| self.points[t[k] as usize].at * side);
+            let (e, f) = (b - a, c - a);
+            let p = way.cross(f);
+            let det = e.dot(p);
+            if det.abs() < 1e-12 { return None; }
+            let d = from - a;
+            let q = d.cross(e);
+            let (u, v, far) = (d.dot(p) / det, way.dot(q) / det, f.dot(q) / det);
+            (u >= -1e-4 && v >= -1e-4 && u + v <= 1.0002 && far > 0.0).then_some(far)
+        }).min_by(f32::total_cmp).map(|far| from + way * far)
+    }
+
     /// The same on both sides.
     pub fn both(&mut self, f: impl Fn(&mut Build)) {
         for left in [false, true] {
@@ -292,8 +308,8 @@ impl Shade {
         false
     }
 
-    /// How much of the light from all around gets to each place, 0 to 1.
-    pub fn open(&self, some: &[(Vec3, Vec3)]) -> Vec<f32> {
+    /// How much of the light from all around gets to each place past what is within so far, 0 to 1.
+    pub fn open(&self, some: &[(Vec3, Vec3)], far: f32) -> Vec<f32> {
         const N: usize = 40;
         some.par_iter().map(|(at, out)| {
             let (x, z) = out.any_orthonormal_pair();
@@ -301,7 +317,7 @@ impl Shade {
             for k in 0..N {
                 let (r, a) = (((k as f32 + 0.5) / N as f32).sqrt(), k as f32 * 2.399963);
                 let way = x * a.cos() * r + z * a.sin() * r + *out * (1.0 - r * r).max(0.0).sqrt();
-                if !self.hit(*at + *out * 0.006, way, 1.6) { free += 1; }
+                if !self.hit(*at + *out * 0.006, way, far) { free += 1; }
             }
             free as f32 / N as f32
         }).collect()
