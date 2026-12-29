@@ -22,6 +22,7 @@ use mx_raw::view::ahead_of;
 
 use crate::blur::before;
 use crate::dust::{cloud, colour, earth, soiled, Dust};
+use crate::clods::Clods;
 use crate::grass::Grass;
 use crate::ground::{Ground, Ready};
 use crate::make::{chain, image, linear, look, texture, v3, Full};
@@ -119,6 +120,8 @@ pub struct Scene {
     was: Option<(DVec3, DMat3)>, // where the camera was, and its axes
     soil: Gd<Texture2D>,
     map: (usize, Vec<u8>), // the whole of it painted, small
+    clods: Option<Clods>,
+    lumpy: bool, // whether they are wanted
     tufts: f64, // how much of the grass stands
     dusty: bool,
     mud: (f64, f64), // how dirty you are, and when that was
@@ -129,7 +132,7 @@ pub struct Scene {
     pub close: Option<[f64; 4]>, // for pictures: degrees round from behind, how far, how high, and what height is looked at
 }
 
-const SHUTTER: f64 = 1.0 / 50.0; // seconds it is open at most
+const SHUTTER: f64 = 1.0 / 100.0; // seconds it is open at most
 
 /// A picture over the whole view, before all that can be seen through.
 fn whole(root: &mut Gd<Node3D>, shader: &str) -> (Gd<MeshInstance3D>, Gd<ShaderMaterial>) {
@@ -259,7 +262,7 @@ impl Scene {
         let (n, px) = lump();
         let roost = (Roost::new(), Dirt::new(&mut root, "dirt", &[texture(&image(n, n, Format::RGBA8, true, &chain(n, n, 4, px)))]));
         let blur = whole(&mut root, "blur");
-        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), shine, floor: [0.45, 0.35, 0.27], track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], shapes: Shapes::default(), rider: None, rival: None, dirt, glare, grass: None, without: without.into(), close: None, tufts: 1.0, dusty: true };
+        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), shine, floor: [0.45, 0.35, 0.27], track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], shapes: Shapes::default(), rider: None, rival: None, dirt, glare, grass: None, without: without.into(), close: None, clods: None, lumpy: true, tufts: 1.0, dusty: true };
         (s, l.looks)
     }
 
@@ -269,6 +272,7 @@ impl Scene {
             let on = c.on("dirt_detail") && !left_out(&self.without, what);
             self.ground.look.set_shader_parameter(key, &(if on { usual } else { 0.0 }).to_variant());
         }
+        self.lumpy = c.on("dirt_detail") && !left_out(&self.without, "clods");
         self.tufts = if left_out(&self.without, "grass") { 0.0 } else { (c.num("grass_amount") / 100.0).clamp(0.0, 1.0) };
         self.dusty = c.on("dust") && !left_out(&self.without, "dust");
         if !self.dusty { self.dust.0 = Dust::new(); }
@@ -298,6 +302,7 @@ impl Scene {
             let lit = Vector3::from_array(std::array::from_fn(|k| linear(self.floor[k]) * self.shine.down[k]));
             if let Some(mut m) = self.root.get_node_or_null("../Air").and_then(|n| n.cast::<WorldEnvironment>().get_environment()).and_then(|e| e.get_sky()).and_then(|s| s.get_material()).and_then(|m| m.try_cast::<ShaderMaterial>().ok()) { m.set_shader_parameter("ground", &lit.to_variant()); }
             self.grass = Some(Grass::new(&i, self.track.world));
+            self.clods = Some(Clods::new(self.map.clone(), self.track.world, &self.ground, &self.soil));
             i.generate_mipmaps();
             self.ground.look.set_shader_parameter("far", &texture(&i).to_variant());
         }
@@ -331,6 +336,9 @@ impl Scene {
         self.paint.follow(look, marks.into_iter().collect(), c.num("treadmark_limit").max(0.0) as usize, &mut self.ground.look);
         if let Some(g) = &mut self.grass {
             g.go(&mut self.root, at.eye, self.tufts, &|q| p.ride.ground.height(q.x, q.y));
+        }
+        if let Some(g) = &mut self.clods {
+            g.go(&mut self.root, at.eye, self.lumpy, &|q| p.ride.ground.height(q.x, q.y));
         }
         self.stands.go(&self.track.props, p.clock, p.ride.gate, &p.ride.faces(&self.track.props));
         if let Some(r) = &mut self.rider { r.go(&p.ride.pose(p.part()), p.inside(), c.on("hide_rider"), if p.still { 0.0 } else { p.ride.bike.go.length() }, if p.still { 0.0 } else { dt }, &|x, z| p.ride.ground.height(x, z)); }

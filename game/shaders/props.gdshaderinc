@@ -8,6 +8,8 @@ uniform bool sways = false; // in the wind, as trees and bushes do
 
 global uniform float clear_to; // feet before the camera as far as you, or 0 when it looks through your eyes
 
+varying vec3 green; // no two trees have quite the same green
+
 // What stands between the camera and you is left out, grain by grain where that begins.
 bool between(vec2 px, vec3 at) {
 	float off = length(at.xy) / 3.2;
@@ -16,8 +18,11 @@ bool between(vec2 px, vec3 at) {
 }
 
 void vertex() {
+	green = vec3(1.0);
 	if (sways) {
 		vec3 foot = MODEL_MATRIX[3].xyz;
+		vec2 any = fract(sin(vec2(dot(foot.xz, vec2(12.99, 78.23)), dot(foot.xz, vec2(39.35, 11.13)))) * 4375.5) - 0.5;
+		green = vec3(1.0 + any.x * 0.34, 1.0, 1.0 - any.x * 0.25) * (1.0 + any.y * 0.3);
 		vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float high = max(w.y - foot.y, 0.0);
 		// all of it leans with the gusts, and every twig has its own small way
@@ -46,5 +51,12 @@ void vertex() {
 // Leaves have the light of a whole crown, brighter on top and darker underneath. All else is lit as its model says.
 vec3 lit(vec3 c, float up) {
 	c *= lift;
-	return sways ? c * (0.82 + 0.3 * up) : c;
+	return sways ? c * green * (0.82 + 0.3 * up) : c;
+}
+
+// A crown is made of flat cards. One seen from its edge is only a line, so it goes before it gets there.
+float edge(vec3 at) {
+	if (!sways) { return 1.0; }
+	vec3 flat_way = normalize(cross(dFdx(at), dFdy(at)));
+	return smoothstep(0.1, 0.34, abs(dot(flat_way, normalize(at))));
 }

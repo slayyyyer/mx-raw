@@ -10,7 +10,7 @@ use crate::make::{linear, look, surface};
 
 const CELL: f64 = 16.0; // feet
 const FAR: f64 = 150.0;
-const ACROSS: i32 = 24; // tufts along a cell
+const ACROSS: i32 = 44; // tufts along a cell
 const AT_ONCE: usize = 3; // cells to plant in one picture, after the first
 
 pub struct Grass {
@@ -35,7 +35,7 @@ fn grows(c: [f32; 3]) -> (f32, f32) {
     let fresh = (((green - red).min(green - blue - 0.15) + 0.03) / 0.06).clamp(0.0, 1.0);
     // dry grass is a little redder still, but unlike dirt it stays yellow
     let dry = ((green - red + 0.1) / 0.04).clamp(0.0, 1.0) * ((green - blue - 0.2) / 0.04).clamp(0.0, 1.0);
-    (fresh.max(0.6 * dry), 0.55 + 0.45 * fresh)
+    (fresh.max(0.8 * dry), 0.55 + 0.45 * fresh)
 }
 
 fn tuft() -> Gd<ArrayMesh> {
@@ -75,7 +75,7 @@ impl Grass {
         let mut any = || { r ^= r << 13; r ^= r >> 17; r ^= r << 5; r as f64 / u32::MAX as f64 };
         for k in 0..ACROSS * ACROSS {
             let p = (cell.as_dvec2() + (DVec2::new((k % ACROSS) as f64, (k / ACROSS) as f64) + DVec2::new(any(), any())) / ACROSS as f64) * CELL;
-            let (turn, mut tall, tone) = (any() * std::f64::consts::TAU, 0.42 + 0.55 * any() * any(), 0.7 + 0.5 * any());
+            let (turn, mut tall, tone) = (any() * std::f64::consts::TAU, 0.4 + 0.75 * any().powi(3), 0.7 + 0.5 * any());
             if p.min_element() < 1.0 || p.max_element() > self.world - 1.0 { continue; }
             let px = (p / self.world * self.side as f64).as_ivec2();
             let c = &self.paint[(px.y as usize * self.side + px.x as usize) * 4..][..3];

@@ -128,6 +128,13 @@ impl Ground {
         Ground { look, n: r.n, scale: r.scale, heights, pieces, levels }
     }
 
+    /// Lets something else know how high the ground is, now and whenever it is dug.
+    pub fn lend(&self, to: &mut Gd<ShaderMaterial>) {
+        to.set_shader_parameter("heights", &self.heights.to_variant());
+        to.set_shader_parameter("grid", &self.scale.to_variant());
+        to.set_shader_parameter("side", &(self.n as i64).to_variant());
+    }
+
     /// Gives each piece as many points as its shape needs: about one every `POINT` pixels, since its light is worked out for
     /// each pixel anyway. `px` is how wide one is a foot away.
     pub fn see(&mut self, eye: DVec3, px: f32) {

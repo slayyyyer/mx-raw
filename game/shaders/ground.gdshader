@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 #include "common.gdshaderinc"
+#include "heights.gdshaderinc"
 
-uniform sampler2DArray heights : filter_nearest, repeat_disable; // tiles of 128 steps, one more all round
 uniform sampler2D slopes : filter_linear_mipmap, repeat_disable;  // of the whole map, for what is far away
 uniform sampler2D hollows : filter_linear_mipmap, repeat_disable; // how much lower it lies than what is around it
 uniform float damp : hint_range(0.0, 1.0) = 1.0; // how dark the dirt is there
@@ -13,25 +13,12 @@ uniform sampler2D less1 : filter_linear, repeat_disable; // the same, a half, a 
 uniform sampler2D less2 : filter_linear, repeat_disable;
 uniform vec4 at1; // x0, z0, side, 1 if painted
 uniform vec4 at2;
-uniform float grid = 0.35; // feet between heights
-uniform int side = 2049;   // of them
 uniform float grain : hint_range(0.0, 2.0) = 0.35; // how much the dirt's picture stands out
 uniform sampler2D soil : filter_linear_mipmap_anisotropic, repeat_enable; // which way it faces, how high, how open
 uniform float soil_feet = 8.0;
 uniform float rough : hint_range(0.0, 3.0) = 1.0; // how much of that shows
 
 varying vec3 place;
-
-float height(ivec2 c) {
-	c = clamp(c, ivec2(0), ivec2(side - 1));
-	int across = (side - 1) / 128;
-	ivec2 t = min(c / 128, ivec2(across - 1));
-	return texelFetch(heights, ivec3(c - t * 128 + 1, t.y * across + t.x), 0).r;
-}
-
-vec3 slope(ivec2 c) {
-	return vec3(height(c - ivec2(1, 0)) - height(c + ivec2(1, 0)), 2.0 * grid, height(c - ivec2(0, 1)) - height(c + ivec2(0, 1)));
-}
 
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX.x * grid, 0.0, VERTEX.z * grid, 1.0)).xyz;
@@ -119,12 +106,22 @@ void fragment() {
 	float low = texture(hollows, xz / (grid * float(side - 1))).r - 0.502 + 0.09 * (texture(soil, xz / 23.0).b - 0.45);
 	float wet = damp * smoothstep(0.015, 0.26, low) * (1.0 - 0.7 * green);
 	seen *= mix(vec3(1.0), vec3(0.44, 0.42, 0.42), wet);
-	float fine = rough * (1.0 - smoothstep(35.0, 150.0, off));
+	// it is never one colour: wide patches that are drier or richer, and on grass where it grows thin
+	float wide = texture(soil, xz / 211.0).b + texture(soil, mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * xz / 83.0).b - 1.0;
+	seen *= 1.0 + wide * mix(0.22, 0.5, green) * min(rough, 1.0);
+	seen = mix(seen, seen * vec3(1.35, 1.08, 0.62), green * clamp(wide * 1.6, 0.0, 0.7) * min(rough, 1.0));
+	// far off a meadow is made of dots, not of paint
+	seen *= 1.0 + green * rough * smoothstep(40.0, 140.0, off) * 0.7 * (texture(soil, xz / 27.0).a - 0.5);
+	float fine = rough * (1.0 - smoothstep(45.0, 220.0, off));
 	if (fine > 0.0) {
 		vec4 d = dirt(xz);
 		n = normalize(n);
-		n.xz += d.xy * fine * mix(0.3, 0.15, green);
-		seen *= mix(1.0, clamp(0.5 + d.a, 0.5, 1.4), fine * mix(0.6, 0.3, green));
+		n.xz += d.xy * fine * mix(0.42, 0.18, green);
+		seen *= mix(1.0, clamp(0.5 + d.a, 0.4, 1.4), fine * mix(0.8, 0.4, green));
+		// and what wheels have thrown up and pressed down: lumps as long as a boot, that show from the saddle
+		vec4 big = texture(soil, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * xz / 31.0);
+		n.xz += (mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * (big.rg * 2.0 - 1.0)) * fine * mix(0.5, 0.12, green);
+		seen *= mix(1.0, clamp(0.45 + 1.1 * big.a, 0.5, 1.35), fine * mix(0.55, 0.2, green));
 		seen *= mix(1.0, 0.75 + 0.5 * texture(soil, xz / 53.0).b, 0.5 * rough); // drier and damper places
 	}
 	ALBEDO = seen;
