@@ -349,7 +349,7 @@ impl Rutline {
             Got::Shot(Ok(p)) => self.say(format!("Saved {}", p.display())),
             Got::Shot(Err(e)) => self.say(format!("No screenshot: {e}")),
             Got::Fell(Ok(())) => {}
-            Got::Fell(Err(e)) => self.say(format!("The fall could not be saved: {e}")),
+            Got::Fell(Err(e)) => self.say(format!("The recording could not be saved: {e}")),
             Got::Ready(Ok(l)) => self.build(*l),
             Got::Ready(Err(e)) => {
                 let name = self.loading.take().unwrap_or_default();
@@ -427,11 +427,15 @@ impl Rutline {
         // pictures are taken at the same places however long they take
         let better = p.go(if fixed { 1.0 / 60.0 } else { dt }, &c);
         if ghost { auto::lead(&mut p.ride, 0.7); }
-        let (fell, track) = (p.ride.crash.take(), s.track.name.clone());
+        let (fell, whole, track) = (p.ride.crash.take(), p.ride.whole.take(), s.track.name.clone());
         if let (Some(lap), Some(home), true) = (better, &self.home, keeps) {
             if let Err(e) = home.keep_lap(&track, lap, &self.config) { self.say(format!("The lap could not be saved: {e}")); }
             self.list();
             self.redress(); // the ghost rides your bike now
+        }
+        if let (Some(ride), Some(home), true) = (whole, self.home.clone(), keeps) {
+            let track = track.clone();
+            self.away(move || Got::Fell(home.keep_ride(&track, ride)));
         }
         if let (Some(crash), Some(home), true) = (fell, self.home.clone(), keeps) {
             self.away(move || Got::Fell(home.keep_crash(&track, crash)));

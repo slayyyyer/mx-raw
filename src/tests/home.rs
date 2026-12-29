@@ -133,6 +133,10 @@ fn the_last_falls_are_kept_and_nothing_else_is_touched() {
     let all: Vec<Crash> = h.crashes().iter().map(|p| Crash::read(&std::fs::read(p).unwrap()).unwrap()).collect();
     assert_eq!((all.len(), all[0].why.knock, all[FALLS - 1].why.knock, &all[0].track[..]), (FALLS, 5.0, FALLS as f64 + 4.0, "Track"));
     assert!(t.0.join("saved/crashes/crash of mine.txt").exists());
+    // and of whole rides only the last
+    assert!(h.last_ride().is_none());
+    (1..3).for_each(|k| h.keep_ride("Track", fall(k)).unwrap());
+    assert_eq!((h.last_ride().unwrap().why.knock, h.crashes().len()), (2.0, FALLS));
 }
 
 #[test]

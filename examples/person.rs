@@ -1,10 +1,12 @@
 //! A person made of numbers rides by the game's own rules, to see how easily one falls and how loose the bike stays.
 //!
-//! `person TRACK ... [rides=8] [seconds=40] [pace=1] [late=0] [grabs=0] [KEY=VALUE ...]`: they see 0.19 s late, point the stick where the lap goes,
+//! `person TRACK ... [rides=8] [seconds=40] [pace=1] [late=0] [grabs=0] [calm=0] [KEY=VALUE ...]`: they see 0.19 s late, point the stick where the lap goes,
 //! have the gas open or closed, brake late, and throw the bike about in the air. `late` is how many feet a second faster than that they keep the gas open,
 //! and `grabs` how hard they pull the front brake as soon as it is shut.
+//! With `calm=1` they push the stick only as far as the corner needs, where they otherwise throw it from edge to edge.
 //! Any other KEY is one of the settings to change.
 //! `falls=20` rides that many kept falls again instead, from `from=2` seconds before each on, with the stick as it was.
+//! `last=1` tells how the last ride went round its corners, as the game kept it.
 use glam::*;
 use rayon::prelude::*;
 use rutline::{bike::*, crash::Crash, files::{self, Files}, home::{usual, Home}, ride::{News, Ride}, spray::Dice, track::Track};
@@ -13,11 +15,11 @@ use std::collections::VecDeque;
 fn flat(p: DVec3) -> DVec2 { DVec2::new(p.x, p.z) }
 
 #[derive(Default, Clone, Copy)]
-struct Sums { time: f64, falls: f64, back: f64, far: f64, wheels: f64, bars: f64, slip: f64, rolls: f64, lands: f64, turned: f64, why: [f64; 5], slow: f64, wide: f64, held: f64, mild: f64, spun: f64, leans: f64, away: f64, inward: f64 }
+struct Sums { time: f64, falls: f64, back: f64, far: f64, wheels: f64, bars: f64, slip: f64, rolls: f64, lands: f64, turned: f64, why: [f64; 5], slow: f64, wide: f64, held: f64, mild: f64, spun: f64, edge: f64, down: f64, leans: f64, away: f64, inward: f64 }
 
 impl Sums {
     fn add(self, o: Sums) -> Sums {
-        Sums { time: self.time + o.time, falls: self.falls + o.falls, back: self.back + o.back, far: self.far + o.far, wheels: self.wheels + o.wheels, bars: self.bars + o.bars, slip: self.slip + o.slip, rolls: self.rolls + o.rolls, lands: self.lands + o.lands, turned: self.turned + o.turned, why: std::array::from_fn(|i| self.why[i] + o.why[i]), slow: self.slow + o.slow, wide: self.wide + o.wide, held: self.held + o.held, mild: self.mild + o.mild, spun: self.spun + o.spun, leans: self.leans + o.leans, away: self.away + o.away, inward: self.inward + o.inward }
+        Sums { time: self.time + o.time, falls: self.falls + o.falls, back: self.back + o.back, far: self.far + o.far, wheels: self.wheels + o.wheels, bars: self.bars + o.bars, slip: self.slip + o.slip, rolls: self.rolls + o.rolls, lands: self.lands + o.lands, turned: self.turned + o.turned, why: std::array::from_fn(|i| self.why[i] + o.why[i]), slow: self.slow + o.slow, wide: self.wide + o.wide, held: self.held + o.held, mild: self.mild + o.mild, spun: self.spun + o.spun, edge: self.edge + o.edge, down: self.down + o.down, leans: self.leans + o.leans, away: self.away + o.away, inward: self.inward + o.inward }
     }
 }
 
@@ -28,7 +30,7 @@ fn bend(line: &[DVec2], k: usize) -> f64 {
     30.0 / 2.0 / a.angle_to(b).abs().max(0.02)
 }
 
-fn rides(t: &Track, r: &mut Ride, seed: u32, seconds: f64, (pace, late, grabs): (f64, f64, f64)) -> Sums {
+fn rides(t: &Track, r: &mut Ride, seed: u32, seconds: f64, (pace, late, grabs, calm): (f64, f64, f64, f64)) -> Sums {
     let mut dice = Dice::new(seed.wrapping_mul(7919) + 13);
     (0..20).for_each(|_| { dice.roll(); });
     let n = r.line.len();
@@ -57,6 +59,11 @@ fn rides(t: &Track, r: &mut Ride, seed: u32, seconds: f64, (pace, late, grabs): 
         if flies && light == 0 { whip = if dice.roll() < 0.5 { (dice.roll() - 0.5) * 2.0 } else { 0.0 }; }
         light = if flies { light + 1 } else { 0 };
         let steer = go.angle_to(aim) * 3.0 + off * 3.0 + if light > 12 { whip } else { 0.0 };
+        let steer = if calm > 0.0 && light == 0 {
+            // as much push to the side as brings it there, of the most there is
+            let side = 2.0 * go.angle_to(aim).sin() / aim.length().max(5.0) * v * v / 32.2;
+            (side / 1.1 + off).clamp(-1.0, 1.0) / 1.3
+        } else { steer };
         // a thumb goes to the edge sooner than to the middle
         let steer = if steer.abs() < 0.08 { 0.0 } else { (steer * 1.3).clamp(-1.0, 1.0) };
         seen.push_back(Controls { throttle: if v < most + late { 1.0 } else { 0.0 }, front: if v > most + 6.0 + late && !flies { 0.8f64.max(grabs) } else if v >= most + late && !flies { grabs } else { 0.0 }, rear: if v > most + 6.0 + late { 0.6 } else { 0.0 }, steer, ..Controls::default() });
@@ -73,6 +80,7 @@ fn rides(t: &Track, r: &mut Ride, seed: u32, seconds: f64, (pace, late, grabs): 
             if off < 0.6 { s.held += STEP; s.mild += off.powi(2) * STEP; } else { s.spun += STEP; }
             s.rolls += r.bike.spin.z.powi(2) * STEP;
         }
+        if !flies && r.fall.is_none() { s.down += STEP; if c.steer.abs() > 0.95 { s.edge += STEP; } }
         // which way the nose points in a corner: a slow, tight one has it outside of the way it goes by itself
         if !flies && r.fall.is_none() && v > 15.0 && lean.abs() > 0.45 {
             let way = r.bike.turn.inverse() * r.bike.go;
@@ -110,14 +118,47 @@ fn rides(t: &Track, r: &mut Ride, seed: u32, seconds: f64, (pace, late, grabs): 
     s
 }
 
+/// How somebody went round the corners of a ride that was kept.
+fn corners(ride: &Crash) {
+    let all: Vec<(Controls, Bike)> = ride.steps.iter().map(|s| { let mut b = Bike::new("crf450", Setup::of(&Default::default())); s.put(&mut b); (s.controls(), b) }).collect();
+    let dt = STEP * 4.0;
+    println!("{}: {:.0} seconds with {}", ride.track, all.len() as f64 * dt, ride.settings.iter().filter(|s| s.0 == "rider_help").map(|s| format!("{} rider help", s.1)).collect::<String>());
+    let names = ["all of it", "under 25 ft/s", "25 to 40", "40 to 55", "over 55", "stick under half", "to nine tenths", "at the edge", "gas open", "gas shut", "front brake", "a wheel light", "in the air"];
+    let mut sums = vec![[0.0f64; 8]; names.len()];
+    for w in all.windows(9) {
+        let ((c, b), (was, is)) = (&w[4], (&w[0].1, &w[8].1));
+        let (v, lean) = (b.go.length(), b.lean());
+        // leaning, and not where it was put back on its wheels
+        if v < 8.0 || lean.abs() < 0.3 || lean.abs() > 1.3 || (is.at - was.at).length() > v * dt * 12.0 + 3.0 { continue; }
+        let g = flat(was.go).angle_to(flat(is.go)) / (8.0 * dt) * v / 32.2 * lean.signum();
+        let way = b.turn.inverse() * b.go;
+        let nose = f64::atan2(-way.x, -way.z.min(-1.0)) * lean.signum();
+        let (stick, wheels) = (c.steer.abs(), b.load.iter().filter(|l| **l > 0.0).count());
+        let is = [true, v < 25.0, (25.0..40.0).contains(&v), (40.0..55.0).contains(&v), v >= 55.0, stick < 0.5, (0.5..0.9).contains(&stick), stick >= 0.9, c.throttle > 0.5, c.throttle < 0.1, c.front > 0.1, wheels == 1, wheels == 0];
+        let out = nose < -0.2 - (77.0 * lean.abs().min(1.2).tan() / (v * v)).atan();
+        for (s, _) in sums.iter_mut().zip(is).filter(|s| s.1) {
+            for (s, x) in s.iter_mut().zip([1.0, v, lean.abs(), g, lean.abs().tan(), stick, c.throttle, out as u8 as f64]) { *s += x; }
+        }
+    }
+    let n = sums[0][0].max(1.0);
+    for (name, s) in names.iter().zip(&sums).filter(|s| s.1[0] > 0.0) {
+        let m = s.map(|x| x / s[0]);
+        println!("{name:18} {:3.0}% of it: {:2.0} mph, {:2.0} degrees over, {:.2} g to the side, {:3.0}% of what the lean carries, stick {:.2}, gas {:.2}, nose out {:2.0}%", 100.0 * s[0] / n, m[1] * 0.682, m[2].to_degrees(), m[3], 100.0 * m[3] / m[4], m[5], m[6], 100.0 * m[7]);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let get = |k: &str, usual: f64| args.iter().find_map(|a| a.strip_prefix(k)?.strip_prefix('=')?.parse().ok()).unwrap_or(usual);
     let (own, game) = files::installed().expect("MX Simulator is not here");
     let home = Home::open(usual(), Files::open(&own, &game).into());
     let mut c = home.config();
-    let mine = ["rides", "seconds", "pace", "late", "grabs", "falls", "from"];
+    let mine = ["rides", "seconds", "pace", "late", "grabs", "calm", "last", "falls", "from"];
     let set: Vec<(&str, &str)> = args.iter().filter_map(|a| a.split_once('=')).filter(|a| !mine.contains(&a.0)).collect();
+    if get("last", 0.0) > 0.0 {
+        match home.last_ride() { Some(l) => corners(&l), None => println!("no ride is kept yet") }
+        return;
+    }
     if get("falls", 0.0) > 0.0 {
         let (mut same, mut up, mut n) = (vec![], 0, 0);
         let mut track: Option<Track> = None;
@@ -152,12 +193,12 @@ fn main() {
         s.falls * 60.0 / s.time, s.back * 60.0 / s.time, s.far / s.time, (s.bars / s.wheels).sqrt().to_degrees(), (s.slip / s.wheels).sqrt().to_degrees(), (s.rolls / s.wheels).sqrt(), s.lands, 100.0 * s.turned / s.lands.max(1.0));
     for name in args.iter().filter(|a| !a.contains('=')) {
         let t = Track::load(&home.files, name).unwrap();
-        let s = (0..get("rides", 8.0) as u32).into_par_iter().map(|k| rides(&t, &mut Ride::new(&t, &c), k, get("seconds", 40.0), (get("pace", 1.0), get("late", 0.0), get("grabs", 0.0)))).reduce(Sums::default, Sums::add);
+        let s = (0..get("rides", 8.0) as u32).into_par_iter().map(|k| rides(&t, &mut Ride::new(&t, &c), k, get("seconds", 40.0), (get("pace", 1.0), get("late", 0.0), get("grabs", 0.0), get("calm", 0.0)))).reduce(Sums::default, Sums::add);
         tell(name, s);
         all = all.add(s);
     }
     tell("all", all);
     let share = |v: f64| 100.0 * v / all.falls.max(1.0);
-    println!("falls: slowly {:.0}%, at speed {:.0}%, after a landing that cost over 14 ft/s {:.0}%, after a crooked one {:.0}%, after a good one {:.0}%; slower than 12 ft/s {:.1}% of the time, over 14 ft off the line {:.1}%; slides under 35 degrees {:.1}, over that {:.1}% of the time; leaning, the nose points out of the corner {:.1}%, well into it {:.1}%",
-        share(all.why[0]), share(all.why[1]), share(all.why[2]), share(all.why[3]), share(all.why[4]), 100.0 * all.slow / all.time, 100.0 * all.wide / all.time, (all.mild / all.held).sqrt().to_degrees(), 100.0 * all.spun / all.wheels, 100.0 * all.away / all.leans, 100.0 * all.inward / all.leans);
+    println!("falls: slowly {:.0}%, at speed {:.0}%, after a landing that cost over 14 ft/s {:.0}%, after a crooked one {:.0}%, after a good one {:.0}%; slower than 12 ft/s {:.1}% of the time, over 14 ft off the line {:.1}%; slides under 35 degrees {:.1}, over that {:.1}% of the time; leaning, the nose points out of the corner {:.1}%, well into it {:.1}%; the stick at the edge {:.0}%",
+        share(all.why[0]), share(all.why[1]), share(all.why[2]), share(all.why[3]), share(all.why[4]), 100.0 * all.slow / all.time, 100.0 * all.wide / all.time, (all.mild / all.held).sqrt().to_degrees(), 100.0 * all.spun / all.wheels, 100.0 * all.away / all.leans, 100.0 * all.inward / all.leans, 100.0 * all.edge / all.down);
 }

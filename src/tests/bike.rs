@@ -1422,3 +1422,21 @@ fn a_nose_thrown_out_of_the_corner_is_brought_back() {
         assert!(out < 12.0, "from {speed} ft/s it stays {out:.0} degrees out");
     }
 }
+
+#[test]
+fn let_go_in_a_corner_it_comes_up_and_does_not_fall_to_the_other_side() {
+    // with the gas on it went 16 degrees over to the other side, and out of a corner nobody could aim it
+    let g = flat();
+    for speed in [25.0, 35.0, 50.0] {
+        let mut b = helped(0.2);
+        rolling(&mut b, &g, speed);
+        run(&mut b, &g, &Controls { throttle: 1.0, steer: 1.0, ..NONE }, 0.9);
+        let (mut far, mut up) = (0.0f64, 0.0);
+        for k in 0..150 {
+            b.step(&g, &Solid::default(), &Controls { throttle: 1.0, ..NONE });
+            far = far.max(-b.lean().to_degrees());
+            if up == 0.0 && b.lean() < 0.17 { up = k as f64 / 128.0; }
+        }
+        assert!(far < 5.0 && up > 0.0 && up < 0.5, "at {speed} ft/s {far:.0} degrees to the other side, up in {up:.2} s");
+    }
+}

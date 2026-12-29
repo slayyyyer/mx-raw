@@ -108,3 +108,19 @@ fn it_holds_the_handling_and_nothing_that_says_who_rode() {
     assert_eq!(has("number"), None);
     assert_eq!(Crash::read(&c.write()).unwrap(), c);
 }
+
+#[test]
+fn a_whole_ride_is_kept_as_well_a_quarter_of_its_steps() {
+    let mut r = rolling(800.0, 0.0);
+    let steps = |s: f64| (s / STEP) as usize;
+    (0..steps(SAVES - 6.0) - 4).for_each(|_| r.step(&Controls::default()));
+    assert!(r.whole.is_none(), "only now and then");
+    (0..steps(6.0) + 8).for_each(|_| r.step(&Controls::default()));
+    let w = r.whole.take().expect("it is time");
+    assert!(w.ground.is_empty() && w.bike.starts_with("crf450") && w.steps.len().abs_diff(steps(SAVES) / EACH) < 3, "{}", w.steps.len());
+    // beginning again does not lose it, and it does not grow for ever
+    let mut k = Recorder::default();
+    (0..steps(LONG) + 400).for_each(|i| { if i % 5000 == 0 { k.clear(); } k.step(&r.bike, &Controls { steer: i as f64, ..Default::default() }); });
+    let w = k.whole("crf450");
+    assert_eq!((w.steps.len(), w.steps[0].controls().steer), (steps(LONG) / EACH, 400.0));
+}

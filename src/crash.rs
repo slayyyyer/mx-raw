@@ -11,6 +11,9 @@ use crate::dirt::{Ground, Height};
 use crate::track::Res;
 
 const KEEPS: usize = (8.0 / STEP) as usize;
+const EACH: usize = 4; // of a whole ride only every so manieth step is held
+const LONG: f64 = 300.0; // and so many seconds of it
+const SAVES: f64 = 30.0; // which are given out this often
 const BEFORE: f64 = 1.5; // seconds in which something went wrong
 const HEAD: &str = "rutline crash 1";
 const WIDE: usize = 58;
@@ -70,6 +73,8 @@ pub struct Recorder {
     steps: VecDeque<Step>,
     undo: VecDeque<(usize, Height)>,
     gone: usize, // steps
+    ride: VecDeque<Step>,
+    all: usize, // steps of the ride
 }
 
 impl Recorder {
@@ -81,7 +86,23 @@ impl Recorder {
                 self.undo.pop_front();
             }
         }
-        self.steps.push_back(Step::of(b, c));
+        let now = Step::of(b, c);
+        self.steps.push_back(now);
+        if self.all.is_multiple_of(EACH) {
+            if self.ride.len() == (LONG / STEP) as usize / EACH { self.ride.pop_front(); }
+            self.ride.push_back(now);
+        }
+        self.all += 1;
+    }
+
+    /// Whether it is time to keep the ride so far.
+    pub fn due(&self) -> bool {
+        self.all > 0 && self.all.is_multiple_of((SAVES / STEP) as usize)
+    }
+
+    /// The ride so far, falls and all, without the ruts.
+    pub fn whole(&self, bike: &str) -> Crash {
+        Crash { track: String::new(), bike: bike.into(), settings: self.settings.clone(), why: Why { what: "a whole ride".into(), ..Default::default() }, steps: self.ride.iter().copied().collect(), ground: vec![] }
     }
 
     /// Heights as they were before the last step changed them.
@@ -92,7 +113,7 @@ impl Recorder {
     }
 
     pub fn clear(&mut self) {
-        *self = Recorder { settings: std::mem::take(&mut self.settings), ..Default::default() };
+        *self = Recorder { settings: std::mem::take(&mut self.settings), ride: std::mem::take(&mut self.ride), all: self.all, ..Default::default() };
     }
 
     pub fn tune(&mut self, c: &Config) {
@@ -108,8 +129,8 @@ impl Recorder {
     }
 
     pub fn crash(&mut self, bike: &str, why: Why, g: &Ground) -> Crash {
-        let all = Recorder { settings: self.settings.clone(), ..std::mem::take(self) };
-        self.settings = all.settings.clone();
+        let all = std::mem::take(self);
+        (self.settings, self.ride, self.all) = (all.settings.clone(), all.ride, all.all);
         let steps: Vec<Step> = all.steps.into();
         let first: HashMap<u32, (f32, f32)> = all.undo.into_iter().rev().map(|(_, (k, h, worn))| (k, (h, worn))).collect();
         Crash { track: String::new(), bike: bike.into(), settings: all.settings, why, ground: ruts(g, &first, &steps), steps }

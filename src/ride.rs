@@ -58,6 +58,7 @@ pub struct Ride {
     pub news: Vec<News>,
     pub made: Option<Demo>, // the last whole lap
     pub crash: Option<Crash>, // the last fall, until someone takes it
+    pub whole: Option<Crash>, // and now and then the ride so far
     recorder: Recorder,
     density: f64,
     name: String, // of the bike
@@ -90,7 +91,7 @@ impl Ride {
         let bike = Bike::new(c.text("bike"), Setup::of(c));
         let mut r = Ride {
             ground: Ground::new(t.h.clone(), t.n, t.scale, t.cells.clone(), t.kinds.clone()), was: bike.state(), bike, laps: Laps::new(&t.gates), gates: t.gates.clone(),
-            time: 0.0, gate: 0.0, wait: 0.0, limbs: Limbs::default(), fall: None, ghost: None, spray: Spray::default(), dug: vec![], news: vec![], made: None, crash: None, recorder: Recorder::default(),
+            time: 0.0, gate: 0.0, wait: 0.0, limbs: Limbs::default(), fall: None, ghost: None, spray: Spray::default(), dug: vec![], news: vec![], made: None, crash: None, whole: None, recorder: Recorder::default(),
             density: 1.0, name: String::new(), line: t.lap.clone().unwrap_or_default(), free: Solid::new(free), held: Solid::new(held), lowest: t.lowest, world: t.world,
             tape: vec![], ticks: 0, places: [DVec3::ZERO; 13], lying: 0.0, down: 0.0, on: None, way: 0.0, rode: None, stuck: 0.0, dice: Dice::default(),
         };
@@ -235,6 +236,7 @@ impl Ride {
         }
         if self.fall.is_none() && self.gate == 0.0 {
             self.recorder.step(&self.bike, c);
+            if self.recorder.due() { self.whole = Some(self.recorder.whole(&self.name)); }
         }
         self.bike.step(&self.ground, if self.gate > STANDS * 0.4 { &self.held } else { &self.free }, c);
         if let Some(f) = &mut self.fall {

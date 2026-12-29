@@ -217,6 +217,7 @@ pub struct Bike {
 const FURTHEST: f64 = 0.95; // radians of lean
 const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
 const STEERS: f64 = 120.0; // foot-pounds on the bars for each radian a second it turns too little
+const SETTLES: f64 = 100.0; // how firmly it is held as it comes up, for each radian a second
 const SQUEEZED: f64 = 0.8; // how much of the front brake a helping rider takes back in a corner
 const EASED: f64 = 0.4; // how much of the gas a helping rider takes back in a fast corner
 const TIGHT: f64 = 7.0; // feet, the radius of the tightest corner a helping rider leans for
@@ -926,8 +927,10 @@ impl Bike {
         // and neither over backwards nor over the bars
         let (high, low) = ((nose - 0.45).max(0.0), (nose + 0.3).min(0.0));
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
+        // let go, it comes up fast, and is held there before it falls to the other side
+        let sets = (help * 5.0).min(1.0) * stands * (1.0 - smooth(want.abs() / 0.15)) * smooth(self.spin.z.abs() - 0.8) * smooth((0.9 - lean.abs()) / 0.4);
         Help {
-            roll: (stands * (tilt * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), tilt * 250.0 + if past != 0.0 { catch * 800.0 } else { 0.0 }),
+            roll: (stands * (tilt * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), tilt * 250.0 + sets * SETTLES + if past != 0.0 { catch * 800.0 } else { 0.0 }),
             nose: (-catch * 2500.0 * tips, if tips != 0.0 { catch * 300.0 } else { 0.0 }),
             yaw: ((help * slides * 1400.0 + catch * spins * 3000.0) * off.clamp(-0.8, 0.8) + brings * 3000.0 * out * off.signum(), help * slides * 250.0 + catch * spins * 540.0 + brings * 500.0),
             bars: ((help + bends) * 60.0 * (bars - self.bars).clamp(-0.5, 0.5) - lacks, (help + bends) * 2.0), less: (help * 0.3).max(bends),

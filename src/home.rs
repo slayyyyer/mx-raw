@@ -122,6 +122,15 @@ impl Home {
         all.iter().take((all.len() + 1).saturating_sub(FALLS)).try_for_each(std::fs::remove_file).map_err(|e| e.to_string())
     }
 
+    /// Keeps the ride so far, in place of the one before.
+    pub fn keep_ride(&self, track: &str, ride: Crash) -> Res<()> {
+        self.write("crashes/last.ride", &Crash { track: track.into(), ..ride }.write())
+    }
+
+    pub fn last_ride(&self) -> Option<Crash> {
+        Crash::read(&std::fs::read(self.at.join("crashes/last.ride")).ok()?).ok()
+    }
+
     /// How fast a track has been ridden, and when it last was.
     pub fn best(&self, track: &str) -> (Option<f64>, Option<SystemTime>) {
         let path = format!("{track}/fastlap.mxdemo");
