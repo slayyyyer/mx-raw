@@ -216,6 +216,7 @@ pub struct Bike {
 
 const FURTHEST: f64 = 0.95; // radians of lean
 const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
+const STEERS: f64 = 120.0; // foot-pounds on the bars for each radian a second it turns too little
 const TIGHT: f64 = 7.0; // feet, the radius of the tightest corner a helping rider leans for
 
 /// Pushes of the rider: how hard, and how much less for each radian a second.
@@ -825,6 +826,11 @@ impl Bike {
         (self.go.length_squared() / (32.0 * TIGHT)).atan().min(self.limit(side))
     }
 
+    /// How fast it goes round to the left, seen from above.
+    fn world_yaw(&self) -> f64 {
+        (self.turn * self.spin).y
+    }
+
     /// How the ground lies under both wheels, across the way it goes.
     fn feels(&mut self, g: &Ground) {
         let ahead = self.turn * DVec3::NEG_Z;
@@ -898,17 +904,24 @@ impl Bike {
         // in either trouble the bars go where they bring it back, whatever the stick says
         let worry = (spins + stands * smooth(past.abs() / 0.2)).min(1.0) * catch;
         // once it leans well towards where the stick points, the bars go with it: a stick that is held pushes them outward,
-        // and a bike that is held up as well would lie over and hardly turn. A rider who helps much steers already
-        let turns = (catch - help) * 1.5 * stands * smooth((lean * want.signum() - 0.5 * to.abs()) / (0.4 * to.abs()).max(0.05)) * smooth(want.abs() / 0.15);
+        // and a bike that is held up as well would lie over and hardly turn
+        let rolls = smooth((v - 15.0) / 8.0);
+        let turns = ((catch - help) * 1.5).max(catch * rolls) * stands * smooth((lean * want.signum() - 0.5 * to.abs()) / (0.4 * to.abs()).max(0.05)) * smooth(want.abs() / 0.15);
         let bends = worry.max(turns);
+        // the stick lays it over at once and sets it up again. Upright, with the stick let go, it is as loose as ever
+        let tilt = help.max(catch * smooth(want.abs() / 0.3).max(smooth((lean.abs() - 0.25) / 0.3)));
+        // the turn that carries the bike at this lean, and a little more to come up where it lies further over than the stick asks.
+        // At a walk the bars go where they point, and a slide stays the player's
+        let round = 32.2 * lean.clamp(-1.2, 1.2).tan() / v.max(8.0) + (lean - to).clamp(-0.4, 0.4);
+        let lacks = turns * rolls * (1.0 - smooth((off.abs() - 0.15) / 0.2)) * STEERS * (round + self.world_yaw()).clamp(-1.5, 1.5);
         // and neither over backwards nor over the bars
         let (high, low) = ((nose - 0.45).max(0.0), (nose + 0.3).min(0.0));
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
         Help {
-            roll: (stands * (help * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), help * 250.0 + if past != 0.0 { catch * 800.0 } else { 0.0 }),
+            roll: (stands * (tilt * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), tilt * 250.0 + if past != 0.0 { catch * 800.0 } else { 0.0 }),
             nose: (-catch * 2500.0 * tips, if tips != 0.0 { catch * 300.0 } else { 0.0 }),
             yaw: ((help * slides * 1400.0 + catch * spins * 3000.0) * off.clamp(-0.8, 0.8), help * slides * 250.0 + catch * spins * 540.0),
-            bars: ((help + bends) * 60.0 * (bars - self.bars).clamp(-0.5, 0.5), (help + bends) * 2.0), less: (help * 0.3).max(bends),
+            bars: ((help + bends) * 60.0 * (bars - self.bars).clamp(-0.5, 0.5) - lacks, (help + bends) * 2.0), less: (help * 0.3).max(bends),
         }
     }
 

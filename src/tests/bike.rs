@@ -1214,11 +1214,17 @@ fn a_rider_who_helps_little_does_not_let_it_tip_over_slowly() {
 }
 
 #[test]
-fn a_rider_who_helps_little_leaves_the_steering_to_the_player() {
+fn a_rider_who_helps_little_leaves_an_upright_bike_to_the_player() {
+    // knocked a little on a straight, it wanders nearly as far as with nobody helping
     let g = flat();
-    let lean = |help: f64| steered(&mut helped(help), &g, 35.0, 0.3, |_| 0.5).last().unwrap().1;
-    let (own, little, much) = (lean(0.0), lean(0.2), lean(0.8));
-    assert!((little - own).abs() < (much - own).abs() * 0.5, "{own:.1} {little:.1} {much:.1}");
+    let far = |help: f64| {
+        let mut b = helped(help);
+        rolling(&mut b, &g, 35.0);
+        b.spin.z = -1.2;
+        (0..32).fold(0.0f64, |most, _| { b.step(&g, &Solid::default(), &Controls { throttle: 0.3, ..NONE }); most.max(b.lean()) }).to_degrees()
+    };
+    let (own, little, much) = (far(0.0), far(0.2), far(0.8));
+    assert!((little - own).abs() < (much - own).abs() * 0.6, "{own:.1} {little:.1} {much:.1}");
     assert!(Setup { help: 0.0, ..setup("") }.catches() == 0.0, "none at all is the simulator's bike");
 }
 
@@ -1291,4 +1297,28 @@ fn a_rider_who_helps_little_turns_as_the_lean_allows() {
 
 fn flat_way(b: &Bike) -> DVec2 {
     DVec2::new(b.go.x, b.go.z)
+}
+
+#[test]
+fn a_rider_who_helps_little_goes_round_as_tight_as_the_dirt_holds() {
+    // it lay over by 56 degrees and made less than half the turn that belongs to it: 39 feet at 30 ft/s
+    let g = flat();
+    for (speed, most) in [(22.0, 17.5), (30.0, 32.0), (40.0, 58.0), (55.0, 115.0)] {
+        let mut b = helped(0.2);
+        steered(&mut b, &g, speed, 2.5, |_| 1.0);
+        let was = flat_way(&b);
+        steered_on(&mut b, &g, speed, 0.5, 1.0);
+        let round = b.go.length() * 0.5 / was.angle_to(flat_way(&b)).abs();
+        assert!(round < most, "{round:.0} feet at {speed} ft/s");
+    }
+}
+
+#[test]
+fn the_stick_takes_it_quickly_from_side_to_side() {
+    let g = flat();
+    // through an S: from one side to the other
+    let mut b = helped(0.2);
+    steered(&mut b, &g, 32.0, 1.2, |_| 1.0);
+    let over = (0..200).find(|_| { steered_on(&mut b, &g, 32.0, STEP * 1.01, -1.0); b.lean() < -0.6 }).map_or(9.0, |k| k as f64 * STEP);
+    assert!(over < 0.59, "{over:.2} s from side to side");
 }

@@ -195,3 +195,24 @@ fn the_back_does_not_snap_when_an_arm_is_at_full_stretch() {
     let most = (0..1000).map(|k| at(k).angle_between(at(k + 1)).to_degrees()).fold(0.0, f64::max);
     assert!(most < 0.6, "{most:.1} degrees at once");
 }
+
+#[test]
+fn in_a_corner_the_rider_looks_round_it_and_sits_on_the_outer_edge() {
+    for side in [-1.0, 1.0] { // 1 is a corner to the right
+        let (s, l) = ridden(2.0, |_| DQuat::from_rotation_z(-0.8 * side), |_| 2.0);
+        let p = Pose::of(&s, &l, 30.0, &|_, _| -9.0);
+        let sees = p.head.matrix3 * DVec3::NEG_Z;
+        let round = (sees.x * side).atan2(-sees.z).to_degrees();
+        assert!((18.0..45.0).contains(&round), "looks {round:.0} degrees into it");
+        let high = (p.head.matrix3 * DVec3::Y).y.acos().to_degrees();
+        assert!(high < 24.0, "the head stays nearly level: {high:.0}");
+        let hips = s.turn.inverse() * (p.bones[8].transform_point3(DVec3::new(0.0, HIP.y, 0.0)) - s.at) * -side;
+        assert!((0.15..0.6).contains(&hips.x), "{:.2} feet to the outside of the seat", hips.x);
+    }
+    // flying, the same lean is a whip, and they look where they come down
+    let (mut s, mut l) = ridden(2.0, |_| DQuat::from_rotation_z(-0.8), |_| 2.0);
+    (s.fork, s.shock) = (0.0, 0.0);
+    for _ in 0..128 { l.step(Some(&s), None, 1.0 / 128.0); }
+    let sees = Pose::of(&s, &l, 30.0, &|_, _| -9.0).head.matrix3 * DVec3::NEG_Z;
+    assert!(sees.x.abs() < 0.12, "{sees}");
+}

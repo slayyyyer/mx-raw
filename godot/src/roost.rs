@@ -6,7 +6,7 @@ use rutline::spray::{Dice, Speck};
 use crate::soil::noise;
 
 const SIDE: usize = 64;
-const MOST: usize = 900;
+const MOST: usize = 1600;
 const FLIES: f64 = 2.5; // seconds at most
 const LIES: f64 = 0.8; // seconds until a clod on the ground is gone
 
@@ -53,7 +53,7 @@ impl Roost {
     /// wants to see fly.
     pub fn throw(&mut self, p: &Print, go: DVec3, ground: [f32; 3], much: f64, dt: f64) {
         let slide = p.slide.length();
-        self.owed[p.wheel] += dt * 420.0 * much * ((slide - 2.0) / 15.0).clamp(0.0, 1.3) * (p.load / 250.0).clamp(0.3, 1.2);
+        self.owed[p.wheel] += dt * 520.0 * much * ((slide - 1.5) / 8.5).clamp(0.0, 1.6) * (p.load / 250.0).clamp(0.3, 1.2);
         let back = p.slide.normalize_or_zero();
         while self.owed[p.wheel] >= 1.0 {
             self.owed[p.wheel] -= 1.0;
@@ -65,7 +65,7 @@ impl Roost {
             self.all.push(Clod {
                 at: p.at + p.up * 0.12 + p.along.cross(p.up) * side * 0.22 - go * dt * any(),
                 go: go * 0.12 + back * speed * (1.0 - 0.45 * up) + p.up * (3.0 + speed * (0.2 + 0.7 * up)) + p.along.cross(p.up) * side * (1.5 + 0.24 * speed),
-                age: 0.0, size: 0.05 + 0.2 * any().powi(5) + 0.05 * any(), turn: any() * 6.3, spin: (any() - 0.5) * 24.0, lies: false,
+                age: 0.0, size: 0.05 + 0.24 * any().powi(4) + 0.08 * any(), turn: any() * 6.3, spin: (any() - 0.5) * 24.0, lies: false,
                 colour: ground.map(|v| (v * tone).min(1.0)),
             });
         }
@@ -125,6 +125,14 @@ mod tests {
         assert!(!fresh.all.is_empty() && fresh.all.iter().all(|c| c.go.z > 0.0 && c.go.y > 0.0));
         assert!(quarter(1.0, 1.0, 60.0).all.is_empty(), "it only rolls");
         assert!(quarter(25.0, 0.0, 60.0).all.is_empty(), "the rider wants none");
+    }
+
+    #[test]
+    fn a_tyre_that_digs_through_a_corner_throws_dirt_you_can_see() {
+        // it slides ten feet a second there; the clods were few and under an inch
+        let r = quarter(10.0, 1.0, 60.0);
+        let big = r.all.iter().filter(|c| c.size > 0.12).count();
+        assert!(r.all.len() > 90 && big > 25, "{} of them, {big} over an inch and a half", r.all.len());
     }
 
     #[test]

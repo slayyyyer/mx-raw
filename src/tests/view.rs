@@ -75,3 +75,28 @@ fn eyes_go_with_the_bike_as_far_as_wanted() {
     let roll = |c: &str| eyes(eye, s.turn, &config(c)).axes().1.y;
     assert!(roll("") < -0.6 && roll("first_person_gimbal=1").abs() < 0.01 && (-0.5..-0.2).contains(&roll("first_person_gimbal=0.5")), "{} {}", roll(""), roll("first_person_gimbal=0.5"));
 }
+
+/// Rides round to the right at so many radians a second, and gives how far into the corner it looks at the end, in degrees.
+fn into(turns: f64, seconds: f64, rate: f64) -> f64 {
+    let (mut view, c, g) = (View::default(), config(""), Ground::new(vec![10.0; 257 * 257], 257, 4.0, vec![], vec![]));
+    let (mut way, mut at, mut seen) = (0.0f64, DVec3::new(500.0, 12.0, 500.0), 0.0);
+    for _ in 0..(seconds * rate) as usize {
+        way += turns / rate;
+        let go = DVec3::new(way.sin(), 0.0, -way.cos()) * 30.0;
+        at += go / rate;
+        seen = view.behind(at, DQuat::from_rotation_y(-way), go, &c, &g, 1.0 / rate).yaw;
+    }
+    (seen - way.to_degrees() + 180.0).rem_euclid(360.0) - 180.0
+}
+
+#[test]
+fn in_a_corner_it_looks_where_the_corner_goes() {
+    // it swung round behind the bike and showed the outside, 16 degrees off at this pace
+    for rate in [40.0, 70.0, 144.0] {
+        let far = into(1.0, 1.5, rate);
+        assert!((5.0..16.0).contains(&far), "{far:.1} degrees into it at {rate} pictures a second");
+    }
+    assert!((into(1.0, 1.5, 70.0) + into(-1.0, 1.5, 70.0)).abs() < 0.5, "the same to both sides");
+    assert!(into(3.0, 1.5, 70.0).abs() < 25.0, "not wildly in a spin of the way it goes: {:.0}", into(3.0, 1.5, 70.0));
+    assert!(into(0.0, 1.0, 70.0).abs() < 0.01, "straight on a straight");
+}
