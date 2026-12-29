@@ -18,6 +18,7 @@ uniform int which1 = 0;
 uniform int which2 = 1;
 uniform vec4 at1; // x0, z0, side, 1 if painted
 uniform vec4 at2;
+uniform vec3 bare = vec3(0.0); // the dirt that shows on far hills where the grass is gone, if any
 uniform float grain : hint_range(0.0, 2.0) = 0.35; // how much the dirt's picture stands out
 uniform sampler2D soil : filter_linear_mipmap_anisotropic, repeat_enable; // which way it faces, how high, how open
 uniform float soil_feet = 8.0;
@@ -126,6 +127,23 @@ void fragment() {
 	seen = mix(seen, seen * vec3(1.35, 1.08, 0.62), green * clamp(wide * 1.6, 0.0, 0.7) * min(rough, 1.0));
 	// far off a meadow is made of dots, not of paint
 	seen *= 1.0 + green * rough * smoothstep(40.0, 140.0, off) * 0.7 * (texture(soil, xz / 27.0).a - 0.5);
+	// farther still the dots run together too, so a hill gets tufts and hollows as large as can be seen from there
+	float hill = green * min(rough, 1.0) * smoothstep(120.0, 320.0, off);
+	if (hill > 0.0) {
+		vec4 tuft = texture(soil, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * xz / 90.0);
+		vec4 dell = texture(soil, mat2(vec2(0.28, 0.96), vec2(-0.96, 0.28)) * xz / 370.0);
+		n = normalize(n);
+		n.xz += ((tuft.rg - 0.5) * 0.7 + (dell.rg - 0.5) * 0.5) * hill;
+		seen *= mix(1.0, clamp(1.0 + 1.5 * (tuft.a - 0.5) + 1.0 * (dell.a - 0.5), 0.45, 1.6), hill);
+		// the height in that picture lies about 0.39, and nine of ten within 0.08 of it
+		float dry = ((dell.b - 0.39) * 0.65 + (tuft.b - 0.39) * 0.35) / 0.08;
+		// only where the paint is plain and glaring: a maker who painted a real meadow has put its patches in
+		float plain = hill * clamp(glaring * 2.0, 0.0, 1.0);
+		seen *= 1.0 - 0.3 * clamp(-dry, 0.0, 1.0) * plain;
+		seen = mix(seen, dot(seen, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.45, 1.2, 0.5), smoothstep(-0.3, 0.8, dry) * 0.8 * plain);
+		float gone = smoothstep(0.75, 1.15, dry + 1.2 * (1.0 - n.y));
+		seen = mix(seen, bare * (0.5 + tuft.a), gone * 0.85 * plain * step(0.001, bare.g));
+	}
 	float fine = rough * (1.0 - smoothstep(45.0, 220.0, off));
 	if (fine > 0.0) {
 		vec4 d = dirt(xz);

@@ -9,7 +9,7 @@
 - Far hills fade into the air, in the colour of that track's sky.
 - Bigger, rounder dust that hangs longer, and a slight sheen on damp dirt.
 - Under a dark sky, where lamps light the track from all sides, shadows are no longer black.
-- Grass that is painted a glaring green looks like grass.
+- Grass that is painted a glaring green looks like grass, and far hills painted that way have tufts, dry strips and bare places.
 - No more short hitches while riding: the ground around you is painted a strip at a time.
 - Faster on tracks with many trees, on every graphics setting: their shadows take less work.
 - No thin line in the sky where two of its pictures meet.

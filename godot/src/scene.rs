@@ -327,6 +327,7 @@ impl Scene {
             let some: Vec<_> = self.track.lap.iter().flatten().filter_map(|p| colour(&self.map.1, self.map.0, self.track.world, *p)).collect();
             if !some.is_empty() { self.floor = std::array::from_fn(|k| some.iter().map(|c| c[k]).sum::<f32>() / some.len() as f32); }
             let lit = Vector3::from_array(std::array::from_fn(|k| linear(self.floor[k]) * self.shine.down[k]));
+            if !some.is_empty() { self.ground.look.set_shader_parameter("bare", &Vector3::from_array(self.floor.map(linear)).to_variant()); }
             if let Some(mut m) = self.root.get_node_or_null("../Air").and_then(|n| n.cast::<WorldEnvironment>().get_environment()).and_then(|e| e.get_sky()).and_then(|s| s.get_material()).and_then(|m| m.try_cast::<ShaderMaterial>().ok()) { m.set_shader_parameter("ground", &lit.to_variant()); }
             self.grass = Some(Grass::new(&i, self.track.world));
             self.clods = Some(Clods::new(self.map.clone(), self.track.world, &self.ground, &self.soil));
