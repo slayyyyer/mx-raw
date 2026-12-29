@@ -5,7 +5,8 @@ use std::sync::OnceLock;
 use glam::{DAffine3, Vec3};
 use rayon::prelude::*;
 
-use crate::rig::{rest, ARM, BONES, CHEST, FOOT, FOREARM, HAND, HEAD, HIPS, LOWER_ARM, LOWER_LEG, NECK, SHIN, THIGH, UPPER_ARM, UPPER_LEG, WAIST};
+use crate::cloth::{drape, faces, soften, Sheet};
+use crate::rig::{rest, ARM, BONES, CHEST, FOOT, FOREARM, HAND, HEAD, HIPS, LOWER_ARM, LOWER_LEG, NECK, SHIN, THIGH, UPPER_ARM, UPPER_LEG, WAIST, Who};
 use crate::sculpt::{ball, brick, cut, hills, join, meet, rod, skin, step, way, By, Ring, Tube};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,8 +21,10 @@ pub enum Stuff {
     Goggles,
     Lens,
     Strap,
+    Hair,
 }
 
+const STUFF: [Stuff; 10] = [Stuff::Jersey, Stuff::Pants, Stuff::Boots, Stuff::Gloves, Stuff::Neck, Stuff::Shell, Stuff::Peak, Stuff::Goggles, Stuff::Lens, Stuff::Strap];
 pub const HELMET: [Stuff; 5] = [Stuff::Shell, Stuff::Peak, Stuff::Goggles, Stuff::Lens, Stuff::Strap];
 
 #[derive(Clone, Copy, Debug)]
@@ -105,6 +108,7 @@ impl Sheath {
 }
 
 struct Body {
+    bust: Option<Vec3>, // the middle of the right one
     at: [DAffine3; BONES],
     spine: Vec<Ring>, // hips, waist, chest, shoulders and neck, without their width
     arm: Limb,
@@ -122,8 +126,9 @@ struct Body {
 const S: f32 = 8.0;
 
 impl Body {
-    fn new() -> Body {
-        let at = *rest();
+    fn new(who: Who) -> Body {
+        let at = *rest(who);
+        let man = who == Who::Man;
         let j = |k: usize| at[k].translation.as_vec3();
         let up = |k: usize| at[k].matrix3.y_axis.as_vec3();
         let arm = Limb::new(j(ARM + 1), j(FOREARM + 1), j(HAND + 1), Vec3::X);
@@ -131,85 +136,89 @@ impl Body {
         let shoulders = (j(ARM) + j(ARM + 1)) / 2.0;
         let place = |at: Vec3, up: Vec3| Ring { at, right: Vec3::X, ahead: up.cross(Vec3::X).normalize(), wide: Vec3::ONE };
         let hips = j(HIPS);
-        let spine = vec![place(hips - up(HIPS) * 0.4, up(HIPS)), place(hips, up(HIPS)), place(j(WAIST), up(WAIST)), place(j(CHEST), up(CHEST)),
+        let spine = vec![place(hips - up(HIPS) * 0.3, up(HIPS)), place(hips, up(HIPS)), place(j(WAIST), up(WAIST)), place(j(CHEST), up(CHEST)),
             place(shoulders, up(CHEST)), place(j(NECK), (up(CHEST) + up(NECK)).normalize()), place(at[HEAD].transform_point3(glam::DVec3::new(0.0, 0.16, 0.05)).as_vec3(), up(NECK))];
         let some = |from: usize, wide: &[[f32; 3]]| wide.iter().enumerate().map(|(k, w)| Ring { wide: (*w).into(), ..spine[from + k] }).collect::<Vec<_>>();
-        let torso = Tube::soft(&some(1, &[[0.47, 0.33, 0.34], [0.475, 0.37, 0.30], [0.57, 0.41, 0.35], [0.47, 0.28, 0.31], [0.215, 0.21, 0.22]]), 8, 2.3);
-        let seat = Tube::soft(&some(0, &[[0.20, 0.14, 0.18], [0.51, 0.36, 0.40], [0.485, 0.375, 0.31]]), 8, 2.2);
+        // she is narrower at the waist and the shoulders and wider at the hips
+        let trunk = if man { [[0.455, 0.33, 0.33], [0.45, 0.345, 0.29], [0.56, 0.39, 0.35], [0.46, 0.27, 0.31], [0.205, 0.20, 0.22]] }
+            else { [[0.45, 0.31, 0.33], [0.365, 0.27, 0.245], [0.465, 0.31, 0.31], [0.385, 0.23, 0.27], [0.18, 0.18, 0.20]] };
+        let below = if man { [[0.33, 0.2, 0.25], [0.468, 0.338, 0.345], [0.485, 0.375, 0.31]] } else { [[0.33, 0.2, 0.25], [0.478, 0.32, 0.328], [0.395, 0.295, 0.26]] };
+        let torso = Tube::soft(&some(1, &trunk), 8, if man { 2.3 } else { 2.1 });
+        let seat = Tube::soft(&some(0, &below), 8, if man { 2.2 } else { 2.0 });
+        let thin = |some: &[(f32, [f32; 3])], by: f32| some.iter().map(|(t, w)| (*t, w.map(|w| if man { w } else { w * by }))).collect::<Vec<_>>();
         let throat = Tube::soft(&some(4, &[[0.24, 0.2, 0.2], [0.19, 0.19, 0.2], [0.2, 0.21, 0.21]]), 6, 2.0);
-        let sleeve = arm.tube(&[(0.0, [0.235, 0.25, 0.22]), (0.3, [0.225, 0.235, 0.205]), (0.7, [0.195, 0.20, 0.185]), (1.0, [0.18, 0.18, 0.18]),
-            (1.3, [0.18, 0.19, 0.17]), (1.7, [0.145, 0.15, 0.14]), (1.9, [0.118, 0.12, 0.118]), (1.99, [0.115, 0.117, 0.115])]);
-        let trouser = leg.tube(&[(0.0, [0.29, 0.31, 0.30]), (0.3, [0.30, 0.33, 0.30]), (0.7, [0.265, 0.285, 0.26]), (1.0, [0.245, 0.25, 0.235]),
-            (1.2, [0.235, 0.235, 0.245]), (1.45, [0.205, 0.205, 0.235]), (1.6, [0.19, 0.19, 0.21])]);
+        let sleeve = arm.tube(&thin(&[(0.0, [0.225, 0.235, 0.215]), (0.3, [0.22, 0.225, 0.205]), (0.7, [0.18, 0.18, 0.18]), (1.0, [0.162, 0.155, 0.17]),
+            (1.3, [0.165, 0.165, 0.165]), (1.7, [0.136, 0.136, 0.134]), (1.9, [0.115, 0.115, 0.114]), (1.99, [0.108, 0.108, 0.107])], 0.86));
+        let trouser = leg.tube(&thin(&[(0.0, [0.29, 0.31, 0.30]), (0.3, [0.295, 0.32, 0.30]), (0.7, [0.25, 0.27, 0.255]), (1.0, [0.225, 0.225, 0.225]),
+            (1.2, [0.22, 0.225, 0.235]), (1.45, [0.205, 0.205, 0.235]), (1.6, [0.19, 0.19, 0.21])], 0.95));
         let shaft = leg.tube(&[(1.27, [0.235, 0.225, 0.262]), (1.42, [0.235, 0.215, 0.27]), (1.62, [0.222, 0.205, 0.25]), (1.85, [0.188, 0.19, 0.205]), (2.0, [0.178, 0.2, 0.19]), (2.08, [0.172, 0.2, 0.19])]);
         let b = &at[FOOT + 1];
         let (fx, fy) = (b.matrix3.x_axis.as_vec3(), b.matrix3.y_axis.as_vec3());
         let sole = |y: f32, z: f32, wide: [f32; 3]| Ring { at: b.transform_point3(glam::DVec3::new(0.0, y as f64, z as f64)).as_vec3(), right: fx, ahead: fy, wide: wide.into() };
         let foot = Tube::soft(&[sole(-0.16, 0.17, [0.125, 0.16, 0.13]), sole(-0.15, 0.03, [0.145, 0.19, 0.13]), sole(-0.155, -0.15, [0.15, 0.185, 0.13]), sole(-0.18, -0.34, [0.168, 0.14, 0.11]),
             sole(-0.195, -0.52, [0.18, 0.115, 0.095]), sole(-0.205, -0.68, [0.155, 0.09, 0.085]), sole(-0.21, -0.74, [0.12, 0.07, 0.07])], 5, 2.7);
-        Body { at, spine, arm, leg, torso, sleeve, seat, trouser, throat, shaft, foot }
+        // on her chest
+        let c = &spine[3];
+        let bust = (!man).then(|| c.at + c.ahead * 0.235 + v(0.158, 0.0, 0.0) - (spine[4].at - c.at) * 0.08);
+        Body { bust, at, spine, arm, leg, torso, sleeve, seat, trouser, throat, shaft, foot }
     }
 
-    /// Folds of cloth along a limb: many and deep in the crook of its joint, few elsewhere.
-    fn folds(&self, p: Vec3, l: &Limb, b: (f32, f32), deep: f32) -> f32 {
-        let (t, ahead) = b;
-        let k = (t > 1.0) as usize;
-        let feet = (t - 1.0) * l.long[k];
-        let crook = (-feet * feet / 0.09).exp();
-        let inner = 0.35 + 0.65 * step(0.5, -0.8, ahead);
-        let q = p - l.joint;
-        // they run across the limb and sweep up toward the outside of the joint
-        let run = v(q.dot(l.side) * 1.6, feet * 7.5 + ahead * 0.55 * feet.signum(), q.dot(l.fronts[k]) * 1.6);
-        let ridge = |s: f32| { let x = 1.0 - (2.0 * hills(run * s + v(p.x.signum() * 9.0, 3.0, 5.0)) - 1.0).abs(); x * x };
-        (ridge(1.0) - 0.45) * deep * (0.35 + 1.4 * crook * inner) + (ridge(2.1) - 0.45) * deep * 0.3
-    }
-
+    /// The jersey as it is cut, wide and without a fold.
     fn jersey(&self, p: Vec3) -> f32 {
         let q = v(p.x.abs(), p.y, p.z);
         let (t, a) = (self.torso.by(q), self.sleeve.by(q));
-        let mut d = join(t.far, a.far, 0.22);
+        let mut d = join(t.far, a.far, 0.2);
+        if let Some(b) = self.bust { d = join(d, ball(q - b, v(0.168, 0.172, 0.18)), 0.07); }
         if d.abs() > 0.12 { return d; }
-        let arm = self.sleeve.along(&a);
         let share = step(-0.1, 0.12, t.far - a.far);
-        // gathered above the waistband, stretched over the back
-        let low = step(1.6 * S, 0.7 * S, t.ring);
-        let run = v(p.x * 2.2, t.ring / S * 5.0 + p.x * p.x * 3.0, p.z * 2.0);
-        d += 0.045 * step(1.0 * S, 0.8 * S, t.ring) * (1.0 - share); // out of the way under the waistband
-        let calm = 1.0 - 0.7 * step(2.9 * S, 3.5 * S, t.ring); // it lies flat on the shoulders
-        let ridge = |s: f32| { let x = 1.0 - (2.0 * hills(run * s) - 1.0).abs(); x * x };
-        let front = step(-0.2, 0.6, t.ahead);
-        d -= (1.0 - share) * ((ridge(1.0) - 0.45) * (0.014 + 0.03 * low + 0.02 * front * (1.0 - low)) + (ridge(2.3) - 0.45) * 0.006) * calm;
-        // pulled from the armpit to the chest
-        d -= share * self.folds(p, &self.arm, (arm, a.ahead), 0.026);
-        // the collar and the cuffs are ribbed bands
+        d += 0.03 * step(0.75 * S, 0.5 * S, t.ring) * (1.0 - share); // out of the way under the waistband
+        // the collar and the cuffs are bands
         let collar = step(0.35, 0.0, (t.ring - 3.62 * S).abs());
-        let cuff = step(0.025, 0.012, ((arm - 1.95) * self.arm.long[1]).abs());
-        d - 0.014 * collar * (1.0 - share) - 0.01 * cuff * share
+        let cuff = step(0.025, 0.012, ((self.sleeve.along(&a) - 1.95) * self.arm.long[1]).abs());
+        d - 0.014 * collar * (1.0 - share) - 0.008 * cuff * share
     }
 
+    /// The pants as they are cut.
     fn pants(&self, p: Vec3) -> f32 {
         let q = v(p.x.abs(), p.y, p.z);
         let (s, l) = (self.seat.by(q), self.trouser.by(q));
-        let h = self.at[HIPS + 1 - 1].matrix3;
+        let h = self.at[HIPS].matrix3;
         let (up, ahead) = (h.y_axis.as_vec3(), -h.z_axis.as_vec3());
         let c = self.leg.joint - self.leg.ways[0] * self.leg.long[0]; // the joint of the hip
         let cheek = ball(q - (c - ahead * 0.17 - up * 0.03 - Vec3::X * 0.06), v(0.26, 0.275, 0.27));
-        let knee = ball(q - (self.leg.joint + (self.leg.fronts[0] + self.leg.fronts[1]).normalize() * 0.045), v(0.235, 0.27, 0.25));
+        let knee = ball(q - (self.leg.joint + (self.leg.fronts[0] + self.leg.fronts[1]).normalize() * 0.035), v(0.205, 0.25, 0.22));
         let mut d = join(join(join(s.far, l.far, 0.2), cheek, 0.16), knee, 0.1);
         if d.abs() > 0.12 { return d; }
+        // panels sewn on: the knee and the band round the waist
+        d -= 0.01 * step(-0.004, 0.012, self.knee(q).min(0.05));
+        let band = 0.05 - (s.ring / S - 1.86).abs();
+        // open at the top, where the jersey comes out
+        let top = &self.spine[2];
+        d = meet(d, (q - top.at).dot(top.ahead.cross(-Vec3::X).normalize() * self.at[WAIST].matrix3.y_axis.as_vec3().dot(top.ahead.cross(-Vec3::X)).signum()) + 0.045, 0.012);
+        d - 0.018 * step(-0.02, 0.0, band) * (1.0 - step(-0.1, 0.15, s.far - l.far))
+    }
+
+    /// How a garment is worn at a place: how much room there is under it, feet, whether it is sewn or strapped on there,
+    /// and where that place is in its patterns, that of the body and that of the limb, and how much it is of the limb's.
+    fn worn(&self, stuff: Stuff, p: Vec3) -> (f32, bool, [Vec3; 2], f32) {
+        let (q, side) = (v(p.x.abs(), p.y, p.z), v(if p.x < 0.0 { -1.0 } else { 1.0 }, 1.0, 1.0));
+        if stuff == Stuff::Jersey {
+            let (t, a) = (self.torso.by(q), self.sleeve.by(q));
+            let (s, arm) = (t.ring / S, self.sleeve.along(&a));
+            let share = step(-0.1, 0.12, t.far - a.far);
+            // it lies on the shoulders and hangs from the chest and the arms
+            let trunk = 0.012 + if self.bust.is_some() { 0.042 } else { 0.065 } * step(3.3, 2.4, s) * step(0.75, 1.3, s) * (0.45 + 0.55 * step(-0.5, 0.3, t.ahead));
+            let limb = 0.012 + 0.036 * step(0.0, 0.35, arm) * step(1.93, 1.75, arm);
+            let fixed = (share < 0.5 && (s < 1.12 || s > 3.42)) || (share > 0.5 && arm > 1.9);
+            return (trunk + (limb - trunk) * share, fixed, [self.torso.straight(&t) * side, self.sleeve.tube.straight(&a)], share);
+        }
+        let (s, l) = (self.seat.by(q), self.trouser.by(q));
         let t = self.trouser.along(&l);
         let share = step(-0.1, 0.15, s.far - l.far);
-        let bare = 1.0 - 0.75 * step(0.2, 0.75, l.ahead) * step(0.2, 0.05, ((t - 1.03) * 1.4).abs()); // the brace fills the knee
-        d -= share * bare * self.folds(p, &self.leg, (t, l.ahead), 0.03);
-        // where the leg meets the belly
-        let run = v(p.x * 3.0, (q - c).dot(ahead) * 5.0 - q.x * 3.0, (q - c).dot(up) * 5.0);
-        let ridge = { let x = 1.0 - (2.0 * hills(run) - 1.0).abs(); x * x };
-        d -= (ridge - 0.4) * 0.03 * step(0.42, 0.1, (t * self.leg.long[0]).abs()) ;
-        // panels sewn on: the knee and the band round the waist
-        let pad = self.knee(q).min(0.05);
-        d -= 0.012 * step(-0.004, 0.012, pad);
-        let band = 0.05 - (s.ring / S - 1.86).abs();
-        d - 0.022 * step(-0.02, 0.0, band) * (1.0 - share)
+        let brace = step(0.1, 0.6, l.ahead) * step(0.3, 0.12, (t - 1.03).abs()); // which fills the knee
+        let limb = 0.01 + 0.036 * step(0.0, 0.3, t) * step(1.5, 1.3, t) * (1.0 - brace);
+        let fixed = (share < 0.6 && s.ring / S > 1.78) || t > 1.5 && share > 0.5;
+        (0.012 + (limb - 0.012) * share, fixed, [self.seat.straight(&s) * side, self.trouser.tube.straight(&l)], share)
     }
 
     /// How far inside of the panel over the knee.
@@ -375,14 +384,23 @@ impl Body {
                 let arm = self.sleeve.along(&a);
                 let s = t.ring / S * 0.55; // about feet from the hips
                 // a yoke that comes to a point in the middle, and the sleeves down to past the elbow
-                let yoke = (s - 1.52 + q.x * 0.55) * 0.8;
-                let sleeve = (1.42 - arm) * 0.88 + a.ahead * 0.06;
+                let yoke = (s - 1.74 + q.x * 0.62) * 0.8;
+                let sleeve = (0.74 - arm) * 0.88 + a.ahead * 0.1;
                 let main = yoke + (sleeve - yoke) * share;
+                // a slash across the ribs and one round the forearm, with the light line that goes along each
+                let slash = |far: f32| { let d = 0.045 - far.abs(); if d < 0.0 { d * 6.0 } else { d } }; // it has a clean edge
+                let ribs = (s - 0.93 - q.x * 0.62) * 0.8;
+                let cuffs = (arm - 1.56) * 0.88 - a.ahead * 0.1;
+                let low = ribs + (cuffs - ribs) * share;
+                // but not behind the number
+                let clear = ((t.ahead - 0.25) * 0.3).max(share - 0.5);
+                let main = main.max(slash(low).min(clear));
+                let light = (0.011 - (low + 0.083).abs()).min(clear);
                 // mesh down the sides and in the crook of the arm
-                let mesh = ((t.right.abs() - 0.86) * 0.4).min((1.7 - s) * 0.8) * (1.0 - share) + share * ((-a.ahead - 0.7) * 0.15).min((arm - 0.15) * 0.5);
+                let mesh = ((t.right.abs() - 0.86) * 0.4).min((1.7 - s) * 0.8) * (1.0 - share) - share;
                 let trim = ((t.ring - 3.5 * S) * 0.03).max(-1.0) * (1.0 - share) + share * ((arm - 1.925) * 0.88);
                 let front = if t.ahead > 0.0 { [0.5 - p.x / 0.72, (1.47 - s) / 0.24 + 0.5] } else { [0.5 + p.x / 0.9, (1.12 - s) / 0.78 + 0.5] };
-                ([main, mesh, trim, -1.0], if share > 0.5 { NO } else { [front[0], front[1]] }, t.ahead, 1.0 - 0.75 * step(1.6, 1.9, arm) * share)
+                ([main, mesh, trim, light], if share > 0.5 { NO } else { [front[0], front[1]] }, t.ahead, 1.0 - 0.75 * step(1.6, 1.9, arm) * share)
             }
             Stuff::Pants => {
                 let (s, l) = (self.seat.by(q), self.trouser.by(q));
@@ -390,12 +408,15 @@ impl Body {
                 let share = step(-0.1, 0.1, s.far - l.far);
                 let band = 0.055 - (s.ring / S - 1.86).abs() * 0.6 - share;
                 // a blade along the outside of the thigh, and the knee
-                let blade = (0.16 - (l.ahead * 0.3 + (t - 0.5) * 0.22).abs() * 1.0).min((l.right - 0.15) * 0.3).min((0.86 - t) * 1.2) - (1.0 - share) * 0.1;
+                let across = l.ahead * 0.3 + (t - 0.5) * 0.3;
+                let outside = ((l.right - 0.15) * 0.3).min((0.84 - t) * 1.2) - (1.0 - share) * 0.1;
+                let blade = (0.05 - (across - 0.135).abs()).min(outside);
+                let light = (0.015 - (across - 0.215).abs()).min(outside - 0.03);
                 let back = ((-l.ahead - 0.45) * 0.25).min((1.35 - t) * 1.0) - (1.0 - share);
                 // the letters read from the front to the back on the right, and the other way on the left
                 let u = (t - 0.44) * 1.42 / 0.72;
-                let print = if q.x > 0.0 && l.right > 0.1 { [0.5 + u * p.x.signum(), 0.5 + (l.ahead * 0.3 + (t - 0.44) * 0.22) * -4.6 * 1.0] } else { NO };
-                ([blade, self.knee(q), back, band], print, 1.0, 0.7)
+                let print = if q.x > 0.0 && l.right > 0.1 { [0.5 + u * p.x.signum(), 0.5 - (l.ahead * 0.3 + (t - 0.44) * 0.3 + 0.03) * 4.6] } else { NO };
+                ([blade, self.knee(q).max(band), back, light], print, 1.0, 0.7)
             }
             Stuff::Boots => {
                 let l = self.at[FOOT + 1].inverse().transform_point3(q.as_dvec3()).as_vec3();
@@ -406,7 +427,7 @@ impl Body {
                 let toe = (-0.5 - l.z + 0.25 * (l.y + 0.2).max(0.0)).min(l.y + 0.25).min(-l.y - 0.02);
                 let strap = [1.41f32, 1.57, 1.74].into_iter().map(|at| 0.036 - ((t - at) * 1.36 + s.ahead * 0.03).abs()).fold(-1.0, f32::max).min((s.far - 0.012) * 4.0)
                     .max((0.036 - ((l.z + 0.2) * 0.8 + (l.y + 0.05) * 0.6).abs()).min((self.foot.by(q).far.min(s.far) - 0.012) * 4.0).min(l.y + 0.24));
-                ([plate.max(toe), -0.247 - l.y, strap, calf], NO, 1.0, 0.0)
+                ([(0.03 - (s.ahead - 0.99).abs().max((t - 1.5).abs() * 0.12)).min(plate), (-0.247 - l.y).max(toe), strap, calf], NO, 1.0, 0.0)
             }
             Stuff::Gloves => {
                 let l = self.at[HAND + 1].inverse().transform_point3(q.as_dvec3()).as_vec3();
@@ -429,11 +450,11 @@ const EYES: Vec3 = Vec3::new(0.0, 0.445, -0.42);
 impl Helmet {
     fn new() -> Helmet {
         let ring = |x: f32, y: f32, z: f32, right: Vec3, wide: [f32; 3]| Ring { at: v(x, y, z), right: right.normalize(), ahead: Vec3::Y, wide: wide.into() };
-        let half = [ring(0.33, 0.24, 0.02, Vec3::X, [0.075, 0.16, 0.15]), ring(0.32, 0.2, -0.2, v(1.0, 0.0, -0.15), [0.07, 0.115, 0.13]), ring(0.255, 0.15, -0.42, v(1.0, 0.0, -0.6), [0.065, 0.1, 0.115]),
-            ring(0.13, 0.125, -0.585, v(0.5, 0.0, -1.0), [0.07, 0.105, 0.105]), ring(0.0, 0.12, -0.63, v(0.0, 0.0, -1.0), [0.075, 0.11, 0.1])];
+        let half = [ring(0.325, 0.25, 0.04, Vec3::X, [0.075, 0.17, 0.19]), ring(0.32, 0.18, -0.2, v(1.0, 0.0, -0.12), [0.068, 0.115, 0.15]), ring(0.245, 0.12, -0.46, v(1.0, 0.0, -0.55), [0.062, 0.095, 0.115]),
+            ring(0.11, 0.105, -0.665, v(0.6, 0.0, -1.0), [0.062, 0.1, 0.09]), ring(0.0, 0.105, -0.72, v(0.0, 0.0, -1.0), [0.07, 0.108, 0.082])];
         let mut all = half.to_vec();
         all.extend(half[..4].iter().rev().map(|r| Ring { at: r.at * v(-1.0, 1.0, 1.0), right: r.right * v(-1.0, 1.0, 1.0), ..*r }));
-        Helmet { chin: Tube::soft(&all, 6, 2.6) }
+        Helmet { chin: Tube::soft(&all, 6, 3.4) }
     }
 
     fn egg(p: Vec3) -> f32 {
@@ -445,7 +466,13 @@ impl Helmet {
 
     /// The line that sweeps back along the side of the shell: above 0 is above it.
     fn sweep(p: Vec3) -> f32 {
-        p.y - 0.50 - 0.16 * (p.z * 2.4 + 0.4).sin() * (1.0 - 0.5 * step(0.2, 0.5, p.z))
+        // up from the temple, and down again behind
+        p.y - (0.70 + join(0.62 * (p.z - 0.12), -0.75 * (p.z - 0.12), 0.05)).max(0.44)
+    }
+
+    /// How far below the line along the jaw.
+    fn jaw(p: Vec3) -> f32 {
+        0.215 + 0.13 * step(-0.5, 0.3, p.z) - 0.1 * step(0.15, 0.5, p.z) - p.y
     }
 
     fn shell(&self, p: Vec3) -> f32 {
@@ -455,19 +482,21 @@ impl Helmet {
         let mut d = join(egg, c.far, 0.1);
         if d > 0.2 { return d; }
         // creases: the shell above the sweep stands out, and a spine runs over the top
-        d -= 0.016 * step(-0.012, 0.012, Helmet::sweep(p)) * step(0.05, 0.12, q.x);
-        d -= 0.02 * step(0.085, 0.055, q.x) * step(0.5, 0.62, p.y);
+        d -= 0.02 * step(-0.012, 0.012, Helmet::sweep(p)) * step(0.05, 0.12, q.x);
+        d -= 0.022 * step(0.1, 0.07, q.x - 0.03 * step(0.0, 0.4, p.z)) * step(0.5, 0.62, p.y);
+        // the jaw stands out below a line from the mouth to behind the ear
+        d -= 0.016 * step(-0.01, 0.01, Helmet::jaw(p)) * step(0.06, 0.1, q.x);
         // a lip at the back
         d -= 0.03 * step(0.06, 0.0, (p.y - 0.17 - 0.1 * step(0.3, 0.0, p.z)).abs()) * step(0.18, 0.34, p.z);
         // two vents behind, two on top and three slits at the mouth
-        for (at, half) in [(v(0.15, 0.52, 0.47), v(0.05, 0.028, 0.09)), (v(0.13, 0.80, -0.06), v(0.028, 0.06, 0.1)), (v(0.14, 0.155, -0.63), v(0.045, 0.04, 0.05))] {
+        for (at, half) in [(v(0.16, 0.5, 0.45), v(0.06, 0.024, 0.09)), (v(0.16, 0.80, 0.02), v(0.02, 0.06, 0.09)), (v(0.155, 0.13, -0.66), v(0.05, 0.03, 0.09))] {
             d = cut(d, brick(q - at, half, 0.02), 0.02);
         }
-        for k in 0..3 { d = cut(d, brick(p - v(0.0, 0.075 + 0.045 * k as f32, -0.7), v(0.062 - 0.008 * k as f32, 0.013, 0.05), 0.008), 0.008); }
+        for k in 0..3 { d = cut(d, brick(p - v(0.0, 0.06 + 0.043 * k as f32, -0.79), v(0.07 - 0.012 * k as f32, 0.012, 0.055), 0.008), 0.008); }
         // the hole to look out of, and the room for a head
-        let port = { let m = p - EYES; let w = v(m.x / 0.315, (m.y + 0.03 * (m.x / 0.3).powi(2)) / 0.158, 0.0); ((w.x.powi(4) + w.y.powi(4)).powf(0.25) - 1.0) * 0.16 };
+        let port = { let m = p - EYES; let w = v(m.x / 0.325, (m.y + 0.03 * (m.x / 0.3).powi(2)) / 0.172, 0.0); ((w.x.powi(4) + w.y.powi(4)).powf(0.25) - 1.0) * 0.16 };
         d = cut(d, port.max(p.z + 0.12), 0.03);
-        let room = ball(p - v(0.0, 0.40, 0.0), v(0.335, 0.36, 0.40)).min(rod(p, v(0.0, 0.3, 0.0), v(0.0, -0.4, 0.03), 0.31, 0.29)).min(ball(p - v(0.0, 0.2, -0.33), v(0.24, 0.13, 0.235)));
+        let room = ball(p - v(0.0, 0.40, 0.0), v(0.335, 0.36, 0.40)).min(rod(p, v(0.0, 0.3, 0.0), v(0.0, -0.4, 0.03), 0.31, 0.29)).min(ball(p - v(0.0, 0.19, -0.36), v(0.235, 0.13, 0.27)));
         d = cut(d, room, 0.012);
         // cut off below, lower at the back
         meet(d, 0.03 - 0.02 * step(0.0, 0.3, p.z) + 0.02 * step(-0.3, -0.5, p.z) - p.y, 0.02)
@@ -475,15 +504,16 @@ impl Helmet {
 
     fn peak(p: Vec3) -> f32 {
         let q = v(p.x.abs(), p.y, p.z);
-        let t = (-0.22 - p.z) / 0.62; // from the forehead to its tip
-        let high = 0.765 + 0.115 * (t * 1.9).clamp(0.0, 3.0).sin() - 0.75 * q.x * q.x - 0.03 * step(0.6, 1.0, t);
-        let wide = 0.335 - 0.05 * t - 0.12 * step(0.72, 1.05, t);
-        let rib = 0.014 * step(0.012, -0.004, (q.x - 0.1 - 0.05 * t).abs() - 0.012) + 0.012 * step(0.045, 0.03, q.x);
-        let plate = (p.y - high - rib / 2.0).abs() - 0.013 - rib / 2.0;
+        let t = (-0.16 - p.z) / 0.74; // from the forehead to its tip
+        // nearly level, its tip bent down, with a raised middle and sides that fall away
+        let high = 0.80 + 0.055 * t.max(0.0) - 0.10 * t.max(0.0).powi(3) - 0.42 * q.x * q.x - 0.1 * step(0.17, 0.34, q.x);
+        let wide = 0.33 - 0.03 * t - 0.13 * step(0.7, 1.08, t);
+        let rib = 0.024 * step(0.125, 0.095, q.x - 0.03 * t);
+        let plate = (p.y - high - rib).abs() - 0.014;
         // its sides come down to the shell
-        let side = brick(q - v(wide - 0.012, high - 0.05 * (1.0 - t), p.z), v(0.013, 0.05 * (1.0 - t).max(0.2), 1.0), 0.01);
-        let hole = brick(v(q.x - 0.185, 0.0, p.z + 0.52), v(0.035, 1.0, 0.07), 0.02);
-        meet(meet(cut(plate.min(side), hole, 0.01), q.x - wide, 0.016), (-t * 0.62).max((t - 1.0) * 0.62), 0.016)
+        let side = brick(q - v(wide - 0.012, high - 0.06 * (1.0 - t), p.z), v(0.013, 0.07 * (1.0 - t).max(0.12), 1.0), 0.01);
+        let hole = brick(v(q.x - 0.2 - 0.2 * (p.z + 0.5), 0.0, p.z + 0.5), v(0.022, 1.0, 0.1), 0.02);
+        meet(meet(cut(plate.min(side), hole, 0.01), q.x - wide, 0.016), (-t * 0.74).max((t - 1.0) * 0.74 + 0.5 * q.x * q.x), 0.016)
     }
 
     /// How far a point is ahead of the glass of the goggles, and outside of its rim.
@@ -492,16 +522,16 @@ impl Helmet {
         let bent = ((q.x / 0.42).powi(2) + ((p.z + 0.02) / 0.42).powi(2)).sqrt() - 1.0;
         let m = q - EYES;
         let nose = 0.055 * step(0.13, 0.0, q.x) * step(0.0, -0.1, m.y);
-        let w = v(m.x / 0.288, m.y / (0.138 - nose * 0.6), 0.0);
+        let w = v(m.x / 0.302, m.y / (0.152 - nose * 0.6), 0.0);
         (bent * 0.42 + 0.12 * m.y * m.y, ((w.x.abs().powf(3.2) + w.y.abs().powf(3.2)).powf(1.0 / 3.2) - 1.0) * 0.118)
     }
 
     fn goggles(p: Vec3) -> f32 {
         let (ahead, rim) = Helmet::glass(p);
-        let ring = (rim - 0.008).abs() - 0.019;
-        let frame = { let q = v(ring.max(0.0), ((ahead + 0.02).abs() - 0.034).max(0.0), 0.0); q.length() - 0.008 };
+        let ring = (rim - 0.004).abs() - 0.013;
+        let frame = { let q = v(ring.max(0.0), ((ahead + 0.022).abs() - 0.03).max(0.0), 0.0); q.length() - 0.007 };
         // the wings that hold the strap
-        let wing = brick(v(p.x.abs() - 0.315, p.y - EYES.y, p.z + 0.235), v(0.035, 0.062, 0.075), 0.02);
+        let wing = brick(v(p.x.abs() - 0.318, p.y - EYES.y, p.z + 0.235), v(0.03, 0.05, 0.075), 0.015);
         // foam between it and the face, which is all there is to see in there
         meet(frame.min(wing).min((rim - 0.06).max((ahead + 0.12).abs() - 0.025)), p.z + 0.06, 0.02)
     }
@@ -513,9 +543,9 @@ impl Helmet {
     }
 
     fn strap(&self, p: Vec3) -> f32 {
-        let d = join(Helmet::egg(p), self.chin.by(p).far, 0.1) - 0.016 * step(-0.012, 0.012, Helmet::sweep(p)) * step(0.05, 0.12, p.x.abs());
+        let d = join(Helmet::egg(p), self.chin.by(p).far, 0.1) - 0.02 * step(-0.012, 0.012, Helmet::sweep(p)) * step(0.05, 0.12, p.x.abs());
         let y = p.y - EYES.y + 0.04 * step(-0.2, 0.4, p.z);
-        meet(meet(d - 0.022, y.abs() - 0.058, 0.016), (-0.27 - p.z).max(-0.012 - d), 0.01)
+        meet(meet(d - 0.016, y.abs() - 0.05, 0.012), (-0.27 - p.z).max(-0.012 - d), 0.01)
     }
 
     fn solid(&self, stuff: Stuff, p: Vec3) -> f32 {
@@ -533,16 +563,16 @@ impl Helmet {
         let s = Helmet::sweep(p);
         match stuff {
             Stuff::Shell => {
-                let main = (s * 0.8).min((q.x - 0.09) * 0.8);
-                let low = (0.27 + 0.12 * p.z - p.y) * 0.8;
+                let main = (s * 0.8).min((q.x - 0.1 - 0.03 * step(0.0, 0.4, p.z)) * 0.8);
+                let low = Helmet::jaw(p) * 0.9;
                 // dark inside, in the vents and behind the mouth
                 let egg = join(Helmet::egg(p), self.chin.by(p).far, 0.1);
                 let dark = -0.026 - egg;
-                let line = 0.022 - (s + 0.09).abs() * 0.8;
+                let line = (0.013 - (s + 0.065).abs() * 0.8).max(0.012 - (Helmet::jaw(p) + 0.045).abs() * 0.9);
                 let print = [0.5 - (p.z - 0.17) * p.x.signum() / 0.36, (0.36 - p.y) / 0.2 + 0.5];
                 ([main, low, dark, line], if q.x > 0.2 { print } else { [-9.0, -9.0] }, 1.0, 0.0)
             }
-            Stuff::Peak => ([(0.1 + 0.05 * (-0.22 - p.z) / 0.62 - q.x) * 0.9, 0.18 - (p.z + 0.9).abs(), -1.0, -1.0], [-9.0, -9.0], 1.0, 0.0),
+            Stuff::Peak => ([(q.x - 0.15 - 0.03 * (-0.16 - p.z) / 0.74).min(p.z + 0.74 - 0.5 * q.x), -1.0, -1.0, 0.01 - (q.x - 0.13 - 0.03 * (-0.16 - p.z) / 0.74).abs()], [-9.0, -9.0], 1.0, 0.0),
             Stuff::Strap => ([0.018 - (p.y - EYES.y + 0.04 * step(-0.2, 0.4, p.z)).abs(), -1.0, -1.0, -1.0], [-9.0, -9.0], 1.0, 0.0),
             Stuff::Goggles => ([-0.09 - Helmet::glass(p).0, -1.0, -1.0, -1.0], [-9.0, -9.0], 1.0, 0.0),
             _ => ([-1.0; 4], [-9.0, -9.0], 1.0, 0.0),
@@ -574,12 +604,47 @@ fn piece(stuff: Stuff, solid: impl Fn(Vec3) -> f32 + Sync, (low, high): (Vec3, V
     Piece { stuff, points, index }
 }
 
+/// Lets a garment fall over the body.
+fn dressed(b: &Body, mut g: Piece, solid: impl Fn(Vec3) -> f32 + Sync) -> Piece {
+    // without the creases that come from how the shapes were put together
+    let first: Vec<Vec3> = g.points.iter().map(|p| p.at).collect();
+    let at: Vec<Vec3> = soften(&first, &g.index, 5, 0.6);
+    let worn: Vec<_> = at.par_iter().map(|p| b.worn(g.stuff, *p)).collect();
+    let at: Vec<Vec3> = at.iter().zip(&first).zip(&worn).map(|((a, f), w)| if w.1 { a.lerp(*f, 0.7) } else { *a }).collect();
+    let fixed: Vec<bool> = worn.iter().map(|w| w.1).collect();
+    // it is cut longer than the body, as one has to bend in it
+    let long = |i: usize, k: usize| {
+        let (a, c, far) = (&worn[i], &worn[k], at[i].distance(at[k]));
+        let [trunk, limb] = [0, 1].map(|n| ((a.2[n] - c.2[n]) * v(1.0, [1.28, 1.2][n], 1.0)).length());
+        let share = (a.3 + c.3) / 2.0;
+        (trunk + (limb - trunk) * share).clamp(far * 0.95, far * 1.4)
+    };
+    let flesh = |p: Vec3| { let d = solid(p); if d > 0.05 { d } else { d + b.worn(g.stuff, p).0 } };
+    let sheet = Sheet { at: &at, index: &g.index, fixed: &fixed };
+    let x = drape(&sheet, &long, &flesh, v(0.0, -0.0002, 0.00012), 0.0002, 260);
+    let mut x = soften(&x, &g.index, 1, 0.35);
+    for (x, (at, f)) in x.iter_mut().zip(at.iter().zip(&fixed)) { if *f { *x = *at; } }
+    let out = faces(&x, &g.index);
+    // it is darker down in the folds
+    let level = soften(&x, &g.index, 14, 0.7);
+    // the design runs straight across the folds
+    let design: Vec<_> = level.par_iter().map(|p| b.sewn(g.stuff, *p)).collect();
+    for (k, p) in g.points.iter_mut().enumerate() {
+        (p.panels, p.print, p.face, p.loose) = design[k];
+        let deep = (level[k] - x[k]).dot(out[k]);
+        p.open = (p.open * (1.0 - deep * 22.0)).clamp(0.12, 1.0);
+        (p.at, p.out) = (x[k], out[k]);
+    }
+    g
+}
+
 fn round(at: Vec3, by: f32) -> (Vec3, Vec3) {
     (at - Vec3::splat(by), at + Vec3::splat(by))
 }
 
-fn make() -> Vec<Piece> {
-    let (b, h) = (Body::new(), Helmet::new());
+/// All of it anew. It takes a while: `examples/sew.rs` does it and keeps it for the game.
+pub fn make(who: Who) -> Vec<Piece> {
+    let (b, h) = (Body::new(who), Helmet::new());
     let (low, high) = {
         let all = b.at.iter().map(|a| a.translation.as_vec3());
         let (l, h) = all.fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
@@ -589,20 +654,15 @@ fn make() -> Vec<Piece> {
     let foot = b.at[FOOT + 1].translation.as_vec3();
     let ends = (foot - v(0.4, 0.45, 1.0), foot + v(0.45, 1.35, 0.55));
     let knee = b.leg.joint;
-    let body = |s: Stuff| (move |p: Vec3| b_held(s, p), move |p: Vec3| b_sewn(s, p));
-    // so that each piece can be made by itself
-    static BODY: OnceLock<Body> = OnceLock::new();
-    let own = BODY.get_or_init(|| b);
-    fn b_held(s: Stuff, p: Vec3) -> [f32; BONES] { BODY.get().unwrap().held(s, p) }
-    fn b_sewn(s: Stuff, p: Vec3) -> ([f32; 4], [f32; 2], f32, f32) { BODY.get().unwrap().sewn(s, p) }
+    let own = &b;
     let head = |_: Vec3| { let mut to = [0.0; BONES]; to[HEAD] = 1.0; to };
-    let all = [Stuff::Jersey, Stuff::Pants, Stuff::Boots, Stuff::Gloves, Stuff::Neck, Stuff::Shell, Stuff::Peak, Stuff::Goggles, Stuff::Lens, Stuff::Strap];
-    all.into_par_iter().map(|s| {
-        let (held, sewn) = body(s);
+    STUFF.into_par_iter().map(|s| {
+        let held = move |p: Vec3| own.held(s, p);
+        let sewn = move |p: Vec3| own.sewn(s, p);
         match s {
             // the jersey goes into the pants, and the pants into the boots
-            Stuff::Jersey => piece(s, |p| own.jersey(p), (v(low.x, low.y + 1.0, low.z), high), 0.028, &held, &sewn),
-            Stuff::Pants => piece(s, |p| own.pants(p), mirrored((v(0.0, foot.y + 0.15, knee.z - 0.6), v(knee.x + 0.6, own.spine[2].at.y + 0.5, own.spine[0].at.z + 0.8))), 0.028, &held, &sewn),
+            Stuff::Jersey => dressed(own, piece(s, |p| own.jersey(p), (v(low.x, low.y + 1.0, low.z), high), 0.025, &held, &sewn), |p| own.jersey(p)),
+            Stuff::Pants => dressed(own, piece(s, |p| own.pants(p), mirrored((v(0.0, foot.y + 0.15, knee.z - 0.6), v(knee.x + 0.6, own.spine[2].at.y + 0.5, own.spine[0].at.z + 0.8))), 0.026, &held, &sewn), |p| own.pants(p)),
             Stuff::Boots => piece(s, |p| own.boots(p), mirrored(ends), 0.0195, &held, &sewn),
             Stuff::Gloves => { let w = own.arm.end; piece(s, |p| own.gloves(p), mirrored((w - v(0.45, 0.6, 0.75), w + v(0.45, 0.55, 0.55))), 0.0145, &held, &sewn) }
             Stuff::Neck => {
@@ -617,10 +677,91 @@ fn make() -> Vec<Piece> {
     }).collect()
 }
 
-/// All of it, made once. The helmet's pieces are about the point of the head, the others where the body rests.
-pub fn figure() -> &'static [Piece] {
-    static ALL: OnceLock<Vec<Piece>> = OnceLock::new();
-    ALL.get_or_init(make)
+/// What it was made from: anything that changes how the figure comes out changes this.
+pub fn stamp() -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    let mut add = |b: u8| h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    for text in [include_str!("figure.rs"), include_str!("sculpt.rs"), include_str!("cloth.rs"), include_str!("rig.rs")] { text.bytes().filter(|b| *b != b'\r').for_each(&mut add); }
+    for who in [Who::Man, Who::Woman] { for b in rest(who) { for v in b.translation.to_array() { ((v * 200.0).round() as i32).to_le_bytes().into_iter().for_each(&mut add); } } }
+    h
+}
+
+/// Small enough to keep: each number of every point after the other, as two bytes.
+pub fn pack(all: &[Piece]) -> Vec<u8> {
+    let mut out = vec![];
+    out.extend(stamp().to_le_bytes());
+    out.extend((all.len() as u32).to_le_bytes());
+    for p in all {
+        out.push(p.stuff as u8);
+        out.extend((p.points.len() as u32).to_le_bytes());
+        out.extend((p.index.len() as u32).to_le_bytes());
+        for (k, by) in SCALES.iter().enumerate() {
+            let mut last = 0i16;
+            for q in &p.points {
+                let now = (numbers(q)[k] * by).round().clamp(-32767.0, 32767.0) as i16;
+                out.extend(now.wrapping_sub(last).to_le_bytes());
+                last = now;
+            }
+        }
+        for k in 0..4 { out.extend(p.points.iter().map(|q| q.bones[k])); }
+        for k in 0..4 { out.extend(p.points.iter().map(|q| (q.shares[k] * 255.0).round() as u8)); }
+        let mut last = 0u32;
+        for i in &p.index { out.extend(i.wrapping_sub(last).to_le_bytes()); last = *i; }
+    }
+    let mut z = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::best());
+    std::io::Write::write_all(&mut z, &out).unwrap();
+    z.finish().unwrap()
+}
+
+const SCALES: [f32; 15] = [6000.0, 6000.0, 6000.0, 32000.0, 32000.0, 32000.0, 32000.0, 8000.0, 8000.0, 8000.0, 8000.0, 3000.0, 3000.0, 8000.0, 32000.0];
+
+fn numbers(p: &Point) -> [f32; 15] {
+    let (a, o, l) = (p.at, p.out, p.panels);
+    [a.x, a.y, a.z, o.x, o.y, o.z, p.open, l[0], l[1], l[2], l[3], p.print[0], p.print[1], p.face, p.loose]
+}
+
+/// What was packed, and what it was made from.
+pub fn unpack(z: &[u8]) -> Option<(u64, Vec<Piece>)> {
+    let mut all = vec![];
+    std::io::Read::read_to_end(&mut flate2::read::ZlibDecoder::new(z), &mut all).ok()?;
+    let mut rest = &all[..];
+    let mut take = |n: usize| { let (a, b) = rest.split_at_checked(n)?; rest = b; Some(a) };
+    let long = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
+    let stamp = u64::from_le_bytes(take(8)?.try_into().ok()?);
+    let count = long(take(4)?);
+    let mut out = vec![];
+    for _ in 0..count {
+        let stuff = *STUFF.get(take(1)?[0] as usize)?;
+        let (n, corners) = (long(take(4)?) as usize, long(take(4)?) as usize);
+        let mut some = vec![[0f32; 15]; n];
+        for (k, by) in SCALES.iter().enumerate() {
+            let mut last = 0i16;
+            for (q, b) in some.iter_mut().zip(take(n * 2)?.chunks_exact(2)) {
+                last = last.wrapping_add(i16::from_le_bytes([b[0], b[1]]));
+                q[k] = last as f32 / by;
+            }
+        }
+        let (bones, shares) = (take(n * 4)?, take(n * 4)?);
+        let points = some.iter().enumerate().map(|(i, q)| {
+            let shares: [f32; 4] = std::array::from_fn(|k| shares[k * n + i] as f32);
+            let sum: f32 = shares.iter().sum::<f32>().max(1.0);
+            Point { at: v(q[0], q[1], q[2]), out: v(q[3], q[4], q[5]).normalize_or(Vec3::Y), open: q[6].clamp(0.0, 1.0), panels: [q[7], q[8], q[9], q[10]], print: [q[11], q[12]], face: q[13], loose: q[14],
+                bones: std::array::from_fn(|k| bones[k * n + i]), shares: shares.map(|s| s / sum) }
+        }).collect();
+        let mut last = 0u32;
+        let index: Vec<u32> = take(corners * 4)?.chunks_exact(4).map(|b| { last = last.wrapping_add(long(b)); last }).collect();
+        if index.iter().any(|i| *i as usize >= n) { return None; }
+        out.push(Piece { stuff, points, index });
+    }
+    Some((stamp, out))
+}
+
+const MADE: [&[u8]; 2] = [include_bytes!("man.bin"), include_bytes!("woman.bin")];
+
+/// Rider and gear, read once. The helmet's pieces are about the point of the head, the others where the body rests.
+pub fn figure(who: Who) -> &'static [Piece] {
+    static ALL: [OnceLock<Vec<Piece>>; 2] = [const { OnceLock::new() }; 2];
+    ALL[who as usize].get_or_init(|| unpack(MADE[who as usize]).map(|f| f.1).unwrap_or_default())
 }
 
 const _: (f64, f64, f64) = (LOWER_ARM, LOWER_LEG, UPPER_LEG);

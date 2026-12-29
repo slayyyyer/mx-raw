@@ -8,7 +8,9 @@ use crate::config::Config;
 use crate::figure::Stuff;
 use crate::files::Files;
 use crate::jm::{self, Corner, Mesh};
-use crate::kit::{kit, prints, Kit};
+use crate::hair::Style;
+use crate::kit::{hair, kit, prints, Kit};
+use crate::rig::Who;
 use crate::pose::{self, bone};
 use crate::track::{decode, premultiplied, reduce, Pic};
 
@@ -34,7 +36,7 @@ pub struct Look {
     pub pieces: Vec<Piece>,
     pub pics: Vec<Pic>,
     pub missing: Vec<String>, // what the config names and cannot be shown
-    pub own: Option<(&'static Kit, Pic)>, // the game's own rider and its prints, instead of the simulator's
+    pub own: Option<Own>, // the game's own rider, instead of the simulator's
 }
 
 const MOST: u32 = 4096; // pixels a side
@@ -175,6 +177,24 @@ pub fn number(digits: &RgbaImage, n: u32) -> Pic {
     Pic { w: SIDE, h: SIDE, px: out.into_raw() }
 }
 
+/// One of the game's own riders.
+pub struct Own {
+    pub who: Who,
+    pub kit: &'static Kit,
+    pub prints: Pic,
+    pub hair: Option<(Style, f64, [u8; 3])>, // how long, feet, and its colour
+}
+
+impl Own {
+    fn of(c: &Config) -> Option<Own> {
+        let who = match c.text("rider_model") { "Simulator" => return None, "Woman" => Who::Woman, _ => Who::Man };
+        let kit = kit(c.text("kit"));
+        let style = match c.text("hair") { "Usual" if who == Who::Woman => Some(Style::Ponytail), name => Style::named(name) };
+        let hair = style.map(|s| (s, 0.7 + 0.015 * c.num("hair_length").clamp(0.0, 100.0), hair(c.text("hair_colour"), kit)));
+        Some(Own { who, kit, prints: prints(c.num("number").max(0.0) as u32), hair })
+    }
+}
+
 impl Look {
     pub fn load(f: &Files, c: &Config) -> Look {
         let mut out = Look::default();
@@ -192,7 +212,8 @@ impl Look {
             ("Helmet", "head_texture", "rider_head".into(), vec![(Part::Head, "rider_head".into())]),
             ("Wheels", "wheel_texture", "wheels".into(), vec![rigid(FRONT, "front_wheel"), rigid(REAR, "rear_wheel")]),
         ];
-        let own = c.text("rider_model") != "Simulator";
+        out.own = Own::of(c);
+        let own = out.own.is_some();
         for (label, key, base, parts) in sets {
             if own && matches!(parts[0].0, Part::Body | Part::Head) { continue; }
             let look = c.text(key).trim();
@@ -237,7 +258,6 @@ impl Look {
             }
         }
         let n = c.num("number").max(0.0) as u32;
-        out.own = own.then(|| (kit(c.text("kit")), prints(n)));
         let digits = f.read("numbers.png").and_then(|d| decode(&d, "numbers.png"));
         out.pics.push(digits.map_or(Pic::dot([0; 4]), |d| number(&d.into_rgba8(), n)));
         for (part, name) in [rigid(UPPER, &of("front_plate")), rigid(FRAME, &of("side_plates")), (Part::Back, "rider_plate".into())] {

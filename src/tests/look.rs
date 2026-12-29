@@ -257,11 +257,31 @@ fn recordings_name_what_is_worn_as_the_simulator_does() {
 }
 
 #[test]
+fn rider_and_hair_are_as_the_settings_say() {
+    let own = |text: &str| Own::of(&Config::parse(text.as_bytes())).unwrap();
+    assert!(own("").who == Who::Man && own("").hair.is_none());
+    let her = own("rider_model=Woman\n");
+    assert!(her.who == Who::Woman && her.hair.unwrap().0 == Style::Ponytail, "hers shows unless it is not to");
+    assert!(own("rider_model=Woman\nhair=None\n").hair.is_none());
+    assert_eq!(own("rider_model=MX Raw\nhair=Two braids\n").hair.unwrap().0, Style::Braids);
+    let long = |n: u32| own(&format!("hair=Loose\nhair_length={n}\n")).hair.unwrap().1;
+    assert!(long(0) < 0.8 && long(100) > 2.0 && long(900) == long(100));
+    let colour = |c: &str| own(&format!("hair=Braid\nkit=Blue\nhair_colour={c}\n")).hair.unwrap().2;
+    assert!(colour("Blonde") != colour("Black") && colour("As the gear")[2] > 200);
+    // everything that can be chosen is something
+    for key in ["hair", "hair_colour", "kit"] {
+        let Some(crate::config::Kind::Choice(of)) = crate::config::KEYS.iter().find(|k| k.name == key).map(|k| k.kind) else { panic!("{key}") };
+        let mut seen = vec![];
+        for o in of { let w = own(&format!("{key}={o}\nhair_length=50\n{}", if key == "hair" { "" } else { "hair=Loose\n" })); let it = (w.hair, w.kit.name); assert!(!seen.contains(&it) || *o == "None", "{key} {o}"); seen.push(it); }
+    }
+}
+
+#[test]
 fn the_games_own_rider_wears_none_of_the_simulators_gear() {
     let t = Tmp::stock("own");
     let l = Look::load(&t.open(), &Config::parse(b"bike=rm250\nkit=Blue\nnumber=12\nrider_texture=Nowhere\n"));
     assert!(l.pieces.iter().all(|p| matches!(p.part, Part::Rigid(_))));
-    assert_eq!(l.own.as_ref().unwrap().0.name, "Blue");
+    assert_eq!(l.own.as_ref().unwrap().kit.name, "Blue");
     assert!(l.missing.is_empty(), "gear that is not worn is not missed: {:?}", l.missing);
     assert!(Look::load(&t.open(), &Config::parse(b"bike=rm250\nrider_model=Simulator\n")).own.is_none());
 }

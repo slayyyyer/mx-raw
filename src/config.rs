@@ -76,8 +76,11 @@ pub const KEYS: &[Key] = &[
     // these are not the simulator's; setups begin after them
     key("motion_blur", "0", num(0.0, 100.0, 10.0), View, "Motion blur", "How much the ground smears as it rushes past. You and your bike stay sharp. 0 is none."),
     key("rider_help", "0", num(0.0, 100.0, 5.0), Help, "Rider help", "At 20 the bike is yours, and the rider catches it before most falls. Higher, they also steer, balance and straighten it for you. 0 is the simulator's way: all of that is up to you."),
-    key("rider_model", "MX Raw", Kind::Choice(&["MX Raw", "Simulator"]), Look, "Rider", "MX Raw is the game's own rider and gear. Simulator wears the gear and helmet picked below."),
+    key("rider_model", "Man", Kind::Choice(&["Man", "Woman", "Simulator"]), Look, "Rider", "Simulator is the simulator's rider in the gear and helmet picked below."),
     key("kit", "Pink", Kind::Choice(&["Pink", "Red", "Blue", "Orange", "Lime", "White"]), Look, "Colours", "Of the game's own gear."),
+    key("hair", "Usual", Kind::Choice(&["Usual", "None", "Ponytail", "Loose", "Braid", "Two braids"]), Look, "Hair", "What shows below the helmet. Usual is a ponytail for the woman and none for the man."),
+    key("hair_length", "60", num(0.0, 100.0, 5.0), Look, "Hair length", "From the shoulders to the waist."),
+    key("hair_colour", "Brown", Kind::Choice(&["Black", "Dark brown", "Brown", "Red", "Blonde", "Platinum", "Pink", "Purple", "Blue", "As the gear"]), Look, "Hair colour", ""),
     key("bike", "yz125", Kind::Text, Look, "Bike", ""),
     key("name", "", Kind::Text, Look, "Name", ""),
     key("number", "1", whole(0.0, 999.0), Look, "Number", ""),

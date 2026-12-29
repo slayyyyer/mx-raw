@@ -32,8 +32,20 @@ pub const UPPER_LEG: f64 = 1.42;
 pub const LOWER_LEG: f64 = 1.36;
 pub const ANKLE: DVec3 = DVec3::new(0.0, 0.31, 0.17); // from where the sole stands on the peg, along the boot
 pub const SEAT: f64 = 1.6; // how high the hips are above the middle of the bike when sitting
-const SHOULDER: f64 = 0.57; // from the middle
-const HIP: f64 = 0.29;
+
+/// Whose body it is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Who {
+    Man,
+    Woman,
+}
+
+impl Who {
+    /// How far shoulders and hips are from the middle.
+    fn wide(self) -> (f64, f64) {
+        match self { Who::Man => (0.57, 0.29), Who::Woman => (0.49, 0.30) }
+    }
+}
 
 fn smooth(x: f64) -> f64 {
     let x = x.clamp(0.0, 1.0);
@@ -52,7 +64,8 @@ fn mix(a: DMat3, b: DMat3, much: f64) -> DMat3 {
 }
 
 /// Where every bone is.
-pub fn joints(p: &Pose) -> [DAffine3; BONES] {
+pub fn joints(p: &Pose, who: Who) -> [DAffine3; BONES] {
+    let (wide, hips) = who.wide();
     let j = p.joints();
     let (bike, bars) = (p.parts[FRAME], p.parts[UPPER]);
     let sided = |v: DVec3, k: usize| v * DVec3::new([-1.0, 1.0][k], 1.0, 1.0);
@@ -90,7 +103,7 @@ pub fn joints(p: &Pose) -> [DAffine3; BONES] {
     let front = if front.dot(-body.z_axis) < 0.0 { -front } else { front };
     let base = high + up_chest * 0.15 + front * 0.03;
     let look = p.head.matrix3;
-    let head = DAffine3 { matrix3: look, translation: base + look.y_axis * 0.12 - look.z_axis * 0.07 };
+    let head = DAffine3 { matrix3: look, translation: base + look.y_axis * 0.08 - look.z_axis * 0.07 };
     let neck = bone(base, head.transform_point3(DVec3::new(0.0, 0.3, 0.05)) - base, right + look.x_axis);
 
     let mut out = [DAffine3::IDENTITY; BONES];
@@ -98,13 +111,13 @@ pub fn joints(p: &Pose) -> [DAffine3; BONES] {
     for k in 0..2 {
         let side = [-1.0, 1.0][k];
         let (elbow, hand) = (j[5 + k], j[7 + k]);
-        let shoulder = high + right * side * SHOULDER;
+        let shoulder = high + right * side * wide;
         let axis = (bars.matrix3 * sided(DVec3::new(0.98, 0.02, 0.19), k)).normalize() * side; // of the grip, to the right
         let flat = |v: DVec3| (v - axis * v.dot(axis)).normalize_or(axis.any_orthonormal_vector());
         // the wrist is behind and above the grip, more toward where the arm comes from
         let back = flat(flat(bars.matrix3 * DVec3::new(0.0, 0.42, 0.9)) + 0.55 * flat(shoulder + up * 0.1 - grips[k]));
         let wrist = hand.lerp(grips[k] + back * PALM, holds[k]);
-        let (elbow, wrist, h) = bend(shoulder, wrist, (UPPER_ARM, LOWER_ARM), elbow - (shoulder + hand) / 2.0 - up * 0.3);
+        let (elbow, wrist, h) = bend(shoulder, wrist, (UPPER_ARM, LOWER_ARM), elbow - (shoulder + hand) / 2.0 - up * 0.5);
         out[ARM + k] = bone(shoulder, elbow - shoulder, h * -side);
         out[FOREARM + k] = bone(elbow, wrist - elbow, h * -side);
         let free = bone(wrist, wrist - elbow, h * -side).matrix3;
@@ -112,7 +125,7 @@ pub fn joints(p: &Pose) -> [DAffine3; BONES] {
         out[HAND + k] = DAffine3 { matrix3: mix(free, held, holds[k]), translation: wrist };
 
         let (knee, sole) = (j[9 + k], j[11 + k]);
-        let hip = low + right * side * HIP;
+        let hip = low + right * side * hips;
         let shin = (knee - sole).normalize_or(up);
         let free = bone(sole, shin, right).matrix3;
         let level = bike.matrix3 * DMat3::from_quat(DQuat::from_rotation_y(-side * 0.12) * DQuat::from_rotation_x(0.05));
@@ -131,15 +144,15 @@ pub fn rest_pose() -> Pose {
     Pose::of(&s, &Limbs::default(), 30.0, &|_, _| -PI)
 }
 
-pub fn rest() -> &'static [DAffine3; BONES] {
-    static REST: OnceLock<[DAffine3; BONES]> = OnceLock::new();
-    REST.get_or_init(|| joints(&rest_pose()))
+pub fn rest(who: Who) -> &'static [DAffine3; BONES] {
+    static REST: [OnceLock<[DAffine3; BONES]>; 2] = [const { OnceLock::new() }; 2];
+    REST[who as usize].get_or_init(|| joints(&rest_pose(), who))
 }
 
 /// What brings each part of the figure from where it was made to where it is.
-pub fn moves(p: &Pose) -> [DAffine3; BONES] {
-    let now = joints(p);
-    std::array::from_fn(|k| now[k] * rest()[k].inverse())
+pub fn moves(p: &Pose, who: Who) -> [DAffine3; BONES] {
+    let now = joints(p, who);
+    std::array::from_fn(|k| now[k] * rest(who)[k].inverse())
 }
 
 #[cfg(test)]

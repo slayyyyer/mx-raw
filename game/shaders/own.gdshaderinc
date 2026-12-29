@@ -9,6 +9,8 @@ uniform vec3 panel2;
 uniform vec3 panel3;
 uniform vec3 line;   // along the edge of the first panel, twice `thread` wide
 uniform float thread = 0.0;
+uniform float fade = 0.0; // over how many feet the first panel breaks up into stripes
+uniform float tone = 0.0; // how strong the pattern in the cloth is
 uniform vec3 ink;
 uniform vec3 ink_edge;
 uniform vec4 front = vec4(0.0); // where in the prints the one on the front is, and the one on the back
@@ -57,7 +59,23 @@ void fragment() {
 	vec3 flat_way = normalize(cross(dFdx(made.xyz), dFdy(made.xyz)));
 	vec3 c = mix(base, panel3, on(inside.w));
 	c = mix(c, panel0, on(inside.x));
+	if (fade > 0.0) {
+		float d = -inside.x;
+		float each = d / 0.045;
+		float wide = max(fwidth(each), 0.001);
+		float t = fract(each);
+		float stripe = smoothstep(-0.5, 0.5, (min(t, 1.0) - clamp(d / fade, 0.0, 1.0)) / wide);
+		stripe = mix(stripe, 1.0 - clamp(d / fade, 0.0, 1.0), smoothstep(0.5, 1.2, wide)); // from afar they run together
+		c = mix(c, panel0, stripe * step(0.0, d) * step(d, fade));
+	}
 	if (thread > 0.0) { c = mix(c, line, on(thread - abs(inside.x))); }
+	if (tone > 0.0) {
+		// chevrons a little lighter than the cloth
+		float each = (abs(made.x) * 0.9 + made.y + made.z * 0.45) / 0.075;
+		float wide = max(fwidth(each), 0.001);
+		float band = smoothstep(-0.5, 0.5, (0.25 - abs(fract(each) - 0.5)) / wide);
+		c *= 1.0 + tone * (mix(band, 0.5, smoothstep(0.4, 1.0, wide)) - 0.5);
+	}
 	c = mix(c, panel1, on(inside.y));
 	c = mix(c, panel2, on(inside.z));
 	vec4 cell = UV2.x > 0.0 ? front : back;
@@ -71,12 +89,9 @@ void fragment() {
 	float hard = rough;
 	SPECULAR = 0.5 - 0.25 * cloth;
 	if (cloth > 0.0) {
-		// a weave that is seen from near, and creases
-		vec4 f = three(made.xyz * 1.3, flat_way);
+		// a weave that is seen from near; the folds are in the shape
 		vec4 g = three(made.xyz * 9.0, flat_way);
-		vec3 bump = vec3(f.r - 0.5, f.g - 0.5, 0.0) * 0.5 + vec3(g.r - 0.5, g.g - 0.5, 0.0) * 0.35;
-		NORMAL = normalize(NORMAL + bump * cloth);
-		seen *= 0.9 + 0.2 * f.a;
+		NORMAL = normalize(NORMAL + vec3(g.r - 0.5, g.g - 0.5, 0.0) * 0.22 * cloth);
 		RIM = 0.12 * cloth;
 		RIM_TINT = 0.5;
 	}

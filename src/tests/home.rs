@@ -50,6 +50,15 @@ fn it_starts_from_the_simulators_settings_and_keeps_its_own_beside_them() {
 }
 
 #[test]
+fn the_rider_of_the_first_days_is_still_the_same() {
+    let t = Tmp::new("raw");
+    std::fs::write(t.sim("config"), b"name=x\n").unwrap();
+    std::fs::create_dir_all(t.0.join("saved")).unwrap();
+    std::fs::write(t.0.join("saved/config"), b"rider_model=MX Raw\n").unwrap();
+    assert_eq!(t.home().config().text("rider_model"), "Man");
+}
+
+#[test]
 fn without_any_settings_the_usual_ones_hold() {
     let t = Tmp::new("none");
     assert_eq!((t.home().config().num("fov"), t.home().config().text("bike")), (90.0, "yz125"));

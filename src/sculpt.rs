@@ -56,6 +56,7 @@ pub struct Tube {
     pub rings: Vec<Ring>,
     ways: Vec<Vec3>, // along it, at each ring
     balls: Vec<(Vec3, f32)>, // around each part between two
+    long: Vec<f32>, // how far along each ring is, feet
     square: f32, // 2 is round, more is nearer to a box
 }
 
@@ -73,7 +74,9 @@ impl Tube {
         let last = rings.len() - 1;
         let ways = (0..=last).map(|k| { let w = rings[k].right.cross(rings[k].ahead); if w.dot(rings[(k + 1).min(last)].at - rings[k.max(1) - 1].at) < 0.0 { -w } else { w } }).collect();
         let balls = rings.windows(2).map(|w| ((w[0].at + w[1].at) / 2.0, w[0].at.distance(w[1].at) / 2.0 + w[0].wide.max(w[1].wide).max_element() * 1.2)).collect();
-        Tube { rings, ways, balls, square }
+        let mut long = vec![0.0];
+        for w in rings.windows(2) { long.push(long[long.len() - 1] + w[0].at.distance(w[1].at)); }
+        Tube { rings, ways, balls, long, square }
     }
 
     /// Through a few rings, with softly rounded sides and `n` rings between two of them.
@@ -93,6 +96,14 @@ impl Tube {
         }
         rings.push(some[some.len() - 1]);
         Tube::of(rings, square)
+    }
+
+    /// Where that would be if the tube were straight: to the right, along and ahead, feet.
+    pub fn straight(&self, b: &By) -> Vec3 {
+        let k = (b.ring as usize).min(self.rings.len() - 2);
+        let t = b.ring - k as f32;
+        let wide = self.rings[k].wide.lerp(self.rings[k + 1].wide, t);
+        Vec3::new(b.right * wide.x, self.long[k] + (self.long[k + 1] - self.long[k]) * t, b.ahead * if b.ahead > 0.0 { wide.y } else { wide.z })
     }
 
     pub fn by(&self, p: Vec3) -> By {

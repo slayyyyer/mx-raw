@@ -1,6 +1,7 @@
 //! MX Raw: a motocross game that reads MX Simulator's own files.
 pub mod bike;
 pub mod bind;
+pub mod cloth;
 pub mod config;
 pub mod crash;
 pub mod demo;
@@ -12,6 +13,7 @@ pub mod files;
 pub mod gates;
 pub mod ghost;
 pub mod glare;
+pub mod hair;
 pub mod hands;
 pub mod home;
 pub mod jm;

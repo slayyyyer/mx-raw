@@ -248,8 +248,23 @@ fn a_bike_is_chosen_from_a_list() {
 }
 
 #[test]
+fn a_long_row_of_choices_is_gone_through_one_by_one() {
+    let mut d = Desk::new(Leaf::Page(Page::Look));
+    let first = d.config.text("hair_colour").to_string();
+    assert_eq!(d.click(d.at(("next", "hair_colour"))), [Ask::Changed("hair_colour")]);
+    let next = d.config.text("hair_colour").to_string();
+    assert_ne!(first, next);
+    d.click(d.at(("last", "hair_colour")));
+    assert_eq!(d.config.text("hair_colour"), first);
+    // round and round
+    let of = crate::kit::HAIR.len() + 1;
+    for _ in 0..of { d.click(d.at(("next", "hair_colour"))); }
+    assert_eq!(d.config.text("hair_colour"), first);
+}
+
+#[test]
 fn choosing_the_simulators_gear_also_puts_it_on() {
-    for (key, worn) in [("rider_texture", "Simulator"), ("head_texture", "Simulator"), ("wheel_texture", "MX Raw")] {
+    for (key, worn) in [("rider_texture", "Simulator"), ("head_texture", "Simulator"), ("wheel_texture", "Man")] {
         let mut d = Desk::new(Leaf::Page(Page::Look));
         d.click(d.at(("set", key)));
         d.does(vec![Event::Text("st".into())]);

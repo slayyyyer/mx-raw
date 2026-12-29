@@ -290,7 +290,7 @@ impl MxRaw {
         self.changed = now;
         if let Some(s) = &mut self.scene { s.play.ride.tune(&self.config); }
         if key.is_none_or(|k| known(k).is_some_and(|k| k.kind == Kind::Control)) { self.hands = Hands::new(&self.config); }
-        if key.is_none_or(|k| ["bike", "number", "rider_model", "kit"].contains(&k) || k.ends_with("_texture")) { self.undressed = now; }
+        if key.is_none_or(|k| ["bike", "number", "rider_model", "kit", "hair", "hair_length", "hair_colour"].contains(&k) || k.ends_with("_texture")) { self.undressed = now; }
         if let (true, Some(home)) = (key.is_none_or(|k| k == "bike"), self.home.clone()) {
             let bike = self.config.text("bike").to_string();
             self.away(move || {

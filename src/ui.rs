@@ -248,6 +248,18 @@ fn row(ui: &mut Ui, m: &mut Menu, key: &crate::config::Key) -> (Rect, Keys) {
     (Rect::from_center_size(pos2((r.left() + left + r.right()) / 2.0, r.center().y), vec2(wide - left, 32.0)), keys)
 }
 
+/// One of more than fit beside each other: what is chosen, and to the ones before and after it, round and round.
+fn turn(ui: &Ui, name: &'static str, r: Rect, of: &[&str], now: Option<usize>, keys: Keys) -> Option<usize> {
+    let r = Rect::from_min_max(pos2(r.left().max(r.right() - 230.0), r.top()), r.max);
+    let w = r.height();
+    let last = button(ui, Id::new(("last", name)), Rect::from_min_size(r.min, vec2(w, w)), "<", false, MOUSE);
+    let next = button(ui, Id::new(("next", name)), Rect::from_min_size(pos2(r.right() - w, r.top()), vec2(w, w)), ">", false, MOUSE);
+    let k = now.unwrap_or(0);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, of[k], font("bold", 15.0), INK);
+    let by = keys.0 + (next || keys.1) as i32 - last as i32;
+    (by != 0).then(|| (k as i32 + by).rem_euclid(of.len() as i32) as usize)
+}
+
 /// Buttons beside each other, one of them on. Gives another that was asked for.
 fn choose(ui: &Ui, name: &'static str, r: Rect, of: &[&str], now: Option<usize>, keys: Keys) -> Option<usize> {
     let mut x = r.right() - of.iter().map(|o| width(ui, o)).sum::<f32>() - 4.0 * (of.len() - 1) as f32;
@@ -448,7 +460,8 @@ fn settings(ui: &mut Ui, page: Page, m: &mut Menu, c: &mut Config, k: &Known, as
                     }
                 }
                 Kind::Choice(of) => {
-                    if let Some(i) = choose(ui, name, r, of, of.iter().position(|o| *o == was), keys) {
+                    let ask = if of.len() > 4 { turn } else { choose };
+                    if let Some(i) = ask(ui, name, r, of, of.iter().position(|o| *o == was), keys) {
                         c.set(name, of[i]);
                     }
                 }

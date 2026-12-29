@@ -109,7 +109,7 @@ pub struct Scene {
     paint: Paint,
     stands: Stands,
     suits: [Option<Suit>; 2],
-    shapes: Option<Shapes>,
+    shapes: Shapes,
     rider: Option<Rider>,
     rival: Option<Rider>,
     dirt: Dirt,
@@ -228,7 +228,7 @@ impl Scene {
         let (n, px) = lump();
         let roost = (Roost::new(), Dirt::new(&mut root, "dirt", &[texture(&image(n, n, Format::RGBA8, true, &chain(n, n, 4, px)))]));
         let blur = whole(&mut root, "blur");
-        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], shapes: None, rider: None, rival: None, dirt, glare, grass: None, without: without.into(), close: None };
+        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], shapes: Shapes::default(), rider: None, rival: None, dirt, glare, grass: None, without: without.into(), close: None };
         (s, l.looks)
     }
 
@@ -286,11 +286,11 @@ impl Scene {
             g.go(&mut self.root, at.eye, &|q| p.ride.ground.height(q.x, q.y));
         }
         self.stands.go(&self.track.props, p.clock, p.ride.gate, &p.ride.faces(&self.track.props));
-        if let Some(r) = &mut self.rider { r.go(&p.ride.pose(p.part()), p.inside(), c.on("hide_rider"), if p.still { 0.0 } else { p.ride.bike.go.length() }); }
+        if let Some(r) = &mut self.rider { r.go(&p.ride.pose(p.part()), p.inside(), c.on("hide_rider"), if p.still { 0.0 } else { p.ride.bike.go.length() }, if p.still { 0.0 } else { dt }, &|x, z| p.ride.ground.height(x, z)); }
         if let Some(r) = &mut self.rival {
             let there = p.rival(c);
             r.solid(there.as_ref().map_or(0.0, |r| r.2 as f32));
-            if let Some((_, pose, _)) = there { r.go(&pose, false, false, 0.0); }
+            if let Some((_, pose, _)) = there { r.go(&pose, false, false, 0.0, if p.still { 0.0 } else { dt }, &|x, z| p.ride.ground.height(x, z)); }
         }
         let b = &p.ride.bike;
         let here = DVec2::new(b.at.x, b.at.z);

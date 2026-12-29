@@ -42,6 +42,7 @@ fn helped(mut c: Config) -> Config {
     for (key, usual) in [("rider_help", "20"), ("motion_blur", "40")] {
         if !c.keys().any(|k| k == key) { c.set(key, usual); }
     }
+    if c.text("rider_model") == "MX Raw" { c.set("rider_model", "Man"); } // what he was called when he was the only one
     c
 }
 
