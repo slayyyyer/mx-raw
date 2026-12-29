@@ -3,7 +3,6 @@ use std::sync::mpsc::Receiver;
 
 use glam::{DMat3, DVec2, DVec3};
 use godot::classes::image::Format;
-use godot::classes::viewport::Msaa;
 use godot::classes::{Camera3D, DirectionalLight3D, MeshInstance3D, Node3D, QuadMesh, RenderingServer, ShaderMaterial, Texture2D, WorldEnvironment};
 use godot::prelude::*;
 use rayon::prelude::*;
@@ -120,6 +119,8 @@ pub struct Scene {
     was: Option<(DVec3, DMat3)>, // where the camera was, and its axes
     soil: Gd<Texture2D>,
     map: (usize, Vec<u8>), // the whole of it painted, small
+    tufts: f64, // how much of the grass stands
+    dusty: bool,
     mud: (f64, f64), // how dirty you are, and when that was
     shine: Shine,
     floor: [f32; 3], // the colour of the ground below, which changes little by little
@@ -189,7 +190,7 @@ fn middle(p: &Pic, part: f32) -> [f32; 3] {
 }
 
 /// Sun, sky and air as the track has them.
-fn light(node: &Gd<Node3D>, l: &mut Loaded, without: &str) -> Shine {
+fn light(node: &Gd<Node3D>, l: &mut Loaded) -> Shine {
     let [way, sun, shade] = l.track.sun;
     // in full sun and in the shade a white wall is as bright as in the simulator
     let bright: [f32; 3] = std::array::from_fn(|k| linear(shade[k] + sun[k]) - linear(shade[k]));
@@ -232,16 +233,12 @@ fn light(node: &Gd<Node3D>, l: &mut Loaded, without: &str) -> Shine {
         let p = p.unwrap_or(Pic::dot(BACKDROP));
         sky.set_shader_parameter(*n, &texture(&image(p.w as usize, p.h as usize, Format::RGBA8, false, &p.px)).to_variant());
     }
-    light.set_shadow(!left_out(without, "shadow"));
-    air.set_ssao_enabled(!left_out(without, "ssao"));
-    air.set_glow_enabled(!left_out(without, "glow"));
-    if left_out(without, "msaa") { node.get_viewport().unwrap().set_msaa_3d(Msaa::DISABLED); }
     shine
 }
 
 impl Scene {
     pub fn new(node: &mut Gd<Node3D>, mut l: Loaded, without: &str) -> (Scene, Looks) {
-        let shine = light(node, &mut l, without);
+        let shine = light(node, &mut l);
         let scenario = node.get_world_3d().unwrap().get_scenario();
         let mut root = Node3D::new_alloc();
         node.add_child(&root);
@@ -249,9 +246,6 @@ impl Scene {
         let soil = texture(&image(soil::SIDE, soil::SIDE, Format::RGBA8, true, &l.soil));
         ground.look.set_shader_parameter("soil", &soil.to_variant());
         ground.look.set_shader_parameter("soil_feet", &soil::FEET.to_variant());
-        for (what, k) in [("grain", "grain"), ("soil", "rough")] {
-            if left_out(without, what) { ground.look.set_shader_parameter(k, &0.0f32.to_variant()); }
-        }
         let show = |f: &[Full]| f.iter().map(Full::show).collect::<Vec<Gd<Texture2D>>>();
         let (bare, bits) = (&l.track.bare, show(&l.bits));
         let bare = texture(&image(bare.w as usize, bare.h as usize, Format::RGBA8, false, &bare.px));
@@ -265,8 +259,19 @@ impl Scene {
         let (n, px) = lump();
         let roost = (Roost::new(), Dirt::new(&mut root, "dirt", &[texture(&image(n, n, Format::RGBA8, true, &chain(n, n, 4, px)))]));
         let blur = whole(&mut root, "blur");
-        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), shine, floor: [0.45, 0.35, 0.27], track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], shapes: Shapes::default(), rider: None, rival: None, dirt, glare, grass: None, without: without.into(), close: None };
+        let s = Scene { roost, blur, was: None, dust, soil, map: (0, vec![]), mud: (0.0, 0.0), shine, floor: [0.45, 0.35, 0.27], track: l.track, play: l.play, painted: 0, root, ground, paint, stands, suits: [None, None], shapes: Shapes::default(), rider: None, rival: None, dirt, glare, grass: None, without: without.into(), close: None, tufts: 1.0, dusty: true };
         (s, l.looks)
+    }
+
+    /// Draws as finely as the settings say, with what their preset stands for.
+    pub fn draw(&mut self, c: &Config) {
+        for (what, key, usual) in [("grain", "grain", 0.35f32), ("soil", "rough", 1.0)] {
+            let on = c.on("dirt_detail") && !left_out(&self.without, what);
+            self.ground.look.set_shader_parameter(key, &(if on { usual } else { 0.0 }).to_variant());
+        }
+        self.tufts = if left_out(&self.without, "grass") { 0.0 } else { (c.num("grass_amount") / 100.0).clamp(0.0, 1.0) };
+        self.dusty = c.on("dust") && !left_out(&self.without, "dust");
+        if !self.dusty { self.dust.0 = Dust::new(); }
     }
 
     /// Dresses you, and the ghost if there is one.
@@ -292,7 +297,7 @@ impl Scene {
             if !some.is_empty() { self.floor = std::array::from_fn(|k| some.iter().map(|c| c[k]).sum::<f32>() / some.len() as f32); }
             let lit = Vector3::from_array(std::array::from_fn(|k| linear(self.floor[k]) * self.shine.down[k]));
             if let Some(mut m) = self.root.get_node_or_null("../Air").and_then(|n| n.cast::<WorldEnvironment>().get_environment()).and_then(|e| e.get_sky()).and_then(|s| s.get_material()).and_then(|m| m.try_cast::<ShaderMaterial>().ok()) { m.set_shader_parameter("ground", &lit.to_variant()); }
-            if !left_out(&self.without, "grass") { self.grass = Some(Grass::new(&i, self.track.world)); }
+            self.grass = Some(Grass::new(&i, self.track.world));
             i.generate_mipmaps();
             self.ground.look.set_shader_parameter("far", &texture(&i).to_variant());
         }
@@ -325,7 +330,7 @@ impl Scene {
         let look: DVec2 = ahead_of(&at);
         self.paint.follow(look, marks.into_iter().collect(), c.num("treadmark_limit").max(0.0) as usize, &mut self.ground.look);
         if let Some(g) = &mut self.grass {
-            g.go(&mut self.root, at.eye, &|q| p.ride.ground.height(q.x, q.y));
+            g.go(&mut self.root, at.eye, self.tufts, &|q| p.ride.ground.height(q.x, q.y));
         }
         self.stands.go(&self.track.props, p.clock, p.ride.gate, &p.ride.faces(&self.track.props));
         if let Some(r) = &mut self.rider { r.go(&p.ride.pose(p.part()), p.inside(), c.on("hide_rider"), if p.still { 0.0 } else { p.ride.bike.go.length() }, if p.still { 0.0 } else { dt }, &|x, z| p.ride.ground.height(x, z)); }
@@ -351,10 +356,8 @@ impl Scene {
             rs.global_shader_parameter_set("mud", &(self.mud.0 as f32).to_variant());
             rs.global_shader_parameter_set("mud_from", &v3(p.ride.pose(p.part()).parts[REAR].translation - DVec3::Y).to_variant());
         }
-        if !left_out(&self.without, "dust") {
-            self.dust.0.go(&p.ride, p.part(), under, if p.still { 0.0 } else { dt.min(0.1) });
-            self.dust.1.go(&[(0, self.dust.0.specks(at.eye))], &at);
-        }
+        if self.dusty { self.dust.0.go(&p.ride, p.part(), under, if p.still { 0.0 } else { dt.min(0.1) }); }
+        self.dust.1.go(&[(0, self.dust.0.specks(at.eye))], &at);
         self.dirt.go(&p.ride.spray.specks(p.part(), at.eye), &at);
         if !left_out(&self.without, "roost") && !p.still {
             let (r, much, dt) = (&p.ride, c.num("roost_density").clamp(0.0, 300.0) / 100.0, dt.min(0.1));

@@ -19,7 +19,13 @@ pub struct Grass {
     side: usize,
     paint: Vec<u8>,
     world: f64,
+    much: f64,
     cells: HashMap<IVec2, Option<(Gd<MultiMeshInstance3D>, i32)>>,
+}
+
+/// How far away the last of it stands, when so much of it does.
+fn reach(much: f64) -> f64 {
+    FAR * (0.5 + 0.5 * much)
 }
 
 /// How likely a tuft stands where the ground has this colour, and how tall it grows there.
@@ -60,7 +66,7 @@ impl Grass {
         let side = small.get_width().min(2048);
         small.resize(side, side);
         small.convert(godot::classes::image::Format::RGBA8);
-        Grass { tuft: tuft(), look: look("grass"), side: side as usize, paint: small.get_data().to_vec(), world, cells: HashMap::new() }
+        Grass { tuft: tuft(), look: look("grass"), side: side as usize, paint: small.get_data().to_vec(), world, much: 1.0, cells: HashMap::new() }
     }
 
     fn plant(&self, parent: &mut Gd<Node3D>, cell: IVec2, height: &dyn Fn(DVec2) -> f64) -> Option<(Gd<MultiMeshInstance3D>, i32)> {
@@ -97,16 +103,22 @@ impl Grass {
         Some((n, room.len() as i32))
     }
 
-    pub fn go(&mut self, parent: &mut Gd<Node3D>, eye: DVec3, height: &dyn Fn(DVec2) -> f64) {
+    /// `much` of it stands, from none at 0 to all at 1.
+    pub fn go(&mut self, parent: &mut Gd<Node3D>, eye: DVec3, much: f64, height: &dyn Fn(DVec2) -> f64) {
+        let far = reach(much);
+        if much != self.much {
+            self.much = much;
+            self.look.set_shader_parameter("reach", &(far as f32).to_variant());
+        }
         let e = DVec2::new(eye.x, eye.z);
         let away = |c: IVec2| ((c.as_dvec2() + 0.5) * CELL).distance(e);
         self.cells.retain(|c, n| {
-            let stays = away(*c) < FAR + 3.0 * CELL;
+            let stays = much > 0.0 && away(*c) < far + 3.0 * CELL;
             if let (false, Some((n, _))) = (stays, n) { n.queue_free(); }
             stays
         });
-        let (mid, some) = ((e / CELL).floor().as_ivec2(), (FAR / CELL).ceil() as i32 + 1);
-        let mut new: Vec<IVec2> = (-some..=some).flat_map(|y| (-some..=some).map(move |x| mid + IVec2::new(x, y))).filter(|c| away(*c) < FAR + CELL && !self.cells.contains_key(c)).collect();
+        let (mid, some) = ((e / CELL).floor().as_ivec2(), (far / CELL).ceil() as i32 + 1);
+        let mut new: Vec<IVec2> = (-some..=some).flat_map(|y| (-some..=some).map(move |x| mid + IVec2::new(x, y))).filter(|c| much > 0.0 && away(*c) < far + CELL && !self.cells.contains_key(c)).collect();
         new.sort_by(|a, b| away(*a).total_cmp(&away(*b)));
         let some = if self.cells.is_empty() { new.len() } else { AT_ONCE };
         for c in new.into_iter().take(some) {
@@ -115,7 +127,7 @@ impl Grass {
         }
         for (c, n) in &mut self.cells {
             let Some((n, all)) = n else { continue };
-            let share = 1.0 - 0.8 * ((away(*c) - 30.0) / (FAR - 30.0)).clamp(0.0, 1.0);
+            let share = much * (1.0 - 0.8 * ((away(*c) - 30.0) / (far - 30.0)).clamp(0.0, 1.0));
             n.get_multimesh().unwrap().set_visible_instance_count((*all as f64 * share) as i32);
         }
     }

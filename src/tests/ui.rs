@@ -176,7 +176,7 @@ fn a_value_outside_the_slider_stays_until_it_is_moved() {
 
 #[test]
 fn rows_lie_one_below_the_other() {
-    for page in [Page::Look, Page::Handling, Page::Help] {
+    for page in [Page::Look, Page::Handling, Page::Help, Page::Graphics] {
         let d = Desk::new(Leaf::Page(page));
         let mids: Vec<f32> = crate::config::KEYS.iter().filter(|k| k.page == page).filter_map(|k| d.ctx.read_response(Id::new(("set", k.name))).map(|r| r.rect.center().y)).collect();
         assert!(mids.len() > 1 || page == Page::Help);
@@ -320,4 +320,18 @@ fn while_riding_the_first_button_goes_on() {
     d.menu.leaf = Leaf::Page(Page::View);
     let asked = d.all(60..61, 60..740, 14);
     assert!(asked.contains(&Ask::GoOn) && asked.contains(&Ask::Start), "{asked:?}");
+}
+
+#[test]
+fn a_preset_moves_every_row_and_a_row_makes_it_custom() {
+    let mut d = Desk::new(Leaf::Page(Page::Graphics));
+    let low = d.at(("set", "graphics", 0usize));
+    assert_eq!(d.click(low), [Ask::Changed("graphics")]);
+    assert_eq!(d.config.text("graphics"), "Low");
+    // what the row shows for Low is on already, so a click there asks for nothing
+    let k = ["Off", "Low", "Medium", "High"].iter().position(|o| *o == d.config.drawn().text("shadows")).unwrap();
+    let (same, high) = (d.at(("set", "shadows", k)), d.at(("set", "shadows", 3usize)));
+    assert_eq!(d.click(same), []);
+    assert_eq!(d.click(high), [Ask::Changed("shadows")]);
+    assert_eq!((d.config.text("graphics"), d.config.text("shadows")), ("Custom", "High"));
 }

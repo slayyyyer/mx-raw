@@ -10,6 +10,7 @@ mod make;
 mod over;
 mod paint;
 mod props;
+mod quality;
 mod rider;
 mod roost;
 mod scene;

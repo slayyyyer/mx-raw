@@ -73,10 +73,10 @@ pub enum Leaf {
     Page(Page),
 }
 
-pub const LEAVES: [(&str, Leaf); 11] = [
+pub const LEAVES: [(&str, Leaf); 12] = [
     ("Tracks", Leaf::Ride), ("Setups", Leaf::Setups), ("Bike and gear", Leaf::Page(Page::Look)), ("Handling", Leaf::Page(Page::Handling)), ("Rider aids", Leaf::Page(Page::Help)),
     ("Power and brakes", Leaf::Page(Page::Power)), ("Suspension", Leaf::Page(Page::Suspension)), ("Rider", Leaf::Page(Page::Rider)), ("Controls", Leaf::Page(Page::Controls)),
-    ("View", Leaf::Page(Page::View)), ("Sound", Leaf::Page(Page::Sound)),
+    ("View", Leaf::Page(Page::View)), ("Graphics", Leaf::Page(Page::Graphics)), ("Sound", Leaf::Page(Page::Sound)),
 ];
 
 /// A track to choose.
@@ -415,7 +415,11 @@ fn settings(ui: &mut Ui, page: Page, m: &mut Menu, c: &mut Config, k: &Known, as
     ScrollArea::vertical().id_salt(format!("{page:?}")).auto_shrink(false).show(ui, |ui| {
         ui.set_width(ui.available_width() - BAR);
         ui.spacing_mut().item_spacing.y = 0.0;
+        // a preset is shown as what it stands for
+        let whole = c;
+        let mut drawn = if page == Page::Graphics { Some(whole.drawn()) } else { None };
         for key in KEYS.iter().filter(|k| k.page == page) {
+            let c = drawn.as_mut().unwrap_or(&mut *whole);
             let (name, id) = (key.name, Id::new(("set", key.name)));
             let was = c.text(name).to_string();
             let (r, keys) = row(ui, m, key);
@@ -489,7 +493,12 @@ fn settings(ui: &mut Ui, page: Page, m: &mut Menu, c: &mut Config, k: &Known, as
                     }
                 }
             }
-            if c.text(name) != was {
+            let now = c.text(name).to_string();
+            if now != was {
+                if let Some(d) = &mut drawn {
+                    whole.pick(name, &now);
+                    *d = whole.drawn();
+                }
                 ask.push(Ask::Changed(name));
             }
         }

@@ -2,7 +2,7 @@
 //! menu and the display over it.
 //!
 //! After `--`: a track to ride at once. For measuring and for pictures, which keep nothing: `auto` has it ridden, `eyes` is
-//! the rider's own view, `ghost` keeps the lap to beat a little ahead, `pace=FEET` is how fast `auto` goes a second, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round,dust,mud` leaves parts out, `bench=SECONDS`
+//! the rider's own view, `ghost` keeps the lap to beat a little ahead, `pace=FEET` is how fast `auto` goes a second, `try=KEY:VALUE,...;...` plays with other settings, and with `bench` with each lot of them in turn from the same start, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round,dust,mud` leaves parts out, `bench=SECONDS`
 //! times it, `check=SECONDS` says where a ride at a fixed pace ends, `shots=FOLDER at=SECONDS,...` saves pictures and
 //! `page=NAME` opens a page of the menu. `close=DEGREES,FEET,HIGH` or `close=DEGREES,FEET,HIGH,TO` looks at the rider from beside,
 //! with `;` between them one after the other for each picture.
@@ -22,7 +22,7 @@ use godot::global::Key;
 use godot::prelude::*;
 use rayon::prelude::*;
 use mx_raw::bind::{Binding, Input as Pressed};
-use mx_raw::config::{known, Config, Kind};
+use mx_raw::config::{known, Config, Kind, Page};
 use mx_raw::files::{installed, Files};
 use mx_raw::hands::{Hands, Pads, Thumb, Wait};
 use mx_raw::home::{usual, Home};
@@ -99,6 +99,9 @@ struct MxRaw {
     shot: bool, // the last picture is to be kept
     spent: Spent,
     shots: Vec<f64>,
+    fine: f32, // pixels drawn along a side for each of the window's
+    tried: usize, // lots of settings
+    since: Option<f64>, // the ride's clock when it began with the last of them
 }
 
 #[godot_api]
@@ -112,13 +115,13 @@ impl INode3D for MxRaw {
         MxRaw {
             base, asked, tell, coming, first: None, home: None, gone: false, hands: Hands::new(&config), config, changed: None, undressed: None, looks: 0, menu: Menu::default(), open: true, tracks: vec![], setups: vec![],
             bikes: vec![], gear: Gear::default(), missing: vec![], scene: None, loading: None, over: None, pads: Pads::default(), thumb: Thumb::default(), keys: HashSet::new(), was: Pressed::default(), wait: None, sound: None,
-            started: Instant::now(), last: Instant::now(), slow: 1.0 / 60.0, note: (String::new(), 0.0), front: false, shot: false, spent: Spent::default(), shots: vec![],
+            started: Instant::now(), last: Instant::now(), slow: 1.0 / 60.0, note: (String::new(), 0.0), front: false, shot: false, spent: Spent::default(), shots: vec![], fine: 1.0, tried: 0, since: None,
         }
     }
 
     fn ready(&mut self) {
         if Machine::singleton().is_editor_hint() { return; }
-        let own = ["auto", "bench", "check", "shots", "at", "off", "eyes", "ghost", "page", "pace", "close"];
+        let own = ["auto", "bench", "check", "shots", "at", "off", "eyes", "ghost", "page", "pace", "close", "try"];
         self.first = self.asked.keys().find(|k| !own.contains(&k.as_str())).cloned();
         self.shots = self.asked.get("at").map_or(vec![], |a| a.split(',').filter_map(|v| v.parse().ok()).collect());
         if let Some((_, l)) = self.asked.get("page").and_then(|p| ui::LEAVES.iter().find(|l| l.0.eq_ignore_ascii_case(p))) { self.menu.leaf = *l; }
@@ -169,8 +172,8 @@ impl INode3D for MxRaw {
         let (code, alt) = (e.get_physical_keycode(), e.is_alt_pressed());
         if code == Key::F11 || code == Key::ENTER && alt {
             let on = self.base().get_window().unwrap().get_mode() != Mode::FULLSCREEN;
+            self.config.set("full_screen", if on { "Yes" } else { "No" });
             self.fill(on);
-            if let Some(Err(e)) = self.home.as_ref().map(|h| h.keep_full(on)) { self.say(e); }
         } else if !self.open {
             match (code, &mut self.scene) {
                 (Key::ESCAPE, _) => self.show_menu(true),
@@ -223,8 +226,9 @@ impl MxRaw {
         self.note = (note, 6.0);
     }
 
-    fn fill(&self, on: bool) {
+    fn fill(&mut self, on: bool) {
         self.base().get_window().unwrap().set_mode(if on { Mode::FULLSCREEN } else { Mode::WINDOWED });
+        if let Some(Err(e)) = self.home.as_ref().filter(|h| h.full() != on).map(|h| h.keep_full(on)) { self.say(e); }
     }
 
     fn without(&self) -> String {
@@ -266,6 +270,7 @@ impl MxRaw {
         self.config.set("track", &s.track.name);
         self.changed = Some(Instant::now());
         self.scene = Some(s);
+        self.draw();
         self.wear(looks);
         let memory = RenderingServer::singleton().get_rendering_info(RenderingInfo::VIDEO_MEM_USED) / 1_000_000;
         godot_print!("handed to Godot in {:.1} s, {memory} MB on the card", t0.elapsed().as_secs_f64());
@@ -286,11 +291,36 @@ impl MxRaw {
         if let Some(s) = &mut self.scene { s.wear(l); }
     }
 
+    /// Has all drawn as the settings say now.
+    fn draw(&mut self) {
+        let (c, without) = (self.config.drawn(), self.without());
+        self.fine = crate::quality::scale(&c);
+        crate::quality::draw(&self.to_gd().upcast(), &c, &without);
+        if let Some(s) = &mut self.scene { s.draw(&c); }
+        if self.measured() { return; }
+        let mode = if c.on("vsync") { VSyncMode::ENABLED } else { VSyncMode::DISABLED };
+        if DisplayServer::singleton().window_get_vsync_mode() != mode { DisplayServer::singleton().window_set_vsync_mode(mode); }
+        Machine::singleton().set_max_fps(c.num("fps_limit").clamp(0.0, 1000.0).round() as i32);
+    }
+
+    /// Takes on the settings to try next. False when there are none left.
+    fn attempt(&mut self) -> bool {
+        let Some(lot) = self.asked.get("try").and_then(|t| t.split(';').nth(self.tried).map(String::from)) else { return false };
+        self.tried += 1;
+        for (k, v) in lot.split(',').filter_map(|s| s.split_once(':')) {
+            self.config.pick(k, v);
+            if let Some(k) = known(k) { self.apply(Some(k.name)); }
+        }
+        true
+    }
+
     /// The setting was changed; none stands for many of them.
     fn apply(&mut self, key: Option<&str>) {
         let now = Some(Instant::now());
         self.changed = now;
         if let Some(s) = &mut self.scene { s.play.ride.tune(&self.config); }
+        if key.is_none_or(|k| known(k).is_some_and(|k| k.page == Page::Graphics)) { self.draw(); }
+        if key == Some("full_screen") { self.fill(self.config.on("full_screen")); }
         if key.is_none_or(|k| known(k).is_some_and(|k| k.kind == Kind::Control)) { self.hands = Hands::new(&self.config); }
         if key.is_none_or(|k| ["bike", "number", "rider_model", "kit", "bike_model", "bike_colours", "hair", "hair_length", "hair_colour"].contains(&k) || k.ends_with("_texture")) { self.undressed = now; }
         if let (true, Some(home)) = (key.is_none_or(|k| k == "bike"), self.home.clone()) {
@@ -346,8 +376,11 @@ impl MxRaw {
                 DisplayServer::singleton().window_set_title("MX Raw");
                 self.config = home.config();
                 self.setups = home.setups();
-                if !self.measured() && home.full() { self.fill(true); }
+                let full = !self.measured() && home.full();
+                self.config.set("full_screen", if full { "Yes" } else { "No" });
+                if full { self.fill(true); }
                 self.home = Some(home.clone());
+                self.attempt();
                 self.apply(None);
                 (self.changed, self.undressed) = (None, None);
                 self.list();
@@ -482,6 +515,7 @@ impl MxRaw {
             }
         }
         let (mut eye, size) = (self.base().get_node_as::<Camera3D>("Eye"), self.base().get_window().unwrap().get_size());
+        let size = Vector2i::new((size.x as f32 * self.fine) as i32, (size.y as f32 * self.fine) as i32);
         let tiles = s.follow(&mut eye, &self.config, dt, size);
         self.scene = Some(s);
         tiles
@@ -538,7 +572,9 @@ impl MxRaw {
             }
             Ask::TakeTheirs => {
                 let Some(home) = &self.home else { return };
-                self.config = home.theirs();
+                let mut c = home.theirs();
+                c.draw_as(&self.config);
+                self.config = c;
                 self.apply(None);
                 self.menu.note = "These are the simulator's settings again".into();
             }
@@ -575,19 +611,28 @@ impl MxRaw {
             }
         }
         let Some(all) = self.asked.get("bench").and_then(|v| v.parse::<f64>().ok()) else { return };
-        if time < 3.0 || self.scene.is_none() { return; }
+        let Some(s) = self.scene.as_mut().filter(|s| !s.play.still) else { return };
+        if self.asked.contains_key("try") && self.since.is_none() {
+            s.play.ride.start();
+            s.play.ride.wait = 0.0;
+            self.since = Some(time);
+        }
+        let time = time - self.since.unwrap_or(0.0);
+        if time < 3.0 { return; }
         let v = self.base().get_viewport().unwrap().get_viewport_rid();
         self.spent.gpu.push(RenderingServer::singleton().viewport_get_measured_render_time_gpu(v));
         self.spent.all.push(dt * 1000.0);
         self.spent.ours.push(ours * 1000.0);
         self.spent.tiles += tiles;
         if time > all + 3.0 {
+            let lot = self.asked.get("try").and_then(|t| t.split(';').nth(self.tried.max(1) - 1)).map_or(String::new(), |t| format!("{t}: "));
             let s = &mut self.spent;
             let at = |v: &mut Vec<f64>| { v.sort_by(f64::total_cmp); let n = v.len(); (v[n / 2], v[n * 99 / 100], v[n - 1]) };
             let (n, a, g, o) = (s.all.len(), at(&mut s.all), at(&mut s.gpu), at(&mut s.ours));
             let memory = RenderingServer::singleton().get_rendering_info(RenderingInfo::VIDEO_MEM_USED) / 1_000_000;
-            godot_print!("{n} pictures, ms (half, 99 of 100, worst): all {:.2} {:.2} {:.2}, graphics card {:.2} {:.2} {:.2}, ours {:.2} {:.2} {:.2}; {} tiles sent; {memory} MB on the card", a.0, a.1, a.2, g.0, g.1, g.2, o.0, o.1, o.2, s.tiles);
-            self.base().get_tree().quit();
+            godot_print!("{lot}{n} pictures, ms (half, 99 of 100, worst): all {:.2} {:.2} {:.2}, graphics card {:.2} {:.2} {:.2}, ours {:.2} {:.2} {:.2}; {} tiles sent; {memory} MB on the card", a.0, a.1, a.2, g.0, g.1, g.2, o.0, o.1, o.2, s.tiles);
+            (self.spent, self.since) = (Spent::default(), None);
+            if !self.attempt() { self.base().get_tree().quit(); }
         }
     }
 }

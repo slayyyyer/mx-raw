@@ -96,3 +96,67 @@ fn stability_sets_what_makes_the_bike_steadier_and_nothing_else() {
     c.steady(24.0);
     assert_eq!(is(&c, "land_damping_factor"), 1.6);
 }
+
+#[test]
+fn a_preset_stands_for_its_own_values_and_high_is_the_usual() {
+    let mut c = Config::default();
+    assert_eq!(c.text("graphics"), "High");
+    for (k, of) in PRESETS { assert_eq!(known(k).unwrap().usual, of[2], "{k}"); }
+    c.pick("graphics", "Low");
+    for (k, of) in PRESETS { assert_eq!(c.drawn().text(k), of[0], "{k}"); }
+    assert!(!c.keys().any(|k| k == "shadows"), "the rider's own values are not written over");
+}
+
+#[test]
+fn every_value_of_a_preset_can_be_chosen_by_hand() {
+    for (k, of) in PRESETS {
+        for v in of {
+            match known(k).unwrap().kind {
+                Kind::Choice(all) => assert!(all.contains(v), "{k} {v}"),
+                Kind::Number { low, high, .. } => { let v: f64 = v.parse().unwrap(); assert!(low <= v && v <= high, "{k} {v}"); }
+                _ => panic!("{k}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn changing_one_thing_makes_it_custom_and_keeps_the_rest_of_the_preset() {
+    let mut c = Config::default();
+    c.pick("graphics", "Low");
+    c.pick("shadows", "High");
+    assert_eq!((c.text("graphics"), c.drawn().text("shadows")), ("Custom", "High"));
+    for (k, of) in PRESETS.iter().filter(|p| p.0 != "shadows") { assert_eq!(c.drawn().text(k), of[0], "{k}"); }
+    // a look at a preset does not cost the rider's own values
+    c.pick("graphics", "High");
+    c.pick("graphics", "Custom");
+    assert_eq!((c.drawn().text("shadows"), c.drawn().text("antialiasing")), ("High", PRESETS.iter().find(|p| p.0 == "antialiasing").unwrap().1[0]));
+}
+
+#[test]
+fn custom_begins_with_what_was_on_the_screen() {
+    let mut c = Config::default();
+    c.pick("graphics", "Low");
+    c.pick("graphics", "Custom");
+    for (k, of) in PRESETS { assert_eq!(c.drawn().text(k), of[0], "{k}"); }
+}
+
+#[test]
+fn what_no_preset_speaks_of_leaves_the_preset_alone() {
+    let mut c = Config::default();
+    c.pick("graphics", "Medium");
+    c.pick("vsync", "No");
+    c.pick("motion_blur", "10");
+    assert_eq!((c.text("graphics"), c.text("vsync"), c.text("motion_blur")), ("Medium", "No", "10"));
+}
+
+#[test]
+fn the_simulators_settings_do_not_change_how_the_game_is_drawn() {
+    let mut mine = Config::default();
+    mine.pick("graphics", "Low");
+    mine.set("fov", "80");
+    let mut c = Config::parse(b"fov=100\n");
+    c.draw_as(&mine);
+    assert_eq!((c.text("graphics"), c.text("fov")), ("Low", "100"));
+    assert!(!c.setup().keys().any(|k| k == "graphics"));
+}

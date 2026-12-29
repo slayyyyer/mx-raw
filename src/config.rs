@@ -20,6 +20,7 @@ pub enum Page {
     Rider,
     Controls,
     View,
+    Graphics,
     Sound,
     Kept,       // read and written, but not in the menu; only the last track is used here
 }
@@ -34,6 +35,7 @@ pub struct Key {
 }
 
 const YES: Kind = Kind::Choice(&["No", "Yes"]);
+const FOUR: Kind = Kind::Choice(&["Off", "Low", "Medium", "High"]);
 const BRAKE: Kind = Kind::Choice(&["Antilock", "Normal"]);
 
 const fn key(name: &'static str, usual: &'static str, kind: Kind, page: Page, label: &'static str, tip: &'static str) -> Key {
@@ -74,7 +76,19 @@ pub const KEYS: &[Key] = &[
     key("ghost_fade_distance", "10.000000", num(0.0, 100.0, 1.0), View, "Ghost fades within", "Feet from you at which the ghost of your lap begins to fade."),
     kept("time_trial_abort", "Yes"),
     // these are not the simulator's; setups begin after them
-    key("motion_blur", "0", num(0.0, 100.0, 10.0), View, "Motion blur", "How much the ground smears as it rushes past. You and your bike stay sharp. 0 is none."),
+    key("graphics", "High", Kind::Choice(&["Low", "Medium", "High", "Custom"]), Graphics, "Graphics", "Low is the fastest and High looks best. Change anything it stands for below and it becomes Custom."),
+    key("render_scale", "100", num(50.0, 100.0, 5.0), Graphics, "Resolution", "Percent of the window's own. Lower is faster and softer. Text stays sharp."),
+    key("antialiasing", "High", FOUR, Graphics, "Smooth edges", "Takes the steps out of slanted lines."),
+    key("shadows", "High", FOUR, Graphics, "Shadows", "How sharp they are and how far away they still fall."),
+    key("soft_shade", "Yes", YES, Graphics, "Shade in corners", "Darkens where things meet, as under the bike and between bales."),
+    key("glow", "Yes", YES, Graphics, "Glow", "Very bright light spills over what is beside it."),
+    key("grass_amount", "100", num(0.0, 100.0, 10.0), Graphics, "Grass", "How much of it stands on green ground, and how far away. 0 is none."),
+    key("dirt_detail", "Yes", YES, Graphics, "Clods and pebbles", "The fine grain of the ground close to you."),
+    key("dust", "Yes", YES, Graphics, "Dust", "What the wheels leave hanging in the air."),
+    key("full_screen", "No", YES, Graphics, "Full screen", "F11 does the same."),
+    key("vsync", "Yes", YES, Graphics, "V-Sync", "Keeps the picture from tearing. Without it the bike answers a little sooner."),
+    key("fps_limit", "0", num(0.0, 300.0, 10.0), Graphics, "Most frames a second", "Keeps the computer cooler and quieter. 0 is no limit."),
+    key("motion_blur", "0", num(0.0, 100.0, 10.0), Graphics, "Motion blur", "How much the ground smears as it rushes past. You and your bike stay sharp. 0 is none."),
     key("rider_help", "0", num(0.0, 100.0, 5.0), Help, "Rider help", "At 20 the bike is yours, and the rider catches it before most falls. Higher, they also steer, balance and straighten it for you. 0 is the simulator's way: all of that is up to you."),
     key("rider_model", "Man", Kind::Choice(&["Man", "Woman", "Simulator"]), Look, "Rider", "Simulator is the simulator's rider in the gear and helmet picked below."),
     key("kit", "Pink", Kind::Choice(&["Pink", "Red", "Blue", "Orange", "Lime", "White"]), Look, "Colours", "Of the game's own gear."),
@@ -144,8 +158,8 @@ pub const KEYS: &[Key] = &[
     kept("video_mode", "Default Fullscreen"), kept("ground_detail", "100.000000"), kept("ground_texture_detail", "9.000000"), kept("ground_mesh_dim", "16x16"),
     kept("ground_texture_levels", "High"), kept("ground_texture_dim", "128x128"), kept("ground_texture_dim_new", "4096x4096"), kept("ground_texture_update_rate", "16.000000"),
     kept("ground_mipmaps", "Yes"), kept("texture_compress", "No"), kept("render_texture", "Shaders/Direct"), kept("use_shader", "Yes"),
-    key("roost_density", "100.000000", num(0.0, 1000.0, 10.0), View, "Thrown dirt", "Of every hundred pieces the track asks for, how many fly."),
-    key("treadmark_limit", "1000.000000", whole(0.0, 20000.0), View, "Tyre marks", "How many marks of tyres stay on the ground."), kept("reshade_delay", "0.000000"), kept("terrain_resync_rate", "10.000000"), key("lens_flare", "Yes", YES, View, "Glare of the sun", "Lights leave their glare on the lens, where a track asks for it."), kept("reflections", "Yes"),
+    key("roost_density", "100.000000", num(0.0, 1000.0, 10.0), Graphics, "Thrown dirt", "Of every hundred pieces the track asks for, how many fly."),
+    key("treadmark_limit", "1000.000000", whole(0.0, 20000.0), Graphics, "Tyre marks", "How many marks of tyres stay on the ground."), kept("reshade_delay", "0.000000"), kept("terrain_resync_rate", "10.000000"), key("lens_flare", "Yes", YES, Graphics, "Glare of the sun", "Lights leave their glare on the lens, where a track asks for it."), kept("reflections", "Yes"),
     key("hide_rider", "No", YES, View, "Hide the rider", ""),
     key("rigid_camera", "No", YES, View, "Camera fixed to the bike", "The view from behind stays straight behind the bike."),
     kept("model_detail", "100.000000"), kept("model_texture_detail", "10.000000"),
@@ -171,6 +185,18 @@ pub const KEYS: &[Key] = &[
 const fn control(name: &'static str, usual: &'static str, label: &'static str) -> Key {
     key(name, usual, Kind::Control, Controls, label, "")
 }
+
+/// What each preset stands for: low, medium and high. High is what is usual.
+pub const PRESETS: &[(&str, [&str; 3])] = &[
+    ("render_scale", ["75", "100", "100"]),
+    ("antialiasing", ["Low", "Medium", "High"]),
+    ("shadows", ["Low", "Medium", "High"]),
+    ("soft_shade", ["No", "Yes", "Yes"]),
+    ("glow", ["No", "Yes", "Yes"]),
+    ("grass_amount", ["0", "50", "100"]),
+    ("dirt_detail", ["No", "Yes", "Yes"]),
+    ("dust", ["No", "Yes", "Yes"]),
+];
 
 pub fn known(name: &str) -> Option<&'static Key> {
     KEYS.iter().find(|k| k.name == name)
@@ -258,6 +284,31 @@ impl Config {
         for (key, v) in [("stability", s), ("leveling", 25.0 + 0.2 * s), ("roll_damping", 2.5 * s), ("roll_limit_angle", 52.5 - 0.15 * s), ("roll_limit_factor", s / 4.0),
                          ("steering_damping", 19.0 + 0.2 * s), ("land_damping_factor", 1.0 + s / 40.0)] {
             self.set_num(key, v);
+        }
+    }
+
+    /// The same with what its preset stands for, which is what is shown.
+    pub fn drawn(&self) -> Config {
+        let mut c = self.clone();
+        if let Some(k) = ["Low", "Medium", "High"].iter().position(|p| *p == self.text("graphics")) {
+            PRESETS.iter().for_each(|(key, of)| c.set(key, of[k]));
+        }
+        c
+    }
+
+    /// Changes one of the graphics settings. What the rider once chose by hand waits under Custom.
+    pub fn pick(&mut self, key: &str, value: &str) {
+        let of = |k: &str| PRESETS.iter().any(|p| p.0 == k);
+        let own = self.text("graphics") == "Custom" || value == "Custom" && self.keys().any(of);
+        if (of(key) || value == "Custom") && !own { *self = self.drawn(); }
+        if of(key) { self.set("graphics", "Custom"); }
+        self.set(key, value);
+    }
+
+    /// Takes over how another one has the game drawn, as far as the simulator has no such setting.
+    pub fn draw_as(&mut self, other: &Config) {
+        for key in PRESETS.iter().map(|p| p.0).chain(["graphics", "full_screen", "vsync", "fps_limit"]) {
+            if let Some(v) = other.own(key) { self.set(key, v); }
         }
     }
 
