@@ -8,6 +8,9 @@
 - Leaves and bushes are no longer nearly black, and glow with the sun behind them.
 - Far hills fade into the air, in the colour of that track's sky.
 - Bigger, rounder dust that hangs longer, and a slight sheen on damp dirt.
+- Under a dark sky, where lamps light the track from all sides, shadows are no longer black.
+- Grass that is painted a glaring green looks like grass.
+- No more short hitches while riding: the ground around you is painted a strip at a time.
 - Motion blur is half as strong, so the ground near you stays sharp.
 
 ## 0.1.0 (2026-12-29)

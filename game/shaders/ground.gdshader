@@ -9,8 +9,13 @@ uniform float damp : hint_range(0.0, 1.0) = 1.0; // how dark the dirt is there
 uniform sampler2D far : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D near1 : filter_linear, repeat_disable;
 uniform sampler2D near2 : filter_linear, repeat_disable;
+uniform sampler2D near3 : filter_linear, repeat_disable;
 uniform sampler2D less1 : filter_linear, repeat_disable; // the same, a half, a quarter and an eighth the size
 uniform sampler2D less2 : filter_linear, repeat_disable;
+uniform sampler2D less3 : filter_linear, repeat_disable;
+// which of the three shows the wide piece and which the fine one, while the third is painted
+uniform int which1 = 0;
+uniform int which2 = 1;
 uniform vec4 at1; // x0, z0, side, 1 if painted
 uniform vec4 at2;
 uniform float grain : hint_range(0.0, 2.0) = 0.35; // how much the dirt's picture stands out
@@ -46,6 +51,12 @@ vec3 close(sampler2D full, sampler2D pic, vec2 uv, float level) {
 	return mix(a, less(pic, uv, low), clamp(level - low, 0.0, 1.0));
 }
 
+vec3 sheet(int k, vec2 uv, float level) {
+	if (k == 0) { return close(near1, less1, uv, level); }
+	if (k == 1) { return close(near2, less2, uv, level); }
+	return close(near3, less3, uv, level);
+}
+
 float inside(vec4 at, vec2 uv) {
 	vec2 e = min(uv, 1.0 - uv);
 	return at.w * smoothstep(0.0, 0.05, min(e.x, e.y));
@@ -57,10 +68,10 @@ vec3 painted(vec2 xz, vec2 dx, vec2 dz) {
 	float wide = mix(max(length(dx), length(dz)), min(length(dx), length(dz)), 0.5);
 	vec2 a = (xz - at1.xy) / max(at1.z, 1.0);
 	float k = inside(at1, a);
-	if (k > 0.0) { c = mix(c, close(near1, less1, a, log2(max(wide * 4096.0 / at1.z, 1.0))), k * (1.0 - smoothstep(2.5, 3.0, log2(max(wide * 4096.0 / at1.z, 1.0))))); }
+	if (k > 0.0) { c = mix(c, sheet(which1, a, log2(max(wide * 4096.0 / at1.z, 1.0))), k * (1.0 - smoothstep(2.5, 3.0, log2(max(wide * 4096.0 / at1.z, 1.0))))); }
 	vec2 b = (xz - at2.xy) / max(at2.z, 1.0);
 	k = inside(at2, b);
-	if (k > 0.0) { c = mix(c, close(near2, less2, b, log2(max(wide * 4096.0 / at2.z, 1.0))), k * (1.0 - smoothstep(2.5, 3.0, log2(max(wide * 4096.0 / at2.z, 1.0))))); }
+	if (k > 0.0) { c = mix(c, sheet(which2, b, log2(max(wide * 4096.0 / at2.z, 1.0))), k * (1.0 - smoothstep(2.5, 3.0, log2(max(wide * 4096.0 / at2.z, 1.0))))); }
 	return c;
 }
 
@@ -102,6 +113,9 @@ void fragment() {
 	}
 	vec3 seen = linear(paint);
 	float green = clamp(min((paint.g - paint.r) / max(paint.g, 0.01) + 0.04, (paint.g - paint.b) / max(paint.g, 0.01) - 0.1) * 12.0, 0.0, 1.0);
+	// no meadow is as green as some are painted; grass.rs does the same to what stands on it
+	float glaring = clamp((0.62 - seen.r / max(seen.g, 0.0001)) / 0.4, 0.0, 1.0) * 0.6 * green;
+	seen = mix(seen, dot(seen, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.98, 1.06, 0.42), glaring);
 	// ruts and hollows stay damp, with an edge that wanders; ridges are left as they are painted
 	float low = texture(hollows, xz / (grid * float(side - 1))).r - 0.502 + 0.09 * (texture(soil, xz / 23.0).b - 0.45);
 	float wet = damp * smoothstep(0.015, 0.26, low) * (1.0 - 0.7 * green);

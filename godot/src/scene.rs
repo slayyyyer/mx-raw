@@ -193,6 +193,11 @@ fn middle(p: &Pic, part: f32) -> [f32; 3] {
     std::array::from_fn(|k| some.iter().map(|c| c[k]).sum::<f32>() / some.len().max(1) as f32)
 }
 
+/// How black a shadow is under a sky so bright. Under a dark one the light comes from lamps, and those stand on all sides.
+fn black(sky: f32) -> f32 {
+    1.0 - 0.33 * (1.0 - sky / 0.08).clamp(0.0, 1.0)
+}
+
 /// The middle colour of a side of the sky just above where it meets the ground.
 fn horizon(p: &Pic) -> [f32; 3] {
     let (w, h) = (p.w as usize, p.h as usize);
@@ -230,6 +235,7 @@ fn light(node: &Gd<Node3D>, l: &mut Loaded) -> Shine {
     let seen: [f32; 3] = std::array::from_fn(|k| seen.iter().map(|c| c[k]).sum::<f32>() / seen.len().max(1) as f32);
     let (sky, want) = (gray(seen), gray(shade.map(linear)).max(0.001));
     let more = bounce(want, full);
+    light.set_param(godot::classes::light_3d::Param::SHADOW_OPACITY, black(sky));
     air.set_ambient_light_energy(((2.6 * want * more - sky) / want).clamp(0.4, 3.0 * more));
     // the same light for the bike and its rider, but from above it has the colour of the sky, and from below that of the ground
     let much = 1.3 * more;
@@ -419,6 +425,12 @@ pub fn all<T>(from: &Receiver<T>) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lamps_leave_no_shadow_black_and_the_sun_does() {
+        assert_eq!(black(0.3), 1.0);
+        assert!((0.6..0.75).contains(&black(0.0)) && black(0.04) > black(0.01));
+    }
 
     #[test]
     fn far_hills_are_hazy_on_every_track_and_the_makers_own_haze_stays() {

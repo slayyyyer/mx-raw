@@ -38,6 +38,13 @@ fn grows(c: [f32; 3]) -> (f32, f32) {
     (fresh.max(0.8 * dry), 0.55 + 0.45 * fresh)
 }
 
+/// No meadow is as green as some are painted: such paint gets the yellow and the brown that are in real grass. The ground does the same.
+fn grown(c: [f32; 3]) -> [f32; 3] {
+    let light = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let k = ((0.62 - c[0] / c[1].max(1e-4)) / 0.4).clamp(0.0, 1.0) * 0.6;
+    std::array::from_fn(|i| c[i] + (light * [0.98, 1.06, 0.42][i] - c[i]) * k)
+}
+
 fn tuft() -> Gd<ArrayMesh> {
     let (mut at, mut uv, mut index) = (vec![], vec![], vec![]);
     for k in 0..6 {
@@ -84,7 +91,7 @@ impl Grass {
             if many as f64 <= any() { continue; }
             tall *= high as f64;
             let (n, c2) = (turn.sin() * tall, turn.cos() * tall);
-            let tint = [red, green, blue].map(|v| linear(v / 255.0) * tone as f32);
+            let tint = grown([red, green, blue].map(|v| linear(v / 255.0))).map(|v| v * tone as f32);
             room.push([c2 as f32, 0.0, n as f32, p.x as f32, 0.0, tall as f32, 0.0, height(p) as f32 - 0.03, -n as f32, 0.0, c2 as f32, p.y as f32, tint[0], tint[1], tint[2], 1.0]);
         }
         if room.is_empty() { return None; }
@@ -136,6 +143,17 @@ impl Grass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paint_that_is_too_green_is_toned_down_and_a_real_meadow_stays() {
+        let meadow = [0.114, 0.178, 0.048];
+        assert_eq!(grown(meadow), meadow);
+        let paint = [0.02, 0.12, 0.03];
+        let is = grown(paint);
+        assert!(is[0] / is[1] > 0.4 && is[1] > is[0], "{is:?}");
+        let light = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        assert!((light(is) / light(paint) - 1.0).abs() < 0.03, "as bright as before");
+    }
 
     #[test]
     fn grass_grows_where_it_is_painted_green_or_dry_and_never_on_dirt() {
