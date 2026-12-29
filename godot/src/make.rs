@@ -5,7 +5,7 @@ use godot::classes::mesh::{ArrayType, PrimitiveType};
 use godot::classes::{ArrayMesh, Image, ImageTexture, Shader, ShaderMaterial, Texture2D};
 use godot::prelude::*;
 use rayon::prelude::*;
-use mx_raw::figure::Piece;
+use mx_raw::figure::Point;
 use mx_raw::jm::Corner;
 use mx_raw::track::Pic;
 
@@ -88,22 +88,22 @@ pub fn mesh(corners: &[Corner], index: &[u32], bent: Option<Bent>) -> Gd<ArrayMe
 }
 
 /// A piece of the game's own rider. Its panels and how open it is go where Godot has room for numbers of one's own.
-pub fn sculpted(p: &Piece, index: &[u32], bent: bool) -> Gd<ArrayMesh> {
+pub fn sculpted(points: &[Point], index: &[u32], bent: bool) -> Gd<ArrayMesh> {
     use godot::classes::mesh::ArrayFormat;
     use godot::obj::EngineEnum;
     let vec = |v: glam::Vec3| Vector3::new(v.x, v.y, v.z);
     let mut a = VarArray::new();
     a.resize(ArrayType::MAX.ord() as usize, &Variant::nil());
     let mut put = |k: ArrayType, v: Variant| a.set(k.ord() as usize, &v);
-    put(ArrayType::VERTEX, PackedVector3Array::from(p.points.iter().map(|q| vec(q.at)).collect::<Vec<_>>()).to_variant());
-    put(ArrayType::NORMAL, PackedVector3Array::from(p.points.iter().map(|q| vec(q.out)).collect::<Vec<_>>()).to_variant());
-    put(ArrayType::TEX_UV, PackedVector2Array::from(p.points.iter().map(|q| Vector2::from_array(q.print)).collect::<Vec<_>>()).to_variant());
-    put(ArrayType::TEX_UV2, PackedVector2Array::from(p.points.iter().map(|q| Vector2::new(q.face, q.loose)).collect::<Vec<_>>()).to_variant());
-    put(ArrayType::CUSTOM0, PackedFloat32Array::from(p.points.iter().flat_map(|q| [q.at.x, q.at.y, q.at.z, q.open]).collect::<Vec<_>>()).to_variant());
-    put(ArrayType::CUSTOM1, PackedFloat32Array::from(p.points.iter().flat_map(|q| q.panels).collect::<Vec<_>>()).to_variant());
+    put(ArrayType::VERTEX, PackedVector3Array::from(points.iter().map(|q| vec(q.at)).collect::<Vec<_>>()).to_variant());
+    put(ArrayType::NORMAL, PackedVector3Array::from(points.iter().map(|q| vec(q.out)).collect::<Vec<_>>()).to_variant());
+    put(ArrayType::TEX_UV, PackedVector2Array::from(points.iter().map(|q| Vector2::from_array(q.print)).collect::<Vec<_>>()).to_variant());
+    put(ArrayType::TEX_UV2, PackedVector2Array::from(points.iter().map(|q| Vector2::new(q.face, q.loose)).collect::<Vec<_>>()).to_variant());
+    put(ArrayType::CUSTOM0, PackedFloat32Array::from(points.iter().flat_map(|q| [q.at.x, q.at.y, q.at.z, q.open]).collect::<Vec<_>>()).to_variant());
+    put(ArrayType::CUSTOM1, PackedFloat32Array::from(points.iter().flat_map(|q| q.panels).collect::<Vec<_>>()).to_variant());
     if bent {
-        put(ArrayType::BONES, PackedInt32Array::from(p.points.iter().flat_map(|q| q.bones.map(i32::from)).collect::<Vec<_>>()).to_variant());
-        put(ArrayType::WEIGHTS, PackedFloat32Array::from(p.points.iter().flat_map(|q| q.shares).collect::<Vec<_>>()).to_variant());
+        put(ArrayType::BONES, PackedInt32Array::from(points.iter().flat_map(|q| q.bones.map(i32::from)).collect::<Vec<_>>()).to_variant());
+        put(ArrayType::WEIGHTS, PackedFloat32Array::from(points.iter().flat_map(|q| q.shares).collect::<Vec<_>>()).to_variant());
     }
     // they go round against the clock, and Godot wants them with it
     put(ArrayType::INDEX, PackedInt32Array::from(index.chunks_exact(3).flat_map(|t| [t[0] as i32, t[2] as i32, t[1] as i32]).collect::<Vec<_>>()).to_variant());

@@ -19,13 +19,24 @@ fn inked(p: &Pic, [left, top, wide, high]: [f32; 4], channel: usize) -> (f32, [f
 fn numbers_and_letters_fit_on_what_they_are_printed_on() {
     for n in [1, 42, 888] {
         let p = prints(n);
-        for (cell, name) in [(BACK, "back"), (FRONT, "front"), (LEG, "leg")] {
+        for (cell, name) in [(BACK, "back"), (FRONT, "front"), (LEG, "leg"), (PLATE, "plate")] {
             let (much, b) = inked(&p, cell, 0);
             assert!((0.04..0.6).contains(&much), "{name} of {n}: {much}");
             assert!(b[0] > 0.02 && b[1] > 0.01 && b[2] < 0.98 && b[3] < 0.98, "{name} of {n}: {b:?}");
             assert!(((b[0] + b[2]) / 2.0 - 0.5).abs() < 0.05, "{name} of {n} is off the middle: {b:?}");
         }
         assert!(inked(&p, BACK, 1).0 > 0.02, "an edge round the number");
+    }
+}
+
+#[test]
+fn a_bike_can_be_read_in_every_colour() {
+    let light = |c: [u8; 3]| 0.2126 * (c[0] as f32 / 255.0).powf(2.2) + 0.7152 * (c[1] as f32 / 255.0).powf(2.2) + 0.0722 * (c[2] as f32 / 255.0).powf(2.2);
+    let apart = |a: [u8; 3], b: [u8; 3]| (light(a).max(light(b)) + 0.05) / (light(a).min(light(b)) + 0.05);
+    for k in &KITS {
+        let c = k.coat();
+        assert!(apart(c.letters, c.stuffs[crate::machine::MAIN as usize].colour) > 2.4, "the name on {}: {}", k.name, apart(c.letters, c.stuffs[0].colour));
+        assert!(apart(c.number, c.stuffs[crate::machine::WHITE as usize].colour) > 7.0, "the number on {}", k.name);
     }
 }
 

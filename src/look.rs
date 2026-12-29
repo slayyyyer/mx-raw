@@ -17,6 +17,7 @@ use crate::track::{decode, premultiplied, reduce, Pic};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part {
     Rigid(usize), // moves with one of the pose's parts
+    Bike(usize),  // the same of the game's own bike
     Head,
     Body,
     Arms, // all there is of the body when seen with its own eyes
@@ -37,6 +38,8 @@ pub struct Look {
     pub pics: Vec<Pic>,
     pub missing: Vec<String>, // what the config names and cannot be shown
     pub own: Option<Own>, // the game's own rider, instead of the simulator's
+    pub bike: Option<&'static Kit>, // and its own bike, in these colours
+    pub prints: Option<Pic>, // the name and the number on both
 }
 
 const MOST: u32 = 4096; // pixels a side
@@ -181,7 +184,6 @@ pub fn number(digits: &RgbaImage, n: u32) -> Pic {
 pub struct Own {
     pub who: Who,
     pub kit: &'static Kit,
-    pub prints: Pic,
     pub hair: Option<(Style, f64, [u8; 3])>, // how long, feet, and its colour
 }
 
@@ -191,7 +193,7 @@ impl Own {
         let kit = kit(c.text("kit"));
         let style = match c.text("hair") { "Usual" if who == Who::Woman => Some(Style::Ponytail), name => Style::named(name) };
         let hair = style.map(|s| (s, 0.7 + 0.015 * c.num("hair_length").clamp(0.0, 100.0), hair(c.text("hair_colour"), kit)));
-        Some(Own { who, kit, prints: prints(c.num("number").max(0.0) as u32), hair })
+        Some(Own { who, kit, hair })
     }
 }
 
@@ -214,8 +216,12 @@ impl Look {
         ];
         out.own = Own::of(c);
         let own = out.own.is_some();
+        out.bike = (c.text("bike_model") != "Simulator").then(|| kit(match c.text("bike_colours") { "As the gear" => c.text("kit"), name => name }));
+        let raced = out.bike.is_some();
+        let n = c.num("number").max(0.0) as u32;
+        out.prints = (own || raced).then(|| prints(n));
         for (label, key, base, parts) in sets {
-            if own && matches!(parts[0].0, Part::Body | Part::Head) { continue; }
+            if own && matches!(parts[0].0, Part::Body | Part::Head) || raced && matches!(parts[0].0, Part::Rigid(_)) { continue; }
             let look = c.text(key).trim();
             let own = if look.is_empty() { None } else { f.gear(&format!("{base}-{look}.png")).and_then(|n| read(&n)) };
             let locked = own.is_none() && !look.is_empty() && f.gear(&format!("{base}-{look}.png.scram")).is_some();
@@ -257,11 +263,10 @@ impl Look {
                 }
             }
         }
-        let n = c.num("number").max(0.0) as u32;
         let digits = f.read("numbers.png").and_then(|d| decode(&d, "numbers.png"));
         out.pics.push(digits.map_or(Pic::dot([0; 4]), |d| number(&d.into_rgba8(), n)));
         for (part, name) in [rigid(UPPER, &of("front_plate")), rigid(FRAME, &of("side_plates")), (Part::Back, "rider_plate".into())] {
-            if own && part == Part::Back { continue; }
+            if own && part == Part::Back || raced && part != Part::Back { continue; }
             for mesh in f.read(&format!("{name}.jm")).and_then(|d| jm::parts(&d)).into_iter().flatten() {
                 out.pieces.push(Piece { part, mesh, pic: out.pics.len() - 1 });
             }

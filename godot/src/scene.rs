@@ -123,7 +123,7 @@ pub struct Scene {
     mud: (f64, f64), // how dirty you are, and when that was
     grass: Option<Grass>,
     without: String,
-    pub close: Option<[f64; 3]>, // for pictures of the rider: degrees round from behind, how far, and how high
+    pub close: Option<[f64; 4]>, // for pictures: degrees round from behind, how far, how high, and what height is looked at
 }
 
 const SHUTTER: f64 = 1.0 / 50.0; // seconds it is open at most
@@ -140,11 +140,11 @@ fn whole(root: &mut Gd<Node3D>, shader: &str) -> (Gd<MeshInstance3D>, Gd<ShaderM
     (n, m)
 }
 
-/// Beside a bike, looking at its rider.
-fn near(s: State, turn: f64, far: f64, high: f64) -> Camera {
+/// Beside a bike, looking at it or its rider.
+fn near(s: State, [turn, far, high, to]: [f64; 4]) -> Camera {
     let nose = s.turn * DVec3::NEG_Z;
     let yaw = f64::atan2(nose.x, -nose.z) + turn.to_radians();
-    let to = s.at + DVec3::Y * 1.9;
+    let to = s.at + DVec3::Y * to;
     let eye = to + DVec3::new(-yaw.sin() * far, high, yaw.cos() * far);
     Camera { eye, yaw: yaw.to_degrees(), pitch: f64::atan2(high, far).to_degrees(), roll: 0.0, fov: 40.0 }
 }
@@ -261,7 +261,7 @@ impl Scene {
     pub fn follow(&mut self, eye: &mut Gd<Camera3D>, c: &Config, dt: f64, size: Vector2i) -> usize {
         let p = &mut self.play;
         let mut at = p.camera(c, dt);
-        if let Some([turn, far, high]) = self.close { at = near(p.ride.seen(p.part()), turn, far, high); }
+        if let Some(c) = self.close { at = near(p.ride.seen(p.part()), c); }
         let (ahead, right, up) = at.axes();
         eye.set_transform(Transform3D::new(Basis::from_cols(v3(right), v3(up), v3(-ahead)), v3(at.eye)));
         eye.set_fov(at.fov as f32);

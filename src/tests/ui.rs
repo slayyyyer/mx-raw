@@ -264,12 +264,13 @@ fn a_long_row_of_choices_is_gone_through_one_by_one() {
 
 #[test]
 fn choosing_the_simulators_gear_also_puts_it_on() {
-    for (key, worn) in [("rider_texture", "Simulator"), ("head_texture", "Simulator"), ("wheel_texture", "Man")] {
+    for (key, worn, bike) in [("rider_texture", "Simulator", "MX Raw"), ("head_texture", "Simulator", "MX Raw"), ("wheel_texture", "Man", "Simulator"), ("bike_texture", "Man", "Simulator")] {
         let mut d = Desk::new(Leaf::Page(Page::Look));
         d.click(d.at(("set", key)));
         d.does(vec![Event::Text("st".into())]);
         assert_eq!(d.key(egui::Key::Enter), [Ask::Changed(key)]);
         assert_eq!(d.config.text("rider_model"), worn, "{key}");
+        assert_eq!(d.config.text("bike_model"), bike, "{key}");
     }
 }
 

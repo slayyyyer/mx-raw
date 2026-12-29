@@ -4,7 +4,7 @@
 //! After `--`: a track to ride at once. For measuring and for pictures, which keep nothing: `auto` has it ridden, `eyes` is
 //! the rider's own view, `ghost` keeps the lap to beat a little ahead, `pace=FEET` is how fast `auto` goes a second, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round,dust,mud` leaves parts out, `bench=SECONDS`
 //! times it, `check=SECONDS` says where a ride at a fixed pace ends, `shots=FOLDER at=SECONDS,...` saves pictures and
-//! `page=NAME` opens a page of the menu. `close=DEGREES,FEET,HIGH` looks at the rider from beside,
+//! `page=NAME` opens a page of the menu. `close=DEGREES,FEET,HIGH` or `close=DEGREES,FEET,HIGH,TO` looks at the rider from beside,
 //! with `;` between them one after the other for each picture.
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -232,9 +232,11 @@ impl MxRaw {
     }
 
     /// From where the rider is looked at for the picture after so many.
-    fn close(&self, n: usize) -> Option<[f64; 3]> {
+    fn close(&self, n: usize) -> Option<[f64; 4]> {
         let all: Vec<_> = self.asked.get("close")?.split(';').collect();
-        <[f64; 3]>::try_from(all[n % all.len()].split(',').filter_map(|n| n.parse().ok()).collect::<Vec<f64>>()).ok()
+        let of: Vec<f64> = all[n % all.len()].split(',').filter_map(|v| v.parse().ok()).collect();
+        let [turn, far, high, ref more @ ..] = of[..] else { return None };
+        Some([turn, far, high, more.first().copied().unwrap_or(1.9)])
     }
 
     fn load(&mut self, name: String) {
@@ -290,7 +292,7 @@ impl MxRaw {
         self.changed = now;
         if let Some(s) = &mut self.scene { s.play.ride.tune(&self.config); }
         if key.is_none_or(|k| known(k).is_some_and(|k| k.kind == Kind::Control)) { self.hands = Hands::new(&self.config); }
-        if key.is_none_or(|k| ["bike", "number", "rider_model", "kit", "hair", "hair_length", "hair_colour"].contains(&k) || k.ends_with("_texture")) { self.undressed = now; }
+        if key.is_none_or(|k| ["bike", "number", "rider_model", "kit", "bike_model", "bike_colours", "hair", "hair_length", "hair_colour"].contains(&k) || k.ends_with("_texture")) { self.undressed = now; }
         if let (true, Some(home)) = (key.is_none_or(|k| k == "bike"), self.home.clone()) {
             let bike = self.config.text("bike").to_string();
             self.away(move || {

@@ -2,6 +2,7 @@
 use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
 
 use crate::figure::Stuff;
+use crate::machine::{ALLOY, BLACK, BRIGHT, CAST, COVER, DARK, MAIN, PIPE, RUBBER, SEAT, STEEL, STUFFS, WHITE};
 use crate::track::Pic;
 
 /// Colours as they are stored.
@@ -55,20 +56,66 @@ pub struct Paint {
     pub tone: f32, // how much lighter and darker a pattern makes the cloth
 }
 
+/// What a part of the bike is made of.
+#[derive(Clone, Copy)]
+pub struct Made {
+    pub colour: [u8; 3],
+    pub panel: [u8; 3], // where the design on it has one
+    pub line: [u8; 3],
+    pub rough: f32,
+    pub metal: f32,
+    pub coat: f32, // of clear varnish
+}
+
+/// The colours of a bike.
+pub struct Coat {
+    pub stuffs: [Made; STUFFS], // as in `machine`
+    pub letters: [u8; 3],
+    pub number: [u8; 3],
+    pub cells: [[f32; 4]; 2], // where the letters and the number are in the picture
+}
+
 const NONE: [f32; 4] = [0.0; 4];
 const BACK: [f32; 4] = [0.0, 0.0, 0.5, 0.5];
 const FRONT: [f32; 4] = [0.5, 0.0, 0.5, 0.25];
 const LEG: [f32; 4] = [0.5, 0.25, 0.5, 0.25];
+const PLATE: [f32; 4] = [0.5, 0.5, 0.5, 0.5]; // the plates of the bike
 const BLOOM: [f32; 4] = [0.0, 0.5, 0.25, 0.25];
 
 impl Kit {
+    /// The same colours on a bike.
+    pub fn coat(&self) -> Coat {
+        const INK: [u8; 3] = [18, 18, 20];
+        // grey gear goes with a white bike
+        let main = if self.main.iter().max().unwrap() - self.main.iter().min().unwrap() < 30 { CHALK } else { self.main };
+        let bright = main[1] > 180;
+        let dark = if self.dark.iter().map(|v| *v as u32).sum::<u32>() > 150 { [30, 30, 33] } else { self.dark };
+        let of = |colour, rough, metal, coat| Made { colour, panel: INK, line: main, rough, metal, coat };
+        let mut stuffs = [of(main, 0.34, 0.0, 0.5); STUFFS];
+        let letters = if bright { INK } else { CHALK };
+        stuffs[MAIN as usize].panel = dark;
+        stuffs[MAIN as usize].line = letters;
+        stuffs[DARK as usize] = of([26, 26, 28], 0.55, 0.0, 0.0);
+        stuffs[WHITE as usize] = Made { panel: main, line: INK, ..of(CHALK, 0.34, 0.0, 0.5) };
+        stuffs[ALLOY as usize] = of([176, 179, 182], 0.40, 0.75, 0.0);
+        stuffs[CAST as usize] = of([112, 112, 116], 0.62, 0.55, 0.0);
+        stuffs[STEEL as usize] = of([186, 187, 190], 0.28, 0.9, 0.0);
+        stuffs[BLACK as usize] = of([24, 24, 26], 0.38, 0.25, 0.0);
+        stuffs[RUBBER as usize] = of([27, 26, 26], 0.88, 0.0, 0.0);
+        stuffs[SEAT as usize] = Made { panel: [50, 50, 54], ..of([28, 28, 31], 0.85, 0.0, 0.0) };
+        stuffs[BRIGHT as usize] = of(if main == CHALK { [196, 160, 84] } else { main }, 0.32, 0.7, 0.0);
+        stuffs[PIPE as usize] = of([176, 160, 146], 0.33, 0.85, 0.0);
+        stuffs[COVER as usize] = of([66, 64, 62], 0.52, 0.45, 0.0);
+        Coat { stuffs, letters, number: INK, cells: [LEG, PLATE] }
+    }
+
     pub fn paint(&self, s: Stuff) -> Paint {
         let k = self;
         let p = Paint { base: k.base, panels: [k.main, k.dark, k.dark, k.light], line: k.light, ink: [k.light, k.dark], cells: [NONE; 2], cloth: 0.0, rough: 0.5, coat: 0.0, thread: 0.0, fade: 0.0, tone: 0.0 };
         const RUBBER: [u8; 3] = [24, 24, 25];
         match s {
             Stuff::Jersey => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [FRONT, BACK], cloth: 1.0, rough: 0.86, fade: 0.17, tone: 0.1, ..p },
-            Stuff::Pants => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [LEG, LEG], cloth: 0.8, rough: 0.8, tone: 0.05, ..p },
+            Stuff::Pants => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [LEG, LEG], cloth: 0.8, rough: 0.8, thread: 0.007, tone: 0.05, ..p },
             Stuff::Boots => Paint { base: k.boot, panels: [k.main, RUBBER, SLATE, if k.boot == COAL { SLATE } else { [150, 152, 156] }], rough: 0.42, ..p },
             Stuff::Gloves => Paint { base: k.dark, panels: [k.main, k.dark, k.dark, k.dark], cloth: 0.7, rough: 0.8, ..p },
             Stuff::Neck => Paint { base: [30, 30, 33], cloth: 0.8, rough: 0.9, ..p },
@@ -149,6 +196,7 @@ pub fn prints(number: u32) -> Pic {
     ink.write("MX RAW", [BACK[0], BACK[1] + 0.012, BACK[2], 0.08], (0.9, 0.125), 0.10);
     ink.write("MX RAW", FRONT, (0.72, 0.24), 0.165);
     ink.write("MX RAW", LEG, (0.72, 0.217), 0.155);
+    ink.write(&n, PLATE, (0.62, 0.70), [0.62, 0.52, 0.36][n.len() - 1]);
     let edge = ink.wider(7);
     let mut px: Vec<u8> = ink.0.iter().zip(&edge.0).flat_map(|(a, b)| { let a = a.min(1.0); [(a * 255.0) as u8, ((b.min(1.0) - a).max(0.0) * 255.0) as u8, 0, 255] }).collect();
     let (x0, y0, w, h) = ((BLOOM[0] * SIDE as f32) as usize, (BLOOM[1] * SIDE as f32) as usize, (BLOOM[2] * SIDE as f32) as usize, (BLOOM[3] * SIDE as f32) as usize);

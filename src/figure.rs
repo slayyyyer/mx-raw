@@ -411,12 +411,11 @@ impl Body {
                 let across = l.ahead * 0.3 + (t - 0.5) * 0.3;
                 let outside = ((l.right - 0.15) * 0.3).min((0.84 - t) * 1.2) - (1.0 - share) * 0.1;
                 let blade = (0.05 - (across - 0.135).abs()).min(outside);
-                let light = (0.015 - (across - 0.215).abs()).min(outside - 0.03);
                 let back = ((-l.ahead - 0.45) * 0.25).min((1.35 - t) * 1.0) - (1.0 - share);
                 // the letters read from the front to the back on the right, and the other way on the left
                 let u = (t - 0.44) * 1.42 / 0.72;
                 let print = if q.x > 0.0 && l.right > 0.1 { [0.5 + u * p.x.signum(), 0.5 - (l.ahead * 0.3 + (t - 0.44) * 0.3 + 0.03) * 4.6] } else { NO };
-                ([blade, self.knee(q).max(band), back, light], print, 1.0, 0.7)
+                ([blade, self.knee(q).max(band), back, -1.0], print, 1.0, 0.7)
             }
             Stuff::Boots => {
                 let l = self.at[FOOT + 1].inverse().transform_point3(q.as_dvec3()).as_vec3();

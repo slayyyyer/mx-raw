@@ -244,10 +244,20 @@ pub fn strands(style: Style) -> Piece {
             tube(lock, 10, &[(Vec3::Y * 0.79, 0.02, 1.0), (Vec3::Y * 0.795, 0.045, 1.0), (Vec3::Y * 0.82, 0.045, 1.0), (Vec3::Y * 0.825, 0.02, 1.0)], -1.0, Vec3::ZERO);
         }
         let n = match style { Style::Ponytail => 210, Style::Loose => 135, _ => 80 };
+        // the ends run together in tufts, as hair does that the wind has parted
+        const TUFTS: usize = 15;
+        let tufts: Vec<_> = (0..TUFTS).map(|k| {
+            let (far, turn) = (((k as f32 + 0.5) / TUFTS as f32).sqrt() * 0.9, k as f32 * 2.399963);
+            (Vec3::new(turn.cos(), 0.0, turn.sin()) * far, Vec3::new(roll() - 0.5, 0.0, roll() - 0.5), 0.86 + 0.1 * roll())
+        }).collect();
         for s in 0..n {
             // evenly over the lock, and each goes its own way a little
             let (far, turn) = (((s as f32 + 0.5) / n as f32).sqrt(), s as f32 * 2.399963);
-            let (dx, dz, end, shade) = (roll() - 0.5, roll() - 0.5, 0.80 + 0.2 * roll(), roll());
+            let own = Vec3::new(turn.cos(), 0.0, turn.sin()) * far;
+            // each goes with the tuft it is nearest to, but for a few
+            let tuft = tufts.iter().min_by(|a, b| a.0.distance_squared(own).total_cmp(&b.0.distance_squared(own))).unwrap();
+            let astray = if s % 17 == 3 { 1.0f32 } else { 0.0 };
+            let (dx, dz, end, shade) = (roll() - 0.5, roll() - 0.5, tuft.2 + 0.07 * (roll() - 0.5), roll());
             let beat = roll() * 6.0;
             const N: usize = 9;
             let line: Vec<_> = (0..=N).map(|i| {
@@ -257,10 +267,10 @@ pub fn strands(style: Style) -> Piece {
                     (t, match style { Style::Ponytail => 0.036 + 0.042 * step(0.0, 0.3, t) - 0.062 * step(0.4, 1.0, t), _ => 0.06 + 0.02 * step(0.0, 0.3, t) - 0.045 * step(0.5, 1.0, t) })
                 };
                 let loose = style == Style::Loose;
-                let out = Vec3::new(turn.cos() * if loose { 1.5 } else { 1.0 }, 0.0, turn.sin() * if loose { 0.5 } else { 0.9 }) * far * wide;
-                let stray = Vec3::new(dx, 0.0, dz) * 0.05 * u * u + Vec3::new((t * 9.0 + beat).sin(), 0.0, (t * 7.0 + beat * 1.3).cos()) * 0.007 * u;
+                let out = own.lerp(tuft.0, 0.85 * step(0.35, 1.0, u) * (1.0 - astray)) * Vec3::new(if loose { 1.5 } else { 1.0 }, 0.0, if loose { 0.5 } else { 0.9 }) * wide;
+                let stray = (Vec3::new(dx, 0.0, dz) * (0.012 + 0.03 * astray) + tuft.1 * 0.045) * u * u + Vec3::new((t * 9.0 + beat).sin(), 0.0, (t * 7.0 + beat * 1.3).cos()) * 0.007 * u;
                 let thin = if braided { 0.0036 } else { 0.0044 };
-                (out + stray + Vec3::Y * t, thin * (1.0 - 0.75 * step(0.55, 1.0, u)), 0.5 + 0.5 * step(0.25, 0.95, far))
+                (out + stray + Vec3::Y * t, thin * (1.0 - 0.9 * step(0.5, 1.0, u)), 0.5 + 0.5 * step(0.25, 0.95, far))
             }).collect();
             tube(lock, 3, &line, shade, Vec3::new(turn.cos(), 0.0, turn.sin()) * far);
         }
