@@ -87,7 +87,12 @@ fn prints_can_be_read_from_outside() {
         // from in front of the rider their right hand is on the left, and from behind it is on the right
         let j = of(who, Stuff::Jersey);
         let some = |front: bool| j.points.iter().filter(move |q| (q.face > 0.5) == front && q.face.abs() > 0.5 && q.print.iter().all(|v| (0.0..1.0).contains(v)));
-        assert!(some(true).count() > 100 && some(false).count() > 1000);
+        assert!(some(true).count() > 0 && some(false).count() > 0);
+        // square feet of cloth that is printed on
+        let area = |front: bool| j.index.chunks_exact(3).map(|t| [0, 1, 2].map(|k| &j.points[t[k] as usize]))
+            .filter(|t| t.iter().all(|q| (q.face > 0.0) == front && q.face.abs() > 0.15 && q.print.iter().all(|v| (0.0..1.0).contains(v))))
+            .map(|[a, b, c]| (b.at - a.at).cross(c.at - a.at).length() / 2.0).sum::<f32>();
+        assert!((0.11..0.17).contains(&area(true)) && (0.6..0.8).contains(&area(false)), "{} in front, {} behind", area(true), area(false));
         assert!(some(true).filter(|q| q.at.x.abs() > 0.1).all(|q| (q.print[0] < 0.5) == (q.at.x > 0.0)));
         assert!(some(false).filter(|q| q.at.x.abs() > 0.1).all(|q| (q.print[0] > 0.5) == (q.at.x > 0.0)));
     }

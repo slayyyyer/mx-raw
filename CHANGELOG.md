@@ -13,6 +13,9 @@
 - No more short hitches while riding: the ground around you is painted a strip at a time.
 - Faster on tracks with many trees, on every graphics setting: their shadows take less work.
 - No thin line in the sky where two of its pictures meet.
+- Looser race gear that creases and hangs over the waistband, with stretch ribs, stitched seams and vented panels, and black cloth in which something can be seen.
+- Gloves with flatter knuckle guards and fingers that bend softly.
+- Side panels with moulded round corners, and an exhaust burnt blue and purple where it gets hot.
 - Motion blur is half as strong, so the ground near you stays sharp.
 
 ## 0.1.0 (2026-12-29)

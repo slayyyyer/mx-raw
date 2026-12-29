@@ -188,10 +188,12 @@ impl Body {
         let h = self.at[HIPS].matrix3;
         let (up, ahead) = (h.y_axis.as_vec3(), -h.z_axis.as_vec3());
         let c = self.leg.joint - self.leg.ways[0] * self.leg.long[0]; // the joint of the hip
-        let cheek = ball(q - (c - ahead * 0.17 - up * 0.03 - Vec3::X * 0.06), v(0.26, 0.275, 0.27));
+        let cheek = ball(q - (c - ahead * 0.13 - up * 0.02 - Vec3::X * 0.05), v(0.235, 0.255, 0.24));
         let knee = ball(q - (self.leg.joint + (self.leg.fronts[0] + self.leg.fronts[1]).normalize() * 0.035), v(0.205, 0.25, 0.22));
-        let mut d = join(join(join(s.far, l.far, 0.2), cheek, 0.16), knee, 0.1);
+        let mut d = join(join(join(s.far, l.far, 0.2), cheek, 0.12), knee, 0.1);
         if d.abs() > 0.12 { return d; }
+        // it is no egg: drawn in along the middle behind
+        d += 0.045 * step(0.13, 0.0, q.x) * step(0.05, 0.3, -(q - c).dot(ahead)) * step(0.22, 0.0, (q - c).dot(up));
         // panels sewn on: the knee and the band round the waist
         d -= 0.01 * step(-0.004, 0.012, self.knee(q).min(0.05));
         let band = 0.05 - (s.ring / S - 1.86).abs();
@@ -210,18 +212,19 @@ impl Body {
             let (s, arm) = (t.ring / S, self.sleeve.along(&a));
             let share = step(-0.1, 0.12, t.far - a.far);
             // it lies on the shoulders and hangs from the chest and the arms
-            let trunk = 0.012 + if self.bust.is_some() { 0.042 } else { 0.065 } * step(3.3, 2.4, s) * step(0.75, 1.3, s) * (0.45 + 0.55 * step(-0.5, 0.3, t.ahead));
-            let limb = 0.012 + 0.036 * step(0.0, 0.35, arm) * step(1.93, 1.75, arm);
-            let fixed = (share < 0.5 && (s < 1.12 || s > 3.42)) || (share > 0.5 && arm > 1.9);
+            let trunk = 0.012 + if self.bust.is_some() { 0.05 } else { 0.075 } * step(3.3, 2.4, s) * step(0.75, 1.3, s) * (0.6 + 0.4 * step(-0.5, 0.3, t.ahead))
+                + 0.03 * step(0.95, 1.1, s) * step(1.7, 1.35, s); // and what was pulled out of the waistband hangs over it
+            let limb = 0.012 + 0.045 * step(0.0, 0.35, arm) * step(1.93, 1.75, arm);
+            let fixed = (share < 0.5 && (s < 0.97 || s > 3.42)) || (share > 0.5 && arm > 1.9);
             return (trunk + (limb - trunk) * share, fixed, [self.torso.straight(&t) * side, self.sleeve.tube.straight(&a)], share);
         }
         let (s, l) = (self.seat.by(q), self.trouser.by(q));
         let t = self.trouser.along(&l);
         let share = step(-0.1, 0.15, s.far - l.far);
         let brace = step(0.1, 0.6, l.ahead) * step(0.3, 0.12, (t - 1.03).abs()); // which fills the knee
-        let limb = 0.01 + 0.036 * step(0.0, 0.3, t) * step(1.5, 1.3, t) * (1.0 - brace);
+        let limb = 0.01 + 0.05 * step(0.0, 0.3, t) * step(1.5, 1.3, t) * (1.0 - brace);
         let fixed = (share < 0.6 && s.ring / S > 1.78) || t > 1.5 && share > 0.5 || share > 0.9 && self.knee(q) > 0.008;
-        (0.012 + (limb - 0.012) * share, fixed, [self.seat.straight(&s) * side, self.trouser.tube.straight(&l)], share)
+        (0.02 + (limb - 0.02) * share, fixed, [self.seat.straight(&s) * side, self.trouser.tube.straight(&l)], share)
     }
 
     /// How far inside of the panel over the knee.
@@ -265,13 +268,21 @@ impl Body {
         for k in 0..4 {
             // thick at the joints and thin between them
             let some = finger(k);
+            let get = |n: isize| some[n.clamp(0, 3) as usize];
             let mut f = f32::MAX;
-            for w in some.windows(2) {
-                let ((a, r), (b, s)) = (w[0], w[1]);
-                let (c, t) = (a.lerp(b, 0.5), (r + s) / 2.0 - 0.0035);
-                f = join(f, join(rod(l, a, c, r, t), rod(l, c, b, t, s), 0.01), 0.008);
+            let mut last = some[0];
+            for n in 0..12 {
+                // a soft bend through the joints
+                let t = (n % 4 + 1) as f32 / 4.0;
+                let [a, b, c, e] = [-1, 0, 1, 2].map(|i| get(n / 4 + i));
+                let at = b.0 + 0.5 * t * (c.0 - a.0 + t * (2.0 * a.0 - 5.0 * b.0 + 4.0 * c.0 - e.0 + t * (3.0 * (b.0 - c.0) + e.0 - a.0)));
+                let next = (at, b.1 + (c.1 - b.1) * t - 0.004 * (t * std::f32::consts::PI).sin());
+                f = f.min(rod(l, last.0, next.0, last.1, next.1));
+                last = next;
             }
-            d = join(d, f, 0.012);
+            // the leather creases where a finger bends
+            let bent = some[1..3].iter().map(|(at, r)| { let w = l - *at; step(r * 1.5, r * 0.6, w.length()) * (w.y * 420.0 - w.z * 420.0).sin() }).sum::<f32>();
+            d = join(d, f - 0.0016 * bent, 0.009);
         }
         let thumb = join(rod(l, v(-0.12, 0.07, 0.015), v(-0.178, 0.19, -0.055), 0.052, 0.046), rod(l, v(-0.178, 0.19, -0.055), v(-0.145, 0.3, -0.105), 0.045, 0.038), 0.015);
         d = join(d, thumb, 0.035);
@@ -396,7 +407,12 @@ impl Body {
                 // the letters read from the front to the back on the right, and the other way on the left
                 let u = (t - 0.44) * 1.42 / 0.72;
                 let print = if q.x > 0.0 && l.right > 0.1 { [0.5 + u * p.x.signum(), 0.5 - (l.ahead * 0.3 + (t - 0.44) * 0.3 + 0.03) * 4.6] } else { NO };
-                ([blade, self.knee(q).max(band), back, -1.0], print, 1.0, 0.7)
+                // ribs that stretch: over the seat, and above the knee. The way across them goes where other garments keep which side it is
+                let r = s.ring / S;
+                let yoke = ((1.77 - r) * 0.55).min((r - 1.22) * 0.55).min((-s.ahead - 0.3) * 0.3) - share;
+                let above = ((t - 0.60) * 1.42).min((0.745 - t) * 1.42).min((l.ahead - 0.2) * 0.25) - (1.0 - share);
+                let across = if share < 0.5 { r * 0.55 } else { t * 1.42 };
+                ([blade, self.knee(q).max(band), back, yoke.max(above)], print, 1.0 + across, 0.7)
             }
             Stuff::Boots => {
                 let l = self.at[FOOT + 1].inverse().transform_point3(q.as_dvec3()).as_vec3();
@@ -609,11 +625,11 @@ fn dressed(b: &Body, mut g: Piece, solid: impl Fn(Vec3) -> f32 + Sync) -> Piece 
     // it is cut longer than the body, as one has to bend in it
     let long = |i: usize, k: usize| {
         let (a, c, far) = (&worn[i], &worn[k], at[i].distance(at[k]));
-        let [trunk, limb] = [0, 1].map(|n| ((a.2[n] - c.2[n]) * v(1.0, [1.28, 1.2][n], 1.0)).length());
+        let [trunk, limb] = [0, 1].map(|n| ((a.2[n] - c.2[n]) * v(1.04, [1.42, 1.34][n], 1.04)).length());
         let share = (a.3 + c.3) / 2.0;
         // the panel over the knee is stretched tight
         let tight = if g.stuff == Stuff::Pants { step(-0.16, 0.0, b.knee(v(at[i].x.abs(), at[i].y, at[i].z)).max(b.knee(v(at[k].x.abs(), at[k].y, at[k].z)))) } else { 0.0 };
-        let loose = (trunk + (limb - trunk) * share).clamp(far * 0.95, far * 1.4);
+        let loose = (trunk + (limb - trunk) * share).clamp(far * 0.95, far * 1.6);
         loose + (far * 0.99 - loose) * tight
     };
     let flesh = |p: Vec3| { let d = solid(p); if d > 0.05 { d } else { d + b.worn(g.stuff, p).0 } };

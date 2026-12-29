@@ -136,18 +136,18 @@ fn glove(b: &mut Build, own: &Body) {
             let out = Vec3::X.cross(along).normalize();
             let out = if out.z < 0.0 { -out } else { out };
             let at = onto_near(&solid, (a + c) / 2.0, out, -0.001);
-            pad(b, PALE, on * place(at, out, along), v(0.022 - 0.003 * n as f32, 0.007, (c - a).length() * 0.5));
+            pad(b, PALE, on * place(at, out, along), v(0.024 - 0.003 * n as f32, 0.0035, (c - a).length() * 0.5));
         }
         let x = some[0].0.x;
         let out = v(0.0, 0.35, 1.0).normalize();
-        let at = onto_near(&solid, v(x, 0.245, 0.05), out, -0.001);
-        pad(b, PALE, on * place(at, out, Vec3::Y), v(0.031, 0.009, 0.024));
+        let at = onto_near(&solid, v(x, 0.238, 0.05), out, -0.001);
+        pad(b, PALE, on * place(at, out, Vec3::Y), v(0.036, 0.0045, 0.034));
     }
     // what closes it at the wrist
     let back = -on.matrix3.transpose().mul_vec3(own.arm.ways[1]).normalize();
     let front = Vec3::X.cross(back).normalize();
     let front = if front.z < 0.0 { -front } else { front };
-    let net: Vec<Vec<Vec3>> = [0.055f32, 0.115].map(|t| (0..=8).map(|k| on.transform_point3(onto_near(&solid, v(0.0, 0.03, 0.01) + back * t, turned(Vec3::X, front, 20.0 + k as f32 * 16.0), 0.006))).collect()).to_vec();
+    let net: Vec<Vec<Vec3>> = [-0.012f32, 0.042].map(|t| (0..=8).map(|k| on.transform_point3(onto_near(&solid, v(0.0, 0.03, 0.01) + back * t, turned(Vec3::X, front, 20.0 + k as f32 * 16.0), 0.006))).collect()).to_vec();
     b.pressed(PALE, &net, (2, 2), 0.010, None);
 }
 

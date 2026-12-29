@@ -55,6 +55,7 @@ pub struct Paint {
     pub fade: f32, // over how many feet the first panel breaks up into stripes
     pub tone: f32, // how much lighter and darker a pattern makes the cloth
     pub seam: f32, // above 0 the last panel is a line half as wide, feet
+    pub ribs: f32, // above 0 the last panel stretches, and this is how far apart its ribs are, feet
     pub matt: f32, // how rough the second panel is, where it is not as the rest
 }
 
@@ -113,11 +114,11 @@ impl Kit {
 
     pub fn paint(&self, s: Stuff) -> Paint {
         let k = self;
-        let p = Paint { base: k.base, panels: [k.main, k.dark, k.dark, k.light], line: k.light, ink: [k.light, k.dark], cells: [NONE; 2], cloth: 0.0, rough: 0.5, coat: 0.0, thread: 0.0, fade: 0.0, tone: 0.0, seam: 0.0, matt: 0.0 };
+        let p = Paint { base: k.base, panels: [k.main, k.dark, k.dark, k.light], line: k.light, ink: [k.light, k.dark], cells: [NONE; 2], cloth: 0.0, rough: 0.5, coat: 0.0, thread: 0.0, fade: 0.0, tone: 0.0, seam: 0.0, ribs: 0.0, matt: 0.0 };
         const RUBBER: [u8; 3] = [24, 24, 25];
         match s {
             Stuff::Jersey => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [FRONT, BACK], cloth: 1.0, rough: 0.86, fade: 0.17, tone: 0.1, seam: 0.011, ..p },
-            Stuff::Pants => Paint { panels: [k.main, k.dark, k.dark, k.light], cells: [LEG, LEG], cloth: 0.8, rough: 0.8, thread: 0.007, tone: 0.05, ..p },
+            Stuff::Pants => Paint { ribs: 0.036, panels: [k.main, k.dark, k.dark, k.dark], cells: [LEG, LEG], cloth: 0.8, rough: 0.8, thread: 0.007, tone: 0.05, ..p },
             Stuff::Boots => Paint { base: k.boot, panels: [k.main, RUBBER, SLATE, if k.boot == COAL { SLATE } else { [150, 152, 156] }], rough: 0.42, matt: 0.8, ..p },
             Stuff::Gloves => Paint { base: k.dark, panels: [k.main, k.dark, k.dark, SLATE], cloth: 0.7, rough: 0.8, ..p },
             Stuff::Neck => Paint { base: [30, 30, 33], cloth: 0.8, rough: 0.9, ..p },

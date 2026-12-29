@@ -20,6 +20,7 @@ pub struct Build {
     pub left: bool, // everything is mirrored
     pub small: bool, // it is too small to keep light from anything else
     pub smalls: Vec<std::ops::Range<usize>>, // where in the index such are
+    pub corner: f32, // how round the corners of pressed plastic are, feet
 }
 
 /// A place with its y along `way`, and its z as near to `ahead` as can be.
@@ -192,6 +193,7 @@ impl Build {
     }
 
     /// Pressed plastic: a net of places, smooth through all of them but where a row or a column is there twice, and how thick it is. Its edges are rolled a little.
+    /// With `corner` set its four corners are rounded, so many feet.
     pub fn pressed(&mut self, stuff: u8, net: &[Vec<Vec3>], (n, m): (usize, usize), thick: f32, mark: Option<Mark>) {
         let across = |j: usize| net.iter().all(|r| r[j] == r[j + 1]);
         let along = |i: usize| net[i] == net[i + 1];
@@ -199,7 +201,21 @@ impl Build {
         let columns = rows[0].len();
         let cols: Vec<Vec<Vec3>> = (0..columns).map(|c| creased(&rows.iter().map(|r| r[c]).collect::<Vec<_>>(), n, &along)).collect();
         let long = cols[0].len();
-        let get = |i: usize, j: usize| cols[j][i];
+        let mut grid: Vec<Vec<Vec3>> = (0..long).map(|i| (0..columns).map(|j| cols[j][i]).collect()).collect();
+        if self.corner > 0.0 {
+            // a square corner becomes a quarter of a disc, and what is near it goes along
+            let flat = grid.clone();
+            for (i, row) in grid.iter_mut().enumerate() { for (j, at) in row.iter_mut().enumerate() {
+                let (a, b) = (if i * 2 < long { 0 } else { long - 1 }, if j * 2 < columns { 0 } else { columns - 1 });
+                let (to_a, to_b) = (flat[i][j] - flat[a][j], flat[i][j] - flat[i][b]);
+                let (x, y) = (1.0 - to_a.length() / self.corner, 1.0 - to_b.length() / self.corner);
+                if x <= 0.0 || y <= 0.0 { continue; }
+                let (k, l) = (if a == 0 { 1 } else { long - 2 }, if b == 0 { 1 } else { columns - 2 });
+                let (da, db) = ((flat[k][j] - flat[a][j]).normalize_or_zero(), (flat[i][l] - flat[i][b]).normalize_or_zero());
+                *at += da * self.corner * x * (1.0 - (1.0 - y * y / 2.0).sqrt()) + db * self.corner * y * (1.0 - (1.0 - x * x / 2.0).sqrt());
+            } }
+        }
+        let get = |i: usize, j: usize| grid[i][j];
         let out = |i: usize, j: usize| {
             let a = get((i + 1).min(long - 1), j) - get(i.max(1) - 1, j);
             let b = get(i, (j + 1).min(columns - 1)) - get(i, j.max(1) - 1);

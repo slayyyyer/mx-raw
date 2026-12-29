@@ -89,9 +89,14 @@ void fragment() {
 
 	if (stuff == PIPE) {
 		// it was hottest near the engine, and has the colours of that
-		float hot = smoothstep(0.9, -0.5, made.z + 0.5 * (fine.b - 0.5));
-		seen = mix(seen, mix(vec3(0.42, 0.27, 0.13), vec3(0.20, 0.20, 0.36), smoothstep(0.35, 0.9, hot)), 0.75 * smoothstep(0.0, 0.5, hot));
-		hard += 0.12 * hot;
+		float hot = smoothstep(0.95, -0.95, made.z + 0.35 * (fine.b - 0.4));
+		// titanium goes from straw over purple to blue, and pales again where it glowed
+		vec3 burnt = mix(vec3(0.52, 0.42, 0.28), vec3(0.50, 0.29, 0.12), smoothstep(0.15, 0.38, hot));
+		burnt = mix(burnt, vec3(0.27, 0.12, 0.28), smoothstep(0.38, 0.55, hot));
+		burnt = mix(burnt, vec3(0.10, 0.19, 0.46), smoothstep(0.55, 0.70, hot));
+		burnt = mix(burnt, vec3(0.36, 0.40, 0.44), smoothstep(0.76, 0.95, hot));
+		seen = mix(seen, burnt, 0.85 * smoothstep(0.02, 0.3, hot));
+		hard += 0.06 * hot;
 	} else if (stuff == CAST || stuff == COVER) {
 		// sand left its grain on it
 		bump = (grain.rgb - 0.5) * 0.5;

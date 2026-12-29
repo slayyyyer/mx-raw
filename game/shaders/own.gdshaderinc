@@ -12,6 +12,7 @@ uniform float thread = 0.0;
 uniform float fade = 0.0; // over how many feet the first panel breaks up into stripes
 uniform float tone = 0.0; // how strong the pattern in the cloth is
 uniform float seam = 0.0; // above 0 the last panel is a line, and this half its width
+uniform float ribs = 0.0; // above 0 the last panel stretches, and this is how far apart its ribs are
 uniform float matt = 0.0; // how rough the second panel is, above 0
 uniform vec3 ink;
 uniform vec3 ink_edge;
@@ -65,6 +66,23 @@ vec4 three(vec3 p, vec3 n) {
 	return texture(soil, p.zy) * w.x + texture(soil, p.xz) * w.y + texture(soil, p.xy) * w.z;
 }
 
+// How a surface faces that is so many feet higher than it was made.
+vec3 raised(vec3 n, vec3 at, float high) {
+	vec3 x = dFdx(at), y = dFdy(at);
+	vec3 a = cross(y, n), b = cross(n, x);
+	float all = dot(x, a);
+	return normalize(abs(all) * n - sign(all) * (dFdx(high) * a + dFdy(high) * b));
+}
+
+// A seam where two panels meet: how deep it is drawn in, and the thread to either side of it.
+vec2 sewn(float far, float along) {
+	float size = max(fwidth(far), 0.0002);
+	float near = 1.0 - smoothstep(0.004, 0.012, size);
+	float deep = exp(-far * far / 0.00006);
+	float dash = smoothstep(0.25, 0.35, abs(fract(along / 0.03) - 0.5));
+	return vec2(deep, smoothstep(0.5, -0.5, (abs(abs(far) - 0.017) - 0.0022) / size) * (1.0 - dash)) * near;
+}
+
 void fragment() {
 	vec3 flat_way = normalize(cross(dFdx(made.xyz), dFdy(made.xyz)));
 	vec3 c = mix(base, panel3, seam > 0.0 ? line_at(inside.w, seam) : on(inside.w));
@@ -102,15 +120,38 @@ void fragment() {
 		// a weave that is seen from near; the folds are in the shape
 		vec4 g = three(made.xyz * 9.0, flat_way);
 		NORMAL = normalize(NORMAL + vec3(g.r - 0.5, g.g - 0.5, 0.0) * 0.22 * cloth);
-		RIM = 0.12 * cloth;
-		RIM_TINT = 0.5;
+		RIM = 0.3 * cloth;
+		RIM_TINT = 0.6;
+		// no cloth is quite black, least of all with dust in it
+		seen += 0.026 * cloth * (1.0 - smoothstep(0.02, 0.2, light));
+		float high = 0.0;
+		float along = made.x * 0.9 + made.y * 1.1 + made.z * 0.8;
+		vec2 s = max(sewn(inside.y, along), sewn(inside.z, along));
+		if (seam <= 0.0) { s = max(s, sewn(inside.w, along)); }
+		if (fade <= 0.0) { s = max(s, sewn(inside.x, along)); }
+		if (ribs > 0.0) { s = max(s, sewn(made.x, made.y + made.z)); } // up the middle, in front and behind
+		high -= 0.0035 * s.x;
+		seen = mix(seen * (1.0 - 0.45 * s.x), vec3(0.22), 0.5 * s.y);
+		if (ribs > 0.0) {
+			float each = UV2.x / ribs;
+			float much = on(inside.w) * (1.0 - on(inside.x)) * (1.0 - smoothstep(0.3, 0.8, fwidth(each)));
+			float rib = abs(sin(each * PI));
+			high += 0.006 * rib * much;
+			seen *= mix(1.0, 0.45 + 0.75 * rib, much);
+		}
+		// the second panel is a mesh that lets the wind through
+		vec2 q = vec2(made.x + made.z, made.y + 0.5 * made.z) / 0.021;
+		q.x += 0.5 * mod(floor(q.y), 2.0);
+		float hole = smoothstep(0.30, 0.18, length(fract(q) - 0.5)) * on(inside.y) * (1.0 - smoothstep(0.25, 0.6, length(fwidth(made.xyz)) / 0.021));
+		seen *= 1.0 - 0.6 * hole;
+		NORMAL = raised(NORMAL, VERTEX, high);
 	}
 	CLEARCOAT = coat;
 	CLEARCOAT_ROUGHNESS = 0.12;
 	METALLIC = 0.75 * glass;
 	AO = made.w;
 	IRRADIANCE = around(over, under, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	AO_LIGHT_AFFECT = 0.45;
+	AO_LIGHT_AFFECT = 0.45 + 0.3 * cloth;
 #ifdef SOLID
 	ALPHA = solid;
 #else
