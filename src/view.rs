@@ -8,7 +8,7 @@ use crate::dirt::Ground;
 use crate::track::Camera;
 
 const SWING: f64 = 0.28; // seconds in which it goes most of the way round after the bike
-const INTO: f64 = 0.17; // how many seconds ahead of the bike it looks round a corner
+const INTO: f64 = 0.05; // how many seconds ahead of the bike it looks round a corner
 const SOFT: f64 = 0.06; // and up and down after it
 const DOWN: f64 = 0.21; // radians the rider looks down at the track
 

@@ -1322,3 +1322,103 @@ fn the_stick_takes_it_quickly_from_side_to_side() {
     let over = (0..200).find(|_| { steered_on(&mut b, &g, 32.0, STEP * 1.01, -1.0); b.lean() < -0.6 }).map_or(9.0, |k| k as f64 * STEP);
     assert!(over < 0.59, "{over:.2} s from side to side");
 }
+
+#[test]
+fn at_little_help_the_turn_carries_the_bike() {
+    // part of the stick still pushed the bars outward, and it lay over further than the turn it made
+    let g = flat();
+    for speed in [35.0, 50.0] {
+        let mut b = helped(0.2);
+        steered(&mut b, &g, speed, 1.5, |_| 1.0);
+        let was = flat_way(&b);
+        steered_on(&mut b, &g, speed, 0.5, 1.0);
+        let share = was.angle_to(flat_way(&b)).abs() / 0.5 / (32.2 * b.lean().abs().tan() / b.go.length());
+        assert!((0.82..1.1).contains(&share), "at {speed} ft/s {share:.2} of it");
+    }
+}
+
+/// How fast it is and how much gas the engine gets after a while with the gas held wide open.
+fn wide_open(help: f64, speed: f64, stick: f64, seconds: f64) -> (f64, f64) {
+    let g = flat();
+    let mut b = helped(help);
+    rolling(&mut b, &g, speed);
+    run(&mut b, &g, &Controls { throttle: 1.0, steer: stick, ..NONE }, seconds);
+    (b.go.length(), b.gas)
+}
+
+#[test]
+fn in_a_fast_corner_the_rider_does_not_let_the_gas_carry_it_wide() {
+    // from kept falls: the stick right over and the gas wide open, from 24 to 42 mph in the middle of a corner
+    let (fast, gas) = wide_open(0.2, 40.0, 1.0, 1.2);
+    assert!(fast < 56.0 && (0.55..0.75).contains(&gas), "{fast:.0} ft/s with {gas:.2} of the gas");
+    assert!(wide_open(0.2, 40.0, 0.5, 1.2).1 > 0.99, "half the stick leaves all of it");
+    assert!(wide_open(0.2, 40.0, 0.0, 1.2).1 > 0.99, "and so does a straight");
+    assert!(wide_open(0.0, 40.0, 1.0, 0.4).1 > 0.99, "nobody helps");
+    assert!(wide_open(0.2, 16.0, 1.0, 0.15).1 > 0.99, "a slow one is left with the gas opened");
+}
+
+#[test]
+fn a_whip_leaves_the_gas_alone() {
+    let g = flat();
+    let mut b = helped(0.2);
+    rolling(&mut b, &g, 50.0);
+    b.at.y += 25.0;
+    b.go.y = 20.0;
+    run(&mut b, &g, &Controls { throttle: 1.0, steer: 1.0, ..NONE }, 0.8);
+    assert!(b.lean().abs() > 0.45 && b.gas > 0.99, "{} {}", b.lean(), b.gas);
+}
+
+/// How far the nose points to the inside of the corner it leans into, against where it goes.
+fn nose_in(b: &Bike) -> f64 {
+    let way = b.turn.inverse() * b.go;
+    f64::atan2(-way.x, -way.z.min(-1.0)) * b.lean().signum()
+}
+
+/// The furthest the nose points out of a corner, from a second into one on, until it is slow. A tight one has it out a little by itself.
+fn nose_out(help: f64, speed: f64, more: impl Fn(&mut Bike), c: Controls) -> (f64, f64) {
+    let g = flat();
+    let mut b = helped(help);
+    rolling(&mut b, &g, speed);
+    run(&mut b, &g, &Controls { throttle: 1.0, steer: 1.0, ..NONE }, 0.7);
+    more(&mut b);
+    let mut most = 0.0f64;
+    for k in 0..154 {
+        b.step(&g, &Solid::default(), &c);
+        let v = b.go.length();
+        if v < 9.0 { break; }
+        // it has a moment to come back
+        if k > 50 { most = most.max(-nose_in(&b) - (77.0 * b.lean().abs().min(1.2).tan() / (v * v)).atan()); }
+    }
+    (most.to_degrees(), b.go.length())
+}
+
+#[test]
+fn a_front_brake_grabbed_in_a_corner_does_not_wash_the_front_out() {
+    // seen in a recorded ride: the gas shut and the brake pulled, and it slid on with the nose 50 degrees out of the corner
+    for speed in [35.0, 50.0] {
+        let (out, left) = nose_out(0.2, speed, |_| {}, Controls { front: 1.0, steer: 1.0, ..NONE });
+        assert!(out < 12.0 && left > 12.0, "from {speed} ft/s the nose goes {out:.0} degrees out, and {left:.0} ft/s are left");
+        assert!(left < speed - 10.0, "it still brakes: {left:.0} ft/s are left of {speed}");
+    }
+}
+
+#[test]
+fn a_straight_front_brake_is_all_the_players() {
+    let g = flat();
+    let left = |help: f64| {
+        let mut b = helped(help);
+        rolling(&mut b, &g, 50.0);
+        run(&mut b, &g, &Controls { front: 0.5, ..NONE }, 0.6);
+        b.go.length()
+    };
+    assert!((left(0.0) - left(0.2)).abs() < 1.0, "{} {}", left(0.0), left(0.2));
+}
+
+#[test]
+fn a_nose_thrown_out_of_the_corner_is_brought_back() {
+    for speed in [45.0, 60.0] {
+        let kicked = |b: &mut Bike| b.spin.y += b.lean().signum() * 12.0;
+        let (out, _) = nose_out(0.2, speed, kicked, Controls { throttle: 0.3, steer: 1.0, ..NONE });
+        assert!(out < 12.0, "from {speed} ft/s it stays {out:.0} degrees out");
+    }
+}

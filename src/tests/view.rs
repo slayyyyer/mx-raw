@@ -91,10 +91,11 @@ fn into(turns: f64, seconds: f64, rate: f64) -> f64 {
 
 #[test]
 fn in_a_corner_it_looks_where_the_corner_goes() {
-    // it swung round behind the bike and showed the outside, 16 degrees off at this pace
+    // it swung round behind the bike and showed the outside, 16 degrees off at this pace. Looking 10 degrees ahead of it made
+    // a bike that goes round well look as if it slid out
     for rate in [40.0, 70.0, 144.0] {
         let far = into(1.0, 1.5, rate);
-        assert!((5.0..16.0).contains(&far), "{far:.1} degrees into it at {rate} pictures a second");
+        assert!((0.5..6.0).contains(&far), "{far:.1} degrees into it at {rate} pictures a second");
     }
     assert!((into(1.0, 1.5, 70.0) + into(-1.0, 1.5, 70.0)).abs() < 0.5, "the same to both sides");
     assert!(into(3.0, 1.5, 70.0).abs() < 25.0, "not wildly in a spin of the way it goes: {:.0}", into(3.0, 1.5, 70.0));
