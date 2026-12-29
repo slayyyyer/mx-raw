@@ -1440,3 +1440,34 @@ fn let_go_in_a_corner_it_comes_up_and_does_not_fall_to_the_other_side() {
         assert!(far < 5.0 && up > 0.0 && up < 0.5, "at {speed} ft/s {far:.0} degrees to the other side, up in {up:.2} s");
     }
 }
+
+/// A bike well over to the right at full stick that does not turn, with so much on each wheel.
+fn stalled(load: [f64; 2]) -> (Bike, Ground) {
+    let g = flat();
+    let mut b = helped(0.2);
+    rolling(&mut b, &g, 28.0);
+    run(&mut b, &g, &Controls { throttle: 0.3, steer: 1.0, ..NONE }, 1.0);
+    (b.spin, b.load) = (DVec3::ZERO, load);
+    (b, g)
+}
+
+#[test]
+fn bars_are_not_wound_round_while_the_front_wheel_is_light() {
+    // from a recorded ride: over a bump in a corner nothing answered to them, so they went to the stop, and there the wheel
+    // came down, dug in, and threw the rear up
+    let c = Controls { steer: 1.0, ..NONE };
+    let into = |load| { let (b, g) = stalled(load); -b.helps(&g, &c).bars.0 };
+    let (stands, light) = (into([250.0, 200.0]), into([0.0, 300.0]));
+    assert!(stands > 60.0 && light.abs() < 12.0, "{stands:.0} with the wheel on the ground, {light:.0} with it light");
+    // nor past what the lean needs, however little it turns
+    let (mut b, g) = stalled([250.0, 200.0]);
+    b.bars -= 0.35;
+    assert!(-b.helps(&g, &c).bars.0 < 12.0, "{:.0} at {:.0} degrees", -b.helps(&g, &c).bars.0, b.bars.to_degrees());
+}
+
+#[test]
+fn a_rider_keeps_it_going_round_while_the_front_wheel_is_light() {
+    let c = Controls { steer: 1.0, ..NONE };
+    let round = |load| { let (b, g) = stalled(load); -b.helps(&g, &c).yaw.0 };
+    assert!(round([0.0, 300.0]) > 150.0 && round([300.0, 200.0]).abs() < 1.0, "{:.0} {:.0}", round([0.0, 300.0]), round([300.0, 200.0]));
+}

@@ -6,10 +6,11 @@
 //! With `calm=1` they push the stick only as far as the corner needs, where they otherwise throw it from edge to edge.
 //! Any other KEY is one of the settings to change.
 //! `falls=20` rides that many kept falls again instead, from `from=2` seconds before each on, with the stick as it was.
-//! `last=1` tells how the last ride went round its corners, as the game kept it.
+//! `last=1` tells how the last ride went round its corners, as the game kept it, and `again=1` rides it again in
+//! pieces of 1.6 seconds from where it was each time, with the same controls, to see what a change does to it.
 use glam::*;
 use rayon::prelude::*;
-use rutline::{bike::*, crash::Crash, files::{self, Files}, home::{usual, Home}, ride::{News, Ride}, spray::Dice, track::Track};
+use rutline::{bike::*, config::Config, crash::Crash, files::{self, Files}, home::{usual, Home}, ride::{News, Ride}, spray::Dice, track::Track};
 use std::collections::VecDeque;
 
 fn flat(p: DVec3) -> DVec2 { DVec2::new(p.x, p.z) }
@@ -147,14 +148,49 @@ fn corners(ride: &Crash) {
     }
 }
 
+/// Rides a ride that was kept again, a piece at a time, as the bike goes now.
+fn again(ride: &Crash, home: &Home, c: &mut Config, set: &[(&str, &str)]) {
+    let t = Track::load(&home.files, &ride.track).unwrap();
+    c.set("bike", &ride.bike);
+    ride.settings.iter().for_each(|(k, v)| c.set(k, &v.to_string()));
+    set.iter().for_each(|(k, v)| c.set(k, v));
+    let n = ride.steps.len().saturating_sub(70) / 16;
+    let all = (0..n).into_par_iter().map(|piece| {
+        let mut r = Ride::new(&t, c);
+        (r.wait, r.gate) = (0.0, 0.0);
+        ride.steps[piece * 16].put(&mut r.bike);
+        r.back_on();
+        let mut s = [0.0f64; 7];
+        for i in 0..(1.6 / STEP) as usize {
+            let was = flat(r.bike.go);
+            r.step(&ride.steps[piece * 16 + i / 4].controls());
+            if r.news.contains(&News::Down) { s[2] = 1.0; break; }
+            let (b, v) = (&r.bike, r.bike.go.length());
+            let (side, tan) = (b.lean().signum(), b.lean().abs().min(1.2).tan());
+            if b.lean().abs() < 0.5 || v < 13.0 || i < 24 { continue; }
+            let way = b.turn.inverse() * b.go;
+            if -b.bars * side > 0.52 { s[0] = 1.0; }
+            if f64::atan2(-way.x, -way.z.min(-1.0)) * side < -0.4 - (77.0 * tan / (v * v)).atan() { s[1] = 1.0; }
+            for (s, x) in s[3..].iter_mut().zip([was.angle_to(flat(b.go)) / STEP * v / 32.2 * side, tan, v, 1.0]) { *s += x; }
+        }
+        s
+    }).reduce(|| [0.0; 7], |a, b| std::array::from_fn(|i| a[i] + b[i]));
+    println!("{}, {n} pieces: the bars go round to the stop in {:.0}, the nose far out in {:.0}, down in {:.0}; leaning {:.0}% of what the lean carries, {:.2} g to the side at {:.1} mph",
+        ride.track, all[0], all[1], all[2], 100.0 * all[3] / all[4], all[3] / all[6], all[5] / all[6] * 0.682);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let get = |k: &str, usual: f64| args.iter().find_map(|a| a.strip_prefix(k)?.strip_prefix('=')?.parse().ok()).unwrap_or(usual);
     let (own, game) = files::installed().expect("MX Simulator is not here");
     let home = Home::open(usual(), Files::open(&own, &game).into());
     let mut c = home.config();
-    let mine = ["rides", "seconds", "pace", "late", "grabs", "calm", "last", "falls", "from"];
+    let mine = ["rides", "seconds", "pace", "late", "grabs", "calm", "last", "again", "falls", "from"];
     let set: Vec<(&str, &str)> = args.iter().filter_map(|a| a.split_once('=')).filter(|a| !mine.contains(&a.0)).collect();
+    if get("again", 0.0) > 0.0 {
+        match home.last_ride() { Some(l) => again(&l, &home, &mut c, &set), None => println!("no ride is kept yet") }
+        return;
+    }
     if get("last", 0.0) > 0.0 {
         match home.last_ride() { Some(l) => corners(&l), None => println!("no ride is kept yet") }
         return;
