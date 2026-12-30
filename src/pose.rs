@@ -54,6 +54,7 @@ const WAIST: DVec3 = DVec3::new(0.0, -0.75, 0.0); // what the back bends about
 const SWING: f64 = 10.0;
 const REST: f64 = 0.45;
 const PASSES: f64 = 0.65;
+const NECKS: f64 = 0.85; // radians a head turns away from where the bike points
 const MOST: DVec3 = DVec3::new(0.6, 0.5, 0.5);
 
 pub const JOINTS: usize = 14;
@@ -67,6 +68,7 @@ pub struct Limbs {
     going: DVec3, // how fast it does
     was: DVec3,  // a step before
     round: (f64, f64), // how far the bike leans into a corner, to the right, a step before and now; nothing in the air
+    looks: DVec3, // where the rider looks as it flies: the way it goes, as long as they mind it, 0 to 1
     last: Option<(DVec3, DQuat, DVec3)>, // where the bike and the body on it were
 }
 
@@ -85,11 +87,12 @@ impl Limbs {
         let body = s.turn.inverse() * s.rider;
         let last = self.last.replace((s.at, s.turn, body));
         let (rest, dt) = (Limbs::rest(s, body), dt.max(1e-4));
-        let Some((_, turn, was)) = last.filter(|l| l.0.distance(s.at) < 10.0 + 200.0 * dt) else {
-            (self.sway, self.was, self.going, self.round) = (rest, rest, DVec3::ZERO, (0.0, 0.0));
+        let Some((at, turn, was)) = last.filter(|l| l.0.distance(s.at) < 10.0 + 200.0 * dt) else {
+            (self.sway, self.was, self.going, self.round, self.looks) = (rest, rest, DVec3::ZERO, (0.0, 0.0), DVec3::ZERO);
             return;
         };
-        let corner = if s.fork.max(s.shock) > 0.012 { over(s.turn) } else { 0.0 };
+        let (corner, looks) = if s.fork.max(s.shock) > 0.012 { (over(s.turn), DVec3::ZERO) } else { (0.0, ((s.at - at) / dt / 15.0).clamp_length_max(1.0)) };
+        self.looks += (looks - self.looks) * (1.0 - (-dt / 0.15).exp());
         self.round.1 += (corner - self.round.1) * (1.0 - (-dt / 0.12).exp());
         let spin = ((turn.inverse() * s.turn).to_scaled_axis() / dt).clamp_length_max(9.0);
         // the body goes down and the back bends with it
@@ -224,7 +227,12 @@ impl Pose {
         }
         // the head stays more upright than the bike, and looks where the bars point and round the corner
         let nose = (s.turn * DVec3::NEG_Z).y.clamp(-1.0, 1.0).asin().clamp(-0.7, 0.7);
-        let head = about(torso.transform_point3(NECK), DQuat::from_rotation_z(0.6 * over + 0.1 * round) * DQuat::from_rotation_y(0.6 * s.bars - 0.6 * round) * DQuat::from_rotation_x(-0.12 - 0.5 * nose), DVec3::ZERO);
+        let held = DQuat::from_rotation_z(0.6 * over + 0.1 * round) * DQuat::from_rotation_y(0.6 * s.bars - 0.6 * round) * DQuat::from_rotation_x(-0.12 - 0.5 * nose);
+        // thrown sideways, it turns to where they will come down as far as a neck does
+        let (ahead, way) = (held * DVec3::NEG_Z, s.turn.inverse() * limbs.looks.normalize_or(s.turn * held * DVec3::NEG_Z));
+        let off = ahead.angle_between(way);
+        let turned = DQuat::from_axis_angle(ahead.cross(way).normalize_or(DVec3::Y), (off - 0.25).clamp(0.0, NECKS) * limbs.looks.length());
+        let head = about(torso.transform_point3(NECK), turned * held, DVec3::ZERO);
         let eye = frame.transform_point3(body + EYE);
         Pose { parts: parts.map(|p| frame * p), bones: bones.map(|b| frame * b), head: frame * head, eye }
     }

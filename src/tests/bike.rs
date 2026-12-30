@@ -1708,12 +1708,47 @@ fn a_lean_on_the_lip_throws_a_whip_flat() {
             let last = held.last().unwrap();
             assert!(last[1].abs() < 25.0 && last[2].abs() < 14.0, "held, it lands leaning {:.0}, {:.0} sideways", last[1], last[2]);
             let half = most(&thrown(help, speed, 0.0, 0.55, |t| 0.55 * halfway(t)), 2);
-            assert!((12.0..50.0).contains(&half), "with half a stick it goes {half:.0} round");
+            assert!(half > 12.0 && half < 0.75 * most(&fly, 2), "with half a stick it goes {half:.0} round");
             // and with nothing on the lip it is no more than it was
             let late = most(&thrown(help, speed, 0.0, 0.0, |t| if t > 0.15 { halfway(t) } else { 0.0 }), 2);
             assert!(late < 45.0, "over only in the air it goes {late:.0} round");
         }
     }
+}
+
+#[test]
+fn a_whip_never_stops_on_its_way() {
+    // it leaned fast on the face, stood still as it left the lip, snapped round, lay there for up to a second and snapped back
+    // at 250 degrees a second
+    for help in [0.15, 0.2] {
+        for speed in [62.0, 75.0, 88.0] {
+            let fly = thrown(help, speed, 0.0, 1.0, |_| 1.0);
+            let all = fly.len() as f64 * STEP;
+            let pace = |t: f64, n: usize| { let k = ((t / STEP) as usize).min(fly.len() - 14); (fly[k + 13][n] - fly[k][n]) / (13.0 * STEP) };
+            let soon = pace(0.03, 1).hypot(pace(0.03, 2));
+            assert!(soon > 50.0, "just off the lip it goes on at {soon:.0} degrees a second");
+            let snaps = (0..12).map(|k| pace(k as f64 * 0.05, 1).hypot(pace(k as f64 * 0.05, 2))).fold(0.0, f64::max);
+            assert!(snaps < 2.5 * soon, "and does not snap round at {snaps:.0} after {soon:.0}");
+            let fast = (0..(all / 0.05) as usize).map(|k| pace(k as f64 * 0.05, 2).abs()).fold(0.0, f64::max);
+            assert!(fast < 215.0, "{speed}: {fast:.0} degrees a second at most");
+            // how long it lies within a few degrees of its furthest
+            let most = fly.iter().map(|x| x[2]).fold(0.0, f64::max);
+            let lies = fly.iter().filter(|x| x[2] > most - 4.0).count() as f64 * STEP;
+            assert!(most > 58.0 && lies < 0.3 * all, "{speed}: it lies {lies:.2} of {all:.2} seconds at {most:.0} degrees");
+        }
+    }
+}
+
+#[test]
+fn a_lean_low_over_the_lip_is_no_small_jump() {
+    // laid over 50 degrees and more its middle was within two feet of the ground, which was taken for a landing: no whip
+    let g = ground(|_, z| 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) * f64::from(u8::from(z > LIP)));
+    let mut b = helped(0.15);
+    rolling(&mut b, &g, 62.0);
+    b.at.z = LIP + 5.0; // the rear wheel is still on the face
+    b.at.y = g.height(b.at.x, b.at.z) + 1.5;
+    b.go = DVec3::new(0.0, 21.0, -58.0);
+    assert!(b.lands(&g).0 > 1.2, "{:.2} seconds", b.lands(&g).0);
 }
 
 #[test]

@@ -63,6 +63,24 @@ fn limbs_stay_joined_and_keep_their_shape() {
 }
 
 #[test]
+fn in_a_whip_the_rider_looks_where_it_goes() {
+    // the head was fixed to the bike, and stared at the ground beside the track while that lay flat across it
+    for side in [-1.0, 1.0] {
+        let mut s = state(2.02, 0.3, 0.0, 0.0, 0.0);
+        s.turn = DQuat::from_rotation_y(-side * 1.2) * DQuat::from_rotation_z(-side * 1.3);
+        let mut l = Limbs::default();
+        for _ in 0..128 {
+            s.at += DVec3::new(0.0, 0.0, -55.0) / 128.0;
+            s.rider += DVec3::new(0.0, 0.0, -55.0) / 128.0;
+            l.step(Some(&s), None, 1.0 / 128.0);
+        }
+        let sees = |l: &Limbs| (Pose::of(&s, l, 55.0, &|_, _| -9.0).head.matrix3 * DVec3::NEG_Z).angle_between(DVec3::NEG_Z).to_degrees();
+        let (stiff, turned) = (sees(&Limbs::default()), sees(&l));
+        assert!(turned < 45.0 && turned < stiff - 20.0, "it looks {turned:.0} degrees off the way it goes, and {stiff:.0} with a stiff neck");
+    }
+}
+
+#[test]
 fn elbows_point_out_and_knees_point_ahead() {
     let s = state(2.6, 0.5, 0.0, 0.3, 0.3);
     let p = Pose::of(&s, &Limbs::default(), 30.0, &|_, _| -9.0);
