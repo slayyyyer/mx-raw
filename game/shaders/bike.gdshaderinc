@@ -59,8 +59,15 @@ float on(float far) {
 
 vec4 three(vec3 p, vec3 n) {
 	vec3 w = pow(abs(n), vec3(4.0));
+	w = max(w / (w.x + w.y + w.z) - 0.04, 0.0);
 	w /= w.x + w.y + w.z;
-	return texture(soil, p.zy) * w.x + texture(soil, p.xz) * w.y + texture(soil, p.xy) * w.z;
+	// most of it faces one way: what would hardly be seen is not looked up
+	vec3 x = dFdx(p), y = dFdy(p);
+	vec4 c = vec4(0.0);
+	if (w.x > 0.0) { c += textureGrad(soil, p.zy, x.zy, y.zy) * w.x; }
+	if (w.y > 0.0) { c += textureGrad(soil, p.xz, x.xz, y.xz) * w.y; }
+	if (w.z > 0.0) { c += textureGrad(soil, p.xy, x.xy, y.xy) * w.z; }
+	return c;
 }
 
 void fragment() {

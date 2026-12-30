@@ -24,6 +24,7 @@
 - A wider bare tank with a black cap, and a seat with rounded ends that lies on the fender.
 - Small wrinkles in loose cloth, and no more crumpled knots at elbows and knees; dirt packed between the knobs of the tyres, and knobs with torn edges.
 - The brake discs are ground in circles, and no longer flash all at once in the light.
+- Bike and rider take less of the graphics card's time, most of all when they fill the picture.
 - Dirt builds up over a whole race instead of one lap, with long splashes up the rider's back and over the panels, thrown by the wheels.
 - Knitted cuffs and collar, and gloves with a name and a strap to pull at.
 - A rider who falls no longer comes to lie with a leg folded up over the back.
