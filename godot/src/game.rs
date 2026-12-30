@@ -468,7 +468,8 @@ impl MxRaw {
     fn ride(&mut self, i: &Pressed, dt: f64) {
         let mut hit = |k| self.hands.pressed(k, i);
         let (pause, step, again, start, before, after, menu, shot) = (hit("pause_key"), hit("step_key"), hit("rewind_key"), hit("skip_key"), hit("prev_key"), hit("next_key"), hit("console_key"), hit("screenshot_key"));
-        let own = self.hands.controls(i);
+        let own = self.hands.controls(i, dt);
+        if let Some(b) = self.hands.stuck() { self.say(format!("Your {b} brake does not spring all the way back. The game lets go of it for you.")); }
         let (ghost, auto, fixed, keeps) = (self.asks("ghost") && self.measured(), self.asks("auto") || self.asks("bench"), self.asks("shots"), !self.measured());
         let pace = self.asked.get("pace").and_then(|v| v.parse().ok()).unwrap_or(32.0);
         let Some(s) = &mut self.scene else { return };

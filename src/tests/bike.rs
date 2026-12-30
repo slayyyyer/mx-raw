@@ -1661,3 +1661,21 @@ fn a_slide_on_the_lip_starts_a_whip() {
         }
     }
 }
+
+#[test]
+fn a_whip_comes_back_when_the_stick_is_let_go() {
+    // high up it hung there, 36 degrees over for more than a second, until it was time to land
+    let g = flat();
+    for help in [0.15, 0.2] {
+        let mut b = helped(help);
+        rolling(&mut b, &g, 60.0);
+        b.at.y += 70.0;
+        b.go.y = 10.0;
+        b.turn *= DQuat::from_rotation_z(-0.65) * DQuat::from_rotation_y(-0.4);
+        let was = (b.lean().abs(), nose_in(&b).abs());
+        run(&mut b, &g, &NONE, 1.0);
+        let now = (b.lean().abs(), nose_in(&b).abs());
+        assert!(now.0 < was.0 * 0.45 && now.1 < was.1 * 0.45, "leans {:.0} of {:.0} degrees after a second, and points {:.0} of {:.0} sideways", now.0.to_degrees(), was.0.to_degrees(), now.1.to_degrees(), was.1.to_degrees());
+        assert!(b.lean().abs() > 0.03 || b.spin.length() < 1.0, "without a snap");
+    }
+}

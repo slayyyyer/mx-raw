@@ -34,14 +34,42 @@ impl Pads {
     }
 }
 
+const STILL: f64 = 0.02; // how little a trigger moves that nobody holds, of all it can
+const STUCK: f64 = 0.5; // seconds after which one that is partly pulled is stuck. On the gas no finger held one still for longer than 0.12
+const PULLS: f64 = 0.06; // and how much further it is pulled before it brakes again
+
+/// A brake on a trigger, which may be worn and not spring all the way back: then it would brake for as long as you ride.
+#[derive(Default)]
+struct Trigger {
+    at: f64,    // where it has been
+    still: f64, // for so many seconds, with the gas open
+    rest: f64,  // where it is when nobody pulls it
+}
+
+impl Trigger {
+    /// How hard it brakes, `dt` seconds after it was last asked.
+    fn read(&mut self, raw: f64, gas: f64, dt: f64) -> f64 {
+        // stuck means partly pulled: one that is all the way in, as at the gate, is held
+        let waits = gas > 0.5 && raw > STILL && raw < 0.95 && (raw - self.at).abs() < STILL;
+        (self.at, self.still) = if waits { (self.at, self.still + dt) } else { (raw, 0.0) };
+        if self.still > STUCK { self.rest = raw; }
+        self.rest = self.rest.min(raw);
+        if self.rest < STILL { return raw; }
+        let from = self.rest + PULLS;
+        ((raw - from) / (1.0 - from).max(0.03)).clamp(0.0, 1.0)
+    }
+}
+
 pub struct Hands {
     does: HashMap<&'static str, Binding>,
     down: HashMap<&'static str, bool>, // what was pressed when last asked
+    brakes: [Trigger; 2],
+    told: bool, // that one is stuck
 }
 
 impl Hands {
     pub fn new(c: &Config) -> Hands {
-        Hands { does: KEYS.iter().filter(|k| k.kind == Kind::Control).map(|k| (k.name, Binding::parse(c.text(k.name)))).collect(), down: HashMap::new() }
+        Hands { does: KEYS.iter().filter(|k| k.kind == Kind::Control).map(|k| (k.name, Binding::parse(c.text(k.name)))).collect(), down: HashMap::new(), brakes: Default::default(), told: false }
     }
 
     fn level(&self, what: &str, i: &Input) -> f64 {
@@ -55,11 +83,22 @@ impl Hands {
         now && !was
     }
 
-    pub fn controls(&mut self, i: &Input) -> Controls {
+    /// Which brake does not spring back, once, as soon as it is found.
+    pub fn stuck(&mut self) -> Option<&'static str> {
+        let one = self.brakes.iter().position(|b| b.rest >= STILL && b.still > STUCK).filter(|_| !self.told)?;
+        self.told = true;
+        Some(["front", "rear"][one])
+    }
+
+    /// What the rider does, `dt` seconds after it was last asked.
+    pub fn controls(&mut self, i: &Input, dt: f64) -> Controls {
         let l = |k: &str| self.level(k, i);
         let (steer, lean) = (l("right_key") - l("left_key"), l("lean_backward_key") - l("lean_forward_key"));
+        let (throttle, front, rear) = (l("throttle_key"), l("front_brake_key"), l("rear_brake_key"));
+        let (front, rear) = (self.brakes[0].read(front, throttle, dt), self.brakes[1].read(rear, throttle, dt));
+        let l = |k: &str| self.level(k, i);
         Controls {
-            throttle: l("throttle_key"), front: l("front_brake_key"), rear: l("rear_brake_key"), clutch: l("clutch_key"), steer, lean, foot: l("dab_key") >= 0.5, back: l("back_up_key") >= 0.5,
+            throttle, front, rear, clutch: l("clutch_key"), steer, lean, foot: l("dab_key") >= 0.5, back: l("back_up_key") >= 0.5,
             up: self.pressed("upshift_key", i), down: self.pressed("downshift_key", i),
         }
     }

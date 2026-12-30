@@ -25,6 +25,8 @@
 - Small wrinkles in loose cloth, and no more crumpled knots at elbows and knees; dirt packed between the knobs of the tyres, and knobs with torn edges.
 - The brake discs are ground in circles, and no longer flash all at once in the light.
 - Whips: lean the bike over on the face of a jump and keep the stick there. With help the rear now steps out on the lip instead of being held, and the whip carries on in the air until you let go or it is time to land.
+- With help a whip comes back in a second or so once the stick is let go, however high up you are.
+- A brake trigger that does not spring all the way back no longer brakes while you ride. On the gas the game notices within half a second, tells you once, and lets go; pull it further and it brakes as ever.
 - With help the bike moves less in the air when nobody asks it to: spin it takes along from the take-off dies away, and the bars seldom go to their stop.
 - With help the bike goes round corners about as hard on the gas as in recorded laps: it leans up to nine degrees further there, and its tyres hold more. Braking, sliding and banks that rise inside the corner are left as they were.
 - With help the rear no longer swings round when you brake into a corner with the gas shut: the clutch slips instead of letting the engine drag the rear wheel, and the front brake is eased a little sooner.

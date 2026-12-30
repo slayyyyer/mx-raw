@@ -923,13 +923,16 @@ impl Bike {
             let holds = (near * (catch * 2.0).min(1.0)).max(calms * 0.7);
             let points = off - 0.4 * want * (1.0 - near);
             let stills = CALMS * calms * (1.0 - caught); // not while it is put right for the landing
+            // let go, it comes back in a second or so, but for the little that is the player's
+            let rest = |off: f64| off - off.clamp(-CROOKED, CROOKED);
+            let comes = CALMS * 2.5 * calms * (1.0 - caught) * (1.0 - smooth(want.abs() / 0.3));
             // and spin the way the stick points is a whip, and the player's
             let own = |spin: f64| 1.0 - smooth(-spin * want.signum() / 0.3) * want.abs();
             let (caught, early, near, whips) = (caught * catch, early * catch, near * catch, whips * help);
             return Help {
-                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (WHIPS.0 * want - lean), caught * 400.0 + whips * 170.0 + stills * own(self.spin.z)),
+                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (WHIPS.0 * want - lean) - comes * rest(lean), caught * 400.0 + whips * 170.0 + stills * own(self.spin.z)),
                 nose: (early * 450.0 * pace(0.05 + 0.3 * c.lean - nose, 1.5), early * 450.0),
-                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want), near * 550.0 + whips * 260.0 + stills * own(self.spin.y)),
+                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want) + comes * rest(off), near * 550.0 + whips * 260.0 + stills * own(self.spin.y)),
                 bars: (holds * 120.0 * (points - self.bars), holds * 8.0), less: holds,
             };
         }

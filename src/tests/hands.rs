@@ -19,13 +19,13 @@ fn the_config_says_what_does_what() {
     let mut h = Hands::new(&c);
     let mut i = held(&["s", "b"]);
     i.pads[0] = Pad { axes: [-0.5, 0.0, 0.0, 0.0, 0.0, 1.0], buttons: 1 << 15 };
-    let got = h.controls(&i);
+    let got = h.controls(&i, 0.01);
     assert!((got.steer + 0.5).abs() < 1e-9 && got.throttle == 1.0 && got.lean == 1.0 && got.up && got.back && !got.down && got.front == 0.0, "{got:?}");
-    assert!(!h.controls(&i).up, "one press shifts once");
+    assert!(!h.controls(&i, 0.01).up, "one press shifts once");
     i.pads[0].buttons = 0;
-    h.controls(&i);
+    h.controls(&i, 0.01);
     i.pads[0].buttons = 1 << 15;
-    assert!(h.controls(&i).up);
+    assert!(h.controls(&i, 0.01).up);
 }
 
 #[test]
@@ -64,4 +64,33 @@ fn a_pad_moves_through_the_menu_like_the_arrow_keys() {
     assert_eq!(t.keys(&pad(1 << 12, 0.0, 0.0), 0.01), Some(Enter));
     assert_eq!((0..200).map(|_| t.keys(&pad(1 << 12, 0.0, 0.0), 0.01).iter().len()).sum::<usize>(), 0, "a button never repeats");
     assert_eq!(t.keys(&pad(1 << 13, 0.0, 0.0), 0.01), Some(Escape));
+}
+
+/// The brake as it comes out, for each hundredth of a second, of a trigger that is where `raw` says, with that much gas.
+fn braked(seconds: f64, raw: impl Fn(f64) -> f64, gas: f64) -> Vec<f64> {
+    let mut t = Trigger::default();
+    (0..(seconds * 100.0) as usize).map(|k| t.read(raw(k as f64 / 100.0), gas, 0.01)).collect()
+}
+
+#[test]
+fn a_trigger_that_does_not_spring_back_stops_braking() {
+    // a rider's front brake stayed at 0.64 for twenty seconds on full gas, flickering by one step of its sensor
+    let flicker = |t: f64| 0.64 + if (t * 100.0) as usize % 3 == 0 { 0.0045 } else { 0.0 };
+    let out = braked(3.0, flicker, 1.0);
+    assert!(out[20] > 0.6, "a brake is a brake at first: {}", out[20]);
+    assert!(out[80..].iter().all(|b| *b == 0.0), "but not after half a second: {:?}", &out[80..90]);
+    // pulled again it brakes, all the way, and is let go of when it is back where it sticks, there or a little lower
+    let out = braked(4.0, |t| if t < 2.0 { flicker(t) } else if t < 3.0 { 1.0 } else { 0.57 }, 1.0);
+    assert!(out[250] > 0.99 && out[350] == 0.0, "{} {}", out[250], out[350]);
+    // and once it has sprung back it is a brake like any other
+    let out = braked(4.0, |t| if t < 2.0 { flicker(t) } else if t < 3.0 { 0.0 } else { 0.5 }, 0.0);
+    assert_eq!(out[350], 0.5);
+}
+
+#[test]
+fn a_brake_the_rider_holds_goes_on_braking() {
+    let steady = |_: f64| 0.6;
+    assert!(braked(3.0, steady, 0.0).iter().all(|b| *b == 0.6), "held still into a corner with the gas shut");
+    assert!(braked(3.0, |_| 1.0, 1.0).iter().all(|b| *b == 1.0), "pulled all the way at the gate");
+    assert!(braked(3.0, |t| 0.5 + 0.1 * (t * 8.0).sin(), 1.0).iter().all(|b| *b >= 0.4), "a finger that moves");
 }
