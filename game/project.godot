@@ -28,6 +28,10 @@ environment/ssao/quality=1
 
 [shader_globals]
 
+sunward={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
 calm={
 "type": "float",
 "value": 1.0

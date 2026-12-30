@@ -23,6 +23,7 @@ uniform float rough = 0.5;
 uniform float coat = 0.0;
 uniform float glass = 0.0;
 global uniform float calm;
+global uniform vec3 sunward;
 global uniform vec3 over;  // the light from the sky, and from the ground
 global uniform vec3 under;
 #ifdef SOLID
@@ -81,6 +82,15 @@ vec2 sewn(float far, float along) {
 	float deep = exp(-far * far / 0.00006);
 	float dash = smoothstep(0.25, 0.35, abs(fract(along / 0.03) - 0.5));
 	return vec2(deep, smoothstep(0.5, -0.5, (abs(abs(far) - 0.017) - 0.0022) / size) * (1.0 - dash)) * near;
+}
+
+// Small wrinkles in loose cloth, 0 to 1: round on top, wide between, and gathered in some places.
+float wrinkles(vec3 p) {
+	vec3 q = p + 0.045 * sin(p.yzx * 13.0 + vec3(0.0, 2.0, 4.0)) + 0.016 * sin(p.zxy * 31.0);
+	float a = 0.5 + 0.5 * cos(dot(q, vec3(46.0, 26.0, 36.0)));
+	float b = 0.5 + 0.5 * cos(dot(q, vec3(-34.0, 38.0, 50.0)) + 2.6);
+	float here = 0.5 + 0.5 * sin(dot(p, vec3(9.0, -13.0, 11.0))) * sin(dot(p, vec3(-7.0, 8.0, 12.0)) + 0.7);
+	return a * sqrt(a) * smoothstep(0.35, 0.8, here) + b * sqrt(b) * smoothstep(0.65, 0.2, here);
 }
 
 void fragment() {
@@ -155,6 +165,14 @@ void fragment() {
 			high += 0.006 * rib * much;
 			seen *= mix(1.0, 0.45 + 0.75 * rib, much);
 		}
+		// finer than the folds in the shape: most where it is loose or squeezed, none on what is stretched or padded
+		float slack = clamp(0.35 + UV2.y + 0.7 * (1.0 - made.w), 0.0, 1.0) * (1.0 - smoothstep(0.006, 0.02, length(fwidth(made.xyz))));
+		// where the light only just does not reach, one would stick out into it
+		slack *= smoothstep(0.04, 0.40, abs(dot(NORMAL, (VIEW_MATRIX * vec4(sunward, 0.0)).xyz)));
+		if (ribs > 0.0) { slack *= (1.0 - on(inside.w)) * (1.0 - on(inside.y)); }
+		float fold = wrinkles(made.xyz);
+		high += 0.0042 * slack * fold;
+		seen *= 1.0 - 0.16 * slack * (0.4 - fold);
 		// the second panel is a mesh that lets the wind through
 		vec2 q = vec2(made.x + made.z, made.y + 0.5 * made.z) / 0.021;
 		q.x += 0.5 * mod(floor(q.y), 2.0);

@@ -122,6 +122,13 @@ void fragment() {
 	} else if (stuff == RUBBER) {
 		bump = (grain.rgb - 0.5) * 0.35;
 		hard += 0.1 * (grain.b - 0.5);
+		if (wheel > 0.0) {
+			// knobs are torn along their edges and scoured on top
+			float top = smoothstep(0.55, 0.85, made.w) * smoothstep(wheel * 0.86, wheel * 0.90, length(made.yz));
+			seen = mix(seen, vec3(0.105, 0.10, 0.095), 0.8 * edge * top);
+			seen *= 1.0 + 0.5 * top * (grain.r - 0.35);
+			bump *= 1.0 + 1.5 * top;
+		}
 	} else if (plastic) {
 		// moulded, not quite flat, and scratched by boots, knees and branches
 		bump = (fine.rgb - 0.5) * 0.05;
@@ -130,6 +137,13 @@ void fragment() {
 		hard += 0.25 * worn + 0.12 * (fine.r - 0.5);
 		varnish *= 1.0 - 0.7 * worn;
 		seen = mix(seen, seen * 0.8 + 0.05, 0.4 * worn);
+	} else if (stuff == STEEL && wheel > 0.0 && abs(n.x) > 0.8) {
+		// the pads grind a brake in circles: a light makes a streak across it, not a mirror of all of it
+		float out_there = length(made.yz);
+		vec4 rings = texture(soil, vec2(out_there * 9.0, 0.37)) - 0.5;
+		bump = vec3(0.0, made.yz / max(out_there, 0.01)) * (rings.r + 0.6 * rings.g) * 0.9;
+		hard = 0.46 + 0.12 * rings.b;
+		seen *= 0.80 + 0.5 * (rings.g + 0.5) * 0.5;
 	} else if (stuff == STEEL || stuff == BRIGHT || stuff == TUBE) {
 		hard += 0.2 * (fine.r - 0.5);
 	}
@@ -165,6 +179,12 @@ void fragment() {
 		// the ground is still between the knobs, and their tops are clean
 		float out_there = length(made.yz);
 		dust = max(dust, (0.25 + 0.6 * much) * (1.0 - smoothstep(wheel * 0.90, wheel * 0.97, out_there)) * (0.35 + fine.b));
+		// and packed hard in some places, with none in others
+		float packed = smoothstep(0.46 - 0.18 * much, 0.51 - 0.18 * much, three(made.xyz * 3.1, n).b + 0.12 * (grain.r - 0.5));
+		packed *= smoothstep(0.80, 0.55, made.w + 0.25 * (fine.r - 0.5)); // what is open is knocked clean
+		packed *= smoothstep(wheel * 0.80, wheel * 0.88, out_there);
+		dust = max(dust, 0.95 * packed);
+		bump = mix(bump, (grain.rgb - 0.5) * 1.3, packed);
 	}
 #ifndef SOLID
 	// and what the wheels threw: large splashes, and small ones all round them

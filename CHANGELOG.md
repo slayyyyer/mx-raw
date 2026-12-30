@@ -22,6 +22,8 @@
 - Spokes, chain and the fork's inner tubes shine as metal: they were in the dark, as light was only measured at their hidden ends.
 - Boots with a hinge at the ankle, a cup round the heel, a name behind and scratches where they rub; a glossier helmet with clean edges between its colours; goggles with a mirror that turns from red to gold.
 - A wider bare tank with a black cap, and a seat with rounded ends that lies on the fender.
+- Small wrinkles in loose cloth, and no more crumpled knots at elbows and knees; dirt packed between the knobs of the tyres, and knobs with torn edges.
+- The brake discs are ground in circles, and no longer flash all at once in the light.
 - Side panels with moulded round corners, and an exhaust of golden titanium, burnt purple and blue where it gets hot.
 - Motion blur is half as strong, so the ground near you stays sharp.
 

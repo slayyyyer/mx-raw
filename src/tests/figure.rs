@@ -185,6 +185,28 @@ fn she_has_a_figure_of_her_own() {
 }
 
 #[test]
+fn no_cloth_is_crumpled_into_a_knot() {
+    // on arms and legs a fold may be deep, but the cloth does not turn back on itself. At the waist it has a rim, which does.
+    for who in [Who::Man, Who::Woman] {
+        for s in [Stuff::Jersey, Stuff::Pants] {
+            let g = of(who, s);
+            let at: Vec<Vec3> = g.points.iter().map(|p| p.at).collect();
+            let level = crate::cloth::faces(&crate::cloth::soften(&at, &g.index, 14, 0.7), &g.index);
+            let (mut back, mut all, mut worst) = (0.0, 0.0, (0.0f32, Vec3::ZERO));
+            for t in g.index.chunks_exact(3) {
+                let [a, b, c] = [0, 1, 2].map(|k| at[t[k] as usize]);
+                let way = (b - a).cross(c - a) / 2.0;
+                let along = way.normalize_or_zero().dot((level[t[0] as usize] + level[t[1] as usize] + level[t[2] as usize]).normalize_or_zero());
+                if a.x.abs() < 0.4 { continue; }
+                all += way.length();
+                if along < 0.1 { back += way.length(); if along < worst.0 { worst = (along, a); } }
+            }
+            assert!(back < 0.0004 * all, "{who:?} {s:?}: {:.3} % turned back, worst at {:?}", back / all * 100.0, worst.1);
+        }
+    }
+}
+
+#[test]
 fn every_hard_part_is_closed() {
     let own = Body::new(Who::Man);
     for stuff in [Stuff::Boots, Stuff::Gloves] {

@@ -645,7 +645,7 @@ fn dressed(b: &Body, mut g: Piece, solid: impl Fn(Vec3) -> f32 + Sync) -> Piece 
     let flesh = |p: Vec3| { let d = solid(p); if d > 0.05 { d } else { d + b.worn(g.stuff, p).0 } };
     let sheet = Sheet { at: &at, index: &g.index, fixed: &fixed };
     let x = drape(&sheet, &long, &flesh, v(0.0, -0.0002, 0.00012), 0.0002, 260);
-    let mut x = soften(&x, &g.index, 1, 0.35);
+    let mut x = crate::cloth::unknot(soften(&x, &g.index, 1, 0.35), &g.index);
     for (x, (at, f)) in x.iter_mut().zip(at.iter().zip(&fixed)) { if *f { *x = *at; } }
     let out = faces(&x, &g.index);
     // it is darker down in the folds

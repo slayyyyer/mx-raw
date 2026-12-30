@@ -59,6 +59,28 @@ pub fn faces(at: &[Vec3], index: &[u32]) -> Vec<Vec3> {
     out.iter().map(|n| n.normalize_or(Vec3::Y)).collect()
 }
 
+/// Pulls out what is crumpled so far that the cloth turns back on itself. The other folds stay as they are.
+pub fn unknot(mut at: Vec<Vec3>, index: &[u32]) -> Vec<Vec3> {
+    for _ in 0..40 {
+        let level = faces(&soften(&at, index, 14, 0.7), index);
+        let mut knot = vec![false; at.len()];
+        for t in index.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| t[k] as usize);
+            let way = (at[b] - at[a]).cross(at[c] - at[a]).normalize_or_zero();
+            if way.dot((level[a] + level[b] + level[c]).normalize_or_zero()) < 0.3 { for k in [a, b, c] { knot[k] = true; } }
+        }
+        if !knot.contains(&true) { break; }
+        // and what is next to it, so that no edge is left
+        for _ in 0..2 {
+            let was = knot.clone();
+            for t in index.chunks_exact(3) { if t.iter().any(|k| was[*k as usize]) { for k in t { knot[*k as usize] = true; } } }
+        }
+        let flat = soften(&at, index, 3, 0.6);
+        for (k, p) in at.iter_mut().enumerate() { if knot[k] { *p = flat[k]; } }
+    }
+    at
+}
+
 /// Where the points come to rest. `long` is how far apart two of them are in the pattern, `flesh` how far a place is
 /// outside of the body, `pull` what draws the cloth and `air` what blows it up, feet a step and step.
 pub fn drape(s: &Sheet, long: &dyn Fn(usize, usize) -> f32, flesh: &(impl Fn(Vec3) -> f32 + Sync), pull: Vec3, air: f32, steps: usize) -> Vec<Vec3> {

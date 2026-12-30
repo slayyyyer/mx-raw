@@ -229,6 +229,7 @@ fn light(node: &Gd<Node3D>, l: &mut Loaded) -> Shine {
     // where the sun is far brighter than white can show, white gear would be one flat glow
     let full = (0..3).map(|k| linear(shade[k] + sun[k])).sum::<f32>() / 3.0;
     RenderingServer::singleton().global_shader_parameter_set("calm", &(1.25 / full).clamp(0.45, 1.0).to_variant());
+    RenderingServer::singleton().global_shader_parameter_set("sunward", &to.to_variant());
     let mut air = node.get_node_as::<WorldEnvironment>("Air").get_environment().unwrap();
     air.set_ambient_light_color(Color::from_rgb(shade[0], shade[1], shade[2]));
     // half of it comes from where the sky is bright, and all together it is as much as the track's maker wanted
