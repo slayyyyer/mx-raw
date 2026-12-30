@@ -54,6 +54,7 @@ impl Fall {
                     self.pull(a, b, least);
                 }
             }
+            self.hips();
             self.knees();
             for k in 0..JOINTS {
                 self.land(k, g, solid);
@@ -68,6 +69,21 @@ impl Fall {
         let by = d * ((far - long) / far / (LIGHT[a] + LIGHT[b]));
         self.at[a] += by * LIGHT[a];
         self.at[b] -= by * LIGHT[b];
+    }
+
+    /// A thigh goes only so far behind the body: it pushes the hips on before it folds up over the back.
+    fn hips(&mut self) {
+        let right = self.at[2] - self.at[1];
+        let ahead = (self.at[0] - (self.at[3] + self.at[4]) / 2.0).cross(right).normalize_or_zero();
+        for (hip, knee) in [(3, 9), (4, 10)] {
+            let thigh = self.at[knee] - self.at[hip];
+            let less = -0.42 * thigh.length() - thigh.dot(ahead);
+            if less > 0.0 {
+                let by = ahead * (less / (LIGHT[knee] + LIGHT[hip]));
+                self.at[knee] += by * LIGHT[knee];
+                self.at[hip] -= by * LIGHT[hip];
+            }
+        }
     }
 
     /// Knees bend forward.

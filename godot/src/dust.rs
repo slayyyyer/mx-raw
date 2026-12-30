@@ -117,9 +117,10 @@ impl Dust {
     }
 }
 
-/// How dirty bike and rider are after so many feet of such ground, from 0 to 1.
+/// How dirty bike and rider are after so many feet of such ground, from 0 to 1: soon half, and the rest bit by bit over a whole race.
 pub fn soiled(was: f64, feet: f64) -> f64 {
-    was + (0.8 - was).max(0.0) * (1.0 - (-feet / 2600.0).exp())
+    let steps = (feet / 50.0).ceil().max(1.0);
+    (0..steps as usize).fold(was, |d, _| d + feet / steps * ((0.52 - d).max(0.0) / 2400.0 + (0.95 - d).max(0.0) / 17000.0))
 }
 
 /// The stored colour of a map's picture, four bytes a pixel, at a place.
@@ -154,7 +155,12 @@ mod tests {
     fn dirt_builds_up_over_a_lap_and_stays_below_all() {
         let lap = soiled(0.0, 3500.0);
         assert!((0.4..0.6).contains(&lap), "{lap}");
-        assert!((0..100).fold(0.0, |d, _| soiled(d, 3500.0)) <= 0.8);
+        assert!((0..100).fold(0.0, |d, _| soiled(d, 3500.0)) <= 0.95);
+        // the longer you ride the dirtier it gets, and how often it is added up makes no difference
+        let moto = (0..8).fold(0.0, |d, _| soiled(d, 3500.0));
+        assert!(moto > lap + 0.25, "{lap} after a lap, {moto} after eight");
+        let bits = (0..3500).fold(0.0, |d, _| soiled(d, 1.0));
+        assert!((bits - lap).abs() < 0.01, "{bits} and {lap}");
     }
 
     #[test]

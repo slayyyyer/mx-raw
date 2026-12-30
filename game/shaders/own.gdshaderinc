@@ -165,6 +165,14 @@ void fragment() {
 			high += 0.006 * rib * much;
 			seen *= mix(1.0, 0.45 + 0.75 * rib, much);
 		}
+		if (seam > 0.0) {
+			// collar and cuffs are knitted in ribs
+			float each = inside.z / 0.0135;
+			float much = on(inside.z) * (1.0 - smoothstep(0.3, 0.8, fwidth(each)));
+			float rib = abs(sin(each * PI));
+			high += 0.0045 * rib * much;
+			seen *= mix(1.0, 0.55 + 0.65 * rib, much);
+		}
 		// finer than the folds in the shape: most where it is loose or squeezed, none on what is stretched or padded
 		float slack = clamp(0.35 + UV2.y + 0.7 * (1.0 - made.w), 0.0, 1.0) * (1.0 - smoothstep(0.006, 0.02, length(fwidth(made.xyz))));
 		// where the light only just does not reach, one would stick out into it
@@ -195,6 +203,14 @@ void fragment() {
 	float much = mud * (0.12 + 0.88 * low) * (1.0 - 0.7 * glass);
 	float edge = 0.59 - 0.36 * much - 0.1 * much * (1.0 - made.w);
 	float film = smoothstep(edge, edge + 0.13, spots.b + 0.35 * three(made.xyz * 3.7, flat_way).b) * min(much * 8.0, 1.0);
+	// the rear wheel throws a stripe of it up the back, and those ahead throw some at the chest, in long splashes
+	float behind = smoothstep(0.1, 0.6, flat_way.z + 0.35 * flat_way.y) * exp(-made.x * made.x / 0.10);
+	float ahead = 0.55 * smoothstep(0.2, 0.7, -flat_way.z);
+	vec2 at = vec2(made.x, made.y - 0.6 * made.z);
+	float splash = texture(soil, at * vec2(2.6, 0.55)).b + 0.45 * texture(soil, at.yx * vec2(1.9, 6.0) + 0.37).b;
+	float thrown = max(behind, ahead) * smoothstep(0.05, 0.5, mud) * (1.0 - 0.8 * glass);
+	float least = 0.75 - 0.26 * thrown * (0.4 + 0.6 * mud);
+	film = max(film, smoothstep(least, least + 0.05, splash) * step(0.02, thrown));
 	seen = mix(seen, mud_colour * (0.55 + 0.7 * spots.a), max(film * 0.88, much * 0.35));
 	hard = mix(hard, 0.95, max(film, much * 0.5));
 	METALLIC *= 1.0 - film;

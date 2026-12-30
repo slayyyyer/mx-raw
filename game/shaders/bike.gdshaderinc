@@ -193,6 +193,17 @@ void fragment() {
 	float from = 0.59 - 0.36 * much - 0.16 * much * (1.0 - made.w);
 	film = smoothstep(from, from + 0.10, spots.b + 0.35 * small.b) * min(much * 8.0, 1.0);
 	film = max(film, 0.9 * smoothstep(0.80 - 0.22 * much, 0.86 - 0.22 * much, small.b) * min(much * 8.0, 1.0));
+	if (frame > 0.0) {
+		// each wheel throws long splashes outward, over the panels behind it and up under the tail
+		vec2 rear = made.zy - vec2(2.45, -0.60);
+		vec2 front = made.zy - vec2(-1.98, -0.30);
+		vec2 q = dot(rear, rear) < dot(front, front) ? rear : front;
+		float far = length(q);
+		float splash = texture(soil, vec2(atan(q.y, q.x) * 1.5, far * 0.35)).b + 0.45 * texture(soil, vec2(atan(q.y, q.x) * 5.0, far * 1.3) + 0.4).b;
+		float thrown = smoothstep(0.05, 0.5, mud) * smoothstep(2.3, 1.1, far);
+		float least = 0.76 - 0.24 * thrown * (0.4 + 0.6 * mud);
+		film = max(film, smoothstep(least, least + 0.05, splash) * step(0.02, thrown));
+	}
 	bump = mix(bump, (small.rgb - 0.5) * 0.9, film);
 	dust = max(dust, much * 0.25);
 #endif

@@ -174,6 +174,11 @@ fn glove(b: &mut Build, own: &Body) {
     let front = if front.z < 0.0 { -front } else { front };
     let net: Vec<Vec<Vec3>> = [-0.012f32, 0.042].map(|t| (0..=8).map(|k| on.transform_point3(onto_near(&solid, v(0.0, 0.03, 0.01) + back * t, turned(Vec3::X, front, 20.0 + k as f32 * 16.0), 0.006))).collect()).to_vec();
     b.pressed(PALE, &net, (2, 2), 0.010, None);
+    // the end of the strap, that one pulls at, and a loop on the inside to get in by
+    let tab: Vec<Vec<Vec3>> = [-0.004f32, 0.034].map(|t| (0..=3).map(|k| on.transform_point3(onto_near(&solid, v(0.0, 0.03, 0.01) + back * t, turned(Vec3::X, front, 26.0 + k as f32 * 15.0), 0.013))).collect()).to_vec();
+    b.pressed(MAIN, &tab, (2, 2), 0.008, None);
+    let pull: Vec<_> = [(0.040f32, 0.004f32), (0.075, 0.014), (0.115, 0.014), (0.150, 0.004)].map(|(t, h)| (on.transform_point3(onto_near(&solid, v(0.0, 0.03, 0.01) + back * t, -front, h)), [0.022, 0.004])).to_vec();
+    b.beam(RUBBER, &pull, on.transform_vector3(-front), 3.0, (4, 8), None);
 }
 
 /// The same for something small: it starts nearer.

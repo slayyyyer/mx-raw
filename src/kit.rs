@@ -127,7 +127,7 @@ impl Kit {
                 Paint { base: cloth, line, ink: [line, k.dark], ribs: 0.036, panels: [blade, k.dark, k.dark, k.dark], cells: [LEG, LEG], cloth: 0.8, rough: 0.8, thread: 0.007, tone: 0.05, ..p }
             }
             Stuff::Boots => Paint { base: k.boot, panels: [k.main, RUBBER, SLATE, if k.boot == COAL { SLATE } else { [150, 152, 156] }], ink: [if k.boot == COAL { CHALK } else { COAL }; 2], cells: [LEG; 2], rough: 0.42, matt: 0.8, ..p },
-            Stuff::Gloves => Paint { base: k.dark, panels: [k.main, k.dark, k.dark, SLATE], cloth: 0.7, rough: 0.8, ..p },
+            Stuff::Gloves => Paint { base: k.dark, panels: [k.main, k.dark, k.dark, SLATE], ink: [CHALK, k.dark], cells: [LEG; 2], cloth: 0.7, rough: 0.8, ..p },
             Stuff::Neck => Paint { base: [30, 30, 33], cloth: 0.8, rough: 0.9, ..p },
             Stuff::Shell => Paint { panels: [k.main, k.dark, [12, 12, 13], k.light], ink: [CHALK, [250, 190, 40]], cells: [BLOOM; 2], rough: 0.3, coat: 1.0, ..p },
             Stuff::Peak => Paint { panels: [k.main, k.dark, k.dark, k.light], rough: 0.34, coat: 0.8, ..p },

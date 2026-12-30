@@ -435,7 +435,9 @@ impl Body {
                 let l = self.at[HAND + 1].inverse().transform_point3(q.as_dvec3()).as_vec3();
                 let back = l.z - 0.045 - 0.35 * (l.y - 0.2).max(0.0);
                 let fingers = (l.y - 0.33).max(-0.03 - l.z);
-                ([back.min(l.y - 0.02), fingers, -0.02 - l.y, -1.0], NO, 1.0, 0.0)
+                // the name lies across the back of the hand, to be read from behind it
+                let print = if back > -0.01 && l.y < 0.3 { [0.5 + p.x.signum() * (l.x + 0.022) / 0.215, 0.5 - (l.y - 0.125) / 0.070] } else { NO };
+                ([back.min(l.y - 0.02), fingers, -0.02 - l.y, -1.0], print, 1.0, 0.0)
             }
             _ => ([-1.0; 4], NO, 1.0, 0.0),
         }

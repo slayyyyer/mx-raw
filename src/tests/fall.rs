@@ -56,3 +56,24 @@ fn it_does_not_go_through_what_stands_there() {
     (0..256).for_each(|_| f.step(&g, &wall));
     assert!(f.middle().x < 74.0, "{}", f.middle());
 }
+
+#[test]
+fn no_leg_folds_up_over_the_back() {
+    let g = ground(0.0);
+    let mut worst = 0.0f64;
+    for k in 0..24 {
+        // thrown every way, some of them spinning over
+        let a = k as f64 * 0.7;
+        let mut f = thrown(&g, 3.0 + (k % 4) as f64, DVec3::new(a.sin() * 25.0, (k % 3) as f64 * 6.0, a.cos() * 25.0));
+        let spin = DVec3::new((a * 1.3).cos(), 0.3, (a * 1.3).sin()) * (k % 5) as f64 * 1.5;
+        let middle = f.middle();
+        for (p, was) in f.at.iter().zip(&mut f.was) { *was -= spin.cross(*p - middle) * STEP; }
+        for n in 0..(4.0 / STEP) as usize {
+            f.step(&g, &Solid::default());
+            if n % 8 > 0 { continue; }
+            let ahead = (f.at[0] - (f.at[3] + f.at[4]) / 2.0).cross(f.at[2] - f.at[1]).normalize();
+            for (hip, knee) in [(3, 9), (4, 10)] { worst = worst.max((f.at[hip] - f.at[knee]).normalize().dot(ahead)); }
+        }
+    }
+    assert!(worst < 0.6, "a thigh {:.0} degrees behind the body", worst.asin().to_degrees());
+}
