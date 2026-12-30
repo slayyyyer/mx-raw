@@ -94,3 +94,19 @@ fn a_brake_the_rider_holds_goes_on_braking() {
     assert!(braked(3.0, |_| 1.0, 1.0).iter().all(|b| *b == 1.0), "pulled all the way at the gate");
     assert!(braked(3.0, |t| 0.5 + 0.1 * (t * 8.0).sin(), 1.0).iter().all(|b| *b >= 0.4), "a finger that moves");
 }
+
+#[test]
+fn a_trigger_known_to_stick_is_let_go_of_at_once() {
+    // it stuck in four corners of one ride, and braked for half a second on full gas each time: the rear came round
+    let mut t = Trigger::default();
+    let mut braked = |seconds: f64, raw: f64, gas: f64| (0..(seconds * 100.0) as usize).filter(|_| t.read(raw, gas, 0.01) > 0.0).count();
+    let first = braked(1.0, 0.6, 1.0);
+    assert!((17..35).contains(&first), "longer than any finger held one still, 0.16 seconds, but no more than that needs: {first}");
+    braked(0.5, 0.0, 1.0);
+    // pulled into the next corner it brakes for as long as the gas is shut, and sticks somewhere else
+    assert_eq!(braked(0.3, 0.9, 0.0) + braked(0.5, 0.45, 0.0), 80);
+    assert_eq!(braked(1.0, 0.45, 1.0), 0, "it has not moved for half a second, and now the gas is open");
+    braked(0.5, 0.0, 1.0);
+    let again = braked(1.0, 0.7, 1.0);
+    assert!((17..24).contains(&again), "one that comes to rest on the gas: {again}");
+}
