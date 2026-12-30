@@ -396,7 +396,7 @@ impl Scene {
             rs.global_shader_parameter_set("mud_from", &v3(p.ride.pose(p.part()).parts[REAR].translation - DVec3::Y).to_variant());
         }
         if self.dusty { self.dust.0.go(&p.ride, p.part(), under, if p.still { 0.0 } else { dt.min(0.1) }); }
-        self.dust.1.go(&[(0, self.dust.0.specks(at.eye))], &at);
+        self.dust.1.go(&[(0, self.dust.0.specks(at.eye, p.ride.bike.at))], &at);
         self.dirt.go(&p.ride.spray.specks(p.part(), at.eye), &at);
         if !left_out(&self.without, "roost") && !p.still {
             let (r, much, dt) = (&p.ride, c.num("roost_density").clamp(0.0, 300.0) / 100.0, dt.min(0.1));

@@ -55,7 +55,9 @@ const SWING: f64 = 10.0;
 const REST: f64 = 0.45;
 const PASSES: f64 = 0.65;
 const NECKS: f64 = 0.85; // radians a head turns away from where the bike points
-const MOST: DVec3 = DVec3::new(0.6, 0.5, 0.5);
+const MOST: DVec3 = DVec3::new(0.6, 0.6, 0.85);
+// how a rider lets the bike swing round under them in a whip, for each radian it leans: bent down more, more upright than the bike, and off the seat to the upper side
+const STAYS: (f64, f64, DVec3) = (0.45, 0.3, DVec3::new(-1.0, 0.18, 0.0));
 
 pub const JOINTS: usize = 14;
 
@@ -86,7 +88,7 @@ impl Limbs {
         };
         let body = s.turn.inverse() * s.rider;
         let last = self.last.replace((s.at, s.turn, body));
-        let (rest, dt) = (Limbs::rest(s, body), dt.max(1e-4));
+        let (rest, dt) = (self.rest(s, body), dt.max(1e-4));
         let Some((at, turn, was)) = last.filter(|l| l.0.distance(s.at) < 10.0 + 200.0 * dt) else {
             (self.sway, self.was, self.going, self.round, self.looks) = (rest, rest, DVec3::ZERO, (0.0, 0.0), DVec3::ZERO);
             return;
@@ -106,11 +108,13 @@ impl Limbs {
     }
 
     /// How the back is held when nothing shakes it.
-    fn rest(s: &State, body: DVec3) -> DVec3 {
+    fn rest(&self, s: &State, body: DVec3) -> DVec3 {
         // flat when standing or right at the back, more upright on the seat; and up to a point as it would be on level ground
         let bow = 0.25 * ((2.3 - body.y) / 0.3).clamp(-1.0, 1.0) - 0.15 * (body.z - 0.5).clamp(-0.7, 0.8);
         let nose = (s.turn * DVec3::NEG_Z).y.clamp(-1.0, 1.0).asin();
-        DVec3::new(bow - 0.35 * nose.clamp(-0.7, 0.7), 0.35 * s.bars, 0.4 * over(s.turn))
+        // in a whip the bike swings round under them, and the chest stays more upright
+        let whip = self.looks.length() * over(s.turn);
+        DVec3::new(bow - 0.35 * nose.clamp(-0.7, 0.7) - STAYS.0 * whip.abs(), 0.35 * s.bars, 0.4 * over(s.turn) + STAYS.1 * whip)
     }
 
     /// The same part of the way from the step before last to the last one.
@@ -188,8 +192,8 @@ impl Pose {
 
         let body = s.turn.inverse() * s.rider;
         // in a corner on the outer edge of the seat, turned into it
-        let round = limbs.round.1;
-        let waist = body + DQuat::from_rotation_x(-BOW) * WAIST - DVec3::X * 0.35 * round;
+        let (round, whip) = (limbs.round.1, limbs.looks.length() * over(s.turn));
+        let waist = body + DQuat::from_rotation_x(-BOW) * WAIST - DVec3::X * 0.35 * round + STAYS.2 * DVec3::new(whip, whip.abs(), 0.0);
         let mut torso = about(waist, DQuat::from_scaled_axis(limbs.sway - DVec3::Y * 0.22 * round) * DQuat::from_rotation_x(-BOW), WAIST);
         // an arm or a leg that is too short pulls the body along
         for (k, side) in [-1.0, 1.0, -1.0, 1.0].into_iter().cycle().take(24).enumerate() {
@@ -203,13 +207,15 @@ impl Pose {
             torso.translation += way.normalize_or_zero() * (way.length() - long + 0.02).max(0.0);
         }
         let over = over(s.turn);
+        // the elbows go with the chest when that stays behind
+        let turns = DQuat::from_rotation_z(limbs.sway.z * limbs.looks.length());
         let mut bones = [torso; 9];
         let fast = { let x = ((speed - 5.0) / 10.0).clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
         for (k, side) in [-1.0, 1.0].into_iter().enumerate() {
             let m = |p: DVec3| p * DVec3::new(side, 1.0, 1.0);
             let shoulder = torso.transform_point3(m(SHOULDER));
             let long = (SHOULDER.distance(ELBOW), ELBOW.distance(HAND));
-            let (elbow, hand, hinge) = bend(shoulder, parts[UPPER].transform_point3(m(GRIP)), long, DVec3::new(side, 0.55 + 0.6 * side * -over, 0.35)); // the outer one up
+            let (elbow, hand, hinge) = bend(shoulder, parts[UPPER].transform_point3(m(GRIP)), long, turns * DVec3::new(side, 0.55 - 0.7 * whip.abs() - 0.6 * side * (over - whip), 0.35)); // the outer one up, but not in a whip
             bones[2 + k] = moved((m(SHOULDER), m(ELBOW), DVec3::Y * side), (shoulder, elbow, hinge));
             bones[k] = moved((m(ELBOW), m(HAND), DVec3::Y * side), (elbow, hand, hinge));
 

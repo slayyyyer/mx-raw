@@ -7,7 +7,7 @@
 - Trees with round crowns, each its own green, without the straight lines and hard shadows of flat cards.
 - Leaves and bushes are no longer nearly black, and glow with the sun behind them.
 - Far hills fade into the air, in the colour of that track's sky.
-- Bigger, rounder dust that hangs longer, and a slight sheen on damp dirt.
+- Bigger, rounder dust that hangs longer, stays where it was raised and does not hide the bike, and a slight sheen on damp dirt.
 - Under a dark sky, where lamps light the track from all sides, shadows are no longer black.
 - Grass that is painted a glaring green looks like grass, and far hills painted that way have tufts, dry strips and bare places.
 - No more short hitches while riding: the ground around you is painted a strip at a time.
@@ -24,7 +24,7 @@
 - A wider bare tank with a black cap, and a seat with rounded ends that lies on the fender.
 - Small wrinkles in loose cloth, and no more crumpled knots at elbows and knees; dirt packed between the knobs of the tyres, and knobs with torn edges.
 - The brake discs are ground in circles, and no longer flash all at once in the light.
-- Whips are thrown on the lip: lean the bike over on the face of a jump and keep the stick there. It goes on over until it lies flat with the nose some 80 degrees round, as big as the jump leaves time for, and starts back by itself in time to land straight. It begins to turn while the rear wheel is still on the lip, and keeps moving all the way. The rider's head turns to where they will come down. Let go sooner and it comes back sooner; half the stick is half a whip. Off the lip upright, the stick only gives a gentle one.
+- Whips are thrown on the lip: lean the bike over on the face of a jump and keep the stick there. It goes on over until it lies flat with the nose some 80 degrees round, as big as the jump leaves time for, and starts back by itself in time to land straight. It begins to turn while the rear wheel is still on the lip, and keeps moving all the way. The rider stays more upright and lets it swing round under them, looking to where they will come down. Let go sooner and it comes back sooner; half the stick is half a whip. Off the lip upright, the stick only gives a gentle one.
 - With help the rear steps out on the lip with the stick over instead of being held.
 - Pull the body back as well and a whip goes past sideways.
 - With help a whip comes back in a second or so once the stick is let go, however high up you are.

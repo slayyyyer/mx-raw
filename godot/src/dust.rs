@@ -93,7 +93,7 @@ impl Dust {
                 let burst = if lands { 5.0 } else { 0.0 };
                 let across = DVec3::new(-b.go.z, 0.0, b.go.x).normalize_or_zero();
                 self.all.push(Puff {
-                    at: foot - b.go * dt * when + across * side * 0.3, go: b.go * (0.3 + 0.4 * back) + across * side * (1.6 + burst) + DVec3::Y * (0.8 + 2.4 * up),
+                    at: foot - b.go * dt * when + across * side * 0.3, go: b.go * (0.08 + 0.25 * back) + across * side * (1.6 + burst) + DVec3::Y * (0.8 + 2.4 * up),
                     age: 0.0, lasts: 1.6 + 2.8 * any(), size: 4.4 + 6.6 * any() + 0.04 * speed, thick: much * (0.3 + 0.22 * any()) * (0.7 + 0.008 * speed).min(1.2), turn: any() * 6.3, tone: 0.92 + 0.16 * any(),
                 });
             }
@@ -102,12 +102,18 @@ impl Dust {
         self.all.drain(..over);
     }
 
-    /// The puffs from the farthest to the closest. One about the camera is not seen.
-    pub fn specks(&self, eye: DVec3) -> Vec<Speck> {
+    /// The puffs from the farthest to the closest. One about the camera is not seen, and one in front of the bike less than others.
+    pub fn specks(&self, eye: DVec3, bike: DVec3) -> Vec<Speck> {
+
         let mut out: Vec<(f64, Speck)> = self.all.iter().map(|p| {
             let k = p.age / p.lasts;
             let off = p.at.distance(eye);
-            let there = p.thick * (0.3 + p.age * 16.0).min(1.0) * (1.0 - k).powf(1.6) * ((off - 2.0) / 7.0).clamp(0.0, 1.0);
+            // how squarely it is in the way
+            let way = bike - eye;
+            let along = ((p.at - eye).dot(way) / way.length_squared().max(1.0)).clamp(0.0, 1.0);
+            let beside = (p.at - eye - way * along).length();
+            let hides = (1.0 - (beside - 2.0) / 5.0).clamp(0.0, 1.0) * ((1.1 - along) / 0.2).clamp(0.0, 1.0);
+            let there = (1.0 - 0.7 * hides) * p.thick * (0.3 + p.age * 16.0).min(1.0) * (1.0 - k).powf(1.6) * ((off - 2.0) / 7.0).clamp(0.0, 1.0);
             // in the air it is paler than where it came from
             let c = self.colour.map(|v| ((v as f64 * 0.72 + 0.28) * p.tone * 255.0).clamp(0.0, 255.0) as u8);
             (off, Speck { at: p.at.as_vec3().into(), size: (p.size * (0.22 + 0.78 * k.sqrt())) as f32, colour: [c[0], c[1], c[2], (there * 255.0) as u8], turn: (p.turn + p.age * 0.25) as f32 })
@@ -139,6 +145,13 @@ mod tests {
     fn dry_dirt_gives_more_dust_than_damp_dirt_or_grass() {
         let (sand, loam, grass) = (dry([0.75, 0.62, 0.48]), dry([0.25, 0.18, 0.12]), dry([0.45, 0.55, 0.2]));
         assert!(sand > 0.9 && loam < 0.5 && grass < 0.2, "{sand} {loam} {grass}");
+    }
+
+    #[test]
+    fn dust_does_not_hide_the_bike() {
+        let puff = |x: f64| Puff { at: DVec3::new(x, 4.0, 8.0), go: DVec3::ZERO, age: 0.5, lasts: 3.0, size: 6.0, thick: 0.4, turn: 0.0, tone: 1.0 };
+        let thick = |x: f64| Dust { all: vec![puff(x)], ..Dust::new() }.specks(DVec3::new(0.0, 5.0, 16.0), DVec3::new(0.0, 3.0, 0.0)).first().map_or(0, |s| s.colour[3]);
+        assert!(thick(0.0) * 2 < thick(9.0), "in the way it is thinner: {} and {}", thick(0.0), thick(9.0));
     }
 
     #[test]

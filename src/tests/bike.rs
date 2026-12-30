@@ -1664,7 +1664,7 @@ fn a_slide_on_the_lip_starts_a_whip() {
         for (name, hold) in [("held", 9.0), ("let go halfway", 0.8)] {
             let [lip, most, lean, off] = whipped(help, |t| if t < hold { 1.0 } else { 0.0 });
             assert!((5.0..20.0).contains(&lip), "{name}: the rear steps out {lip:.0} degrees on the lip");
-            assert!((22.0..50.0).contains(&most), "{name}: and it whips round to {most:.0}");
+            assert!((22.0..60.0).contains(&most), "{name}: and it whips round to {most:.0}");
             assert!(off < 13.0 && lean < if hold > 1.0 { 33.0 } else { 13.0 }, "{name}: lands {off:.0} degrees sideways, leaning {lean:.0}");
         }
     }
@@ -1726,7 +1726,7 @@ fn a_whip_never_stops_on_its_way() {
             let all = fly.len() as f64 * STEP;
             let pace = |t: f64, n: usize| { let k = ((t / STEP) as usize).min(fly.len() - 14); (fly[k + 13][n] - fly[k][n]) / (13.0 * STEP) };
             let soon = pace(0.03, 1).hypot(pace(0.03, 2));
-            assert!(soon > 50.0, "just off the lip it goes on at {soon:.0} degrees a second");
+            assert!(soon > 80.0, "just off the lip it goes on at {soon:.0} degrees a second");
             let snaps = (0..12).map(|k| pace(k as f64 * 0.05, 1).hypot(pace(k as f64 * 0.05, 2))).fold(0.0, f64::max);
             assert!(snaps < 2.5 * soon, "and does not snap round at {snaps:.0} after {soon:.0}");
             let fast = (0..(all / 0.05) as usize).map(|k| pace(k as f64 * 0.05, 2).abs()).fold(0.0, f64::max);

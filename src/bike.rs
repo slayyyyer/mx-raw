@@ -925,7 +925,7 @@ impl Bike {
             let over = smooth((want.abs() - 0.2) / 0.3) * smooth((lean * want.signum() - 0.05) / 0.25) * want.signum();
             // not over a bump, and there is time for little on a small jump
             let long = if over != 0.0 { self.lands(g).0 } else { 0.0 };
-            self.whip = Whip { thrown: over * smooth((long - 0.6) / 0.5), from: (lean, off), size: ((long - 0.3) / 1.1).clamp(0.5, 1.0), out: (0.46 * long).max(OUT), back: (0.46 * long).max(COMES), ..Whip::default() };
+            self.whip = Whip { thrown: over * smooth((long - 0.6) / 0.5), from: (lean, off), size: ((long - 0.3) / 1.1).clamp(0.5, 1.0), out: (0.28 * long).max(OUT), back: (0.6 * long).max(COMES), ..Whip::default() };
             return;
         }
         if self.whip.thrown == 0.0 { return; }

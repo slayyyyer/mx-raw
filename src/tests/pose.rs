@@ -63,6 +63,50 @@ fn limbs_stay_joined_and_keep_their_shape() {
 }
 
 #[test]
+fn in_a_whip_the_bike_swings_under_the_rider() {
+    // they lay down with it as if screwed to the seat
+    for side in [-1.0, 1.0] {
+        let mut s = state(2.02, 0.3, 0.0, 0.0, 0.0);
+        s.turn = DQuat::from_rotation_y(-side * 1.0) * DQuat::from_rotation_z(-side * 1.2);
+        s.rider = s.turn * DVec3::new(0.0, 2.02, 0.3);
+        let mut l = Limbs::default();
+        for _ in 0..192 {
+            s.at += DVec3::new(0.0, 0.0, -55.0) / 128.0;
+            l.step(Some(&s), None, 1.0 / 128.0);
+        }
+        let p = Pose::of(&s, &l, 55.0, &|_, _| -9.0);
+        let back = s.turn.inverse() * (p.bones[8].matrix3 * DVec3::X);
+        let hips = (s.turn.inverse() * (p.bones[8].transform_point3(DVec3::new(0.0, HIP.y, 0.0)) - s.at)).x * -side;
+        let stays = (back.y * side).asin().to_degrees();
+        assert!((32.0..55.0).contains(&stays), "the shoulders stay {stays:.0} degrees more upright than the bike");
+        assert!((0.2..0.8).contains(&hips), "the hips are {hips:.2} feet off the seat, on the upper side");
+    }
+}
+
+#[test]
+fn no_elbow_goes_through_the_helmet_in_a_whip() {
+    // on the way back the upper arm went right over it
+    for side in [-1.0, 1.0] {
+        let (mut s, mut l) = (state(2.1, 0.4, 0.0, 0.0, 0.0), Limbs::default());
+        let (mut least, mut when) = (f64::MAX, 0.0);
+        for k in 0..320 {
+            let t = k as f64 / 128.0;
+            let over = (t / 2.2).min(1.0) * PI;
+            s.turn = DQuat::from_rotation_y(-side * 1.4 * over.sin()) * DQuat::from_rotation_z(-side * 1.5 * over.sin());
+            s.at += DVec3::new(0.0, 0.0, -55.0) / 128.0;
+            s.rider = s.turn * DVec3::new(0.0, 2.1, 0.4);
+            l.step(Some(&s), None, 1.0 / 128.0);
+            let p = Pose::of(&s, &l, 55.0, &|_, _| -9.0);
+            let (j, middle) = (p.joints(), p.head.transform_point3(CROWN * 0.5));
+            for e in [j[5], j[6]] {
+                if e.distance(middle) < least { (least, when) = (e.distance(middle), t); }
+            }
+        }
+        assert!(least > 0.95, "after {when:.1} seconds an elbow is {least:.2} feet from the middle of the head");
+    }
+}
+
+#[test]
 fn in_a_whip_the_rider_looks_where_it_goes() {
     // the head was fixed to the bike, and stared at the ground beside the track while that lay flat across it
     for side in [-1.0, 1.0] {
