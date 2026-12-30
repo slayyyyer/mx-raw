@@ -218,6 +218,7 @@ const FURTHEST: f64 = 0.95; // radians of lean
 const DEEPER: f64 = 0.16; // and so much further on the gas, once it is no slow corner any more
 const HOLDS: f64 = 0.4; // how much more a tyre holds in a deep lean on the gas for a rider who helps
 const WHIPS: (f64, f64) = (0.55, 0.6); // radians a full stick lays it over in the air, and turns its nose
+const PULLS: (f64, f64) = (1.0, 1.1); // and how much further than that with the front pulled up as well
 const LETS: f64 = 0.55; // how much less the rear holds on a lip with the stick over, so that it steps out into a whip
 const CALMS: f64 = 80.0; // how firmly a helping rider stills it up there, for each radian a second
 const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
@@ -905,12 +906,21 @@ impl Bike {
         let nose = f64::atan2(-up.z, up.y); // how much further up it points than the ground
         if flies {
             // free at first; before it lands upright, along the flight, and with both wheels to the ground
-            let near = smooth((0.65 - left) / 0.35);
+            let way = back * self.go;
+            let off = if way.x.hypot(way.z) > 5.0 { f64::atan2(-way.x, -way.z) } else { 0.0 };
+            // a whip that is far round takes longer to come back
+            let far = smooth((off.abs().max(lean.abs()) - 0.6) / 0.7);
+            let near = smooth((0.65 + 0.35 * far - left) / 0.35);
+            // it is held still up there, but not over a bump in a corner, where the wheels are off for a moment only
+            let calms = (help * 8.0).min(1.0) * smooth((self.rolls[0].min(self.rolls[1]) - 0.1) / 0.15);
+            // pulled back with the stick over, the front comes up and the bike goes right round, the more so on the gas
+            let pulls = c.lean.max(0.0) * want.abs();
+            let bigger = |back: f64| 1.0 + 0.1 * c.throttle + back * pulls * (0.7 + 0.3 * c.throttle);
+            let ahead = self.turn * DVec3::NEG_Z;
+            let lifts = back * ahead.cross(DVec3::Y).normalize_or_zero() * (100.0 * pulls * calms * (1.0 - near) * (0.2 - ahead.y.clamp(-1.0, 1.0).asin()));
             // and caught when it turns over
             let soon = lean - self.spin.z * 0.2;
-            let caught = near.max(smooth((soon.abs() - 0.8 - 0.5 * (want * soon.signum()).max(0.0)) / 0.5));
-            let way = back * self.go;
-            let off = if way.z < -5.0 { f64::atan2(-way.x, -way.z) } else { 0.0 };
+            let caught = near.max(smooth((soon.abs() - 0.8 - 0.5 * (want * soon.signum()).max(0.0) - 0.5 * pulls) / 0.5));
             // to be there just before it touches, at an even pace; a little crooked stays the player's
             let pace = |off: f64, most: f64| ((off - off.clamp(-CROOKED, CROOKED)) / (left - 0.05).max(0.12)).clamp(-most, most);
             // until then the stick lays it over with the nose the same way, as whips go, and spin nobody asked for dies away
@@ -918,8 +928,6 @@ impl Bike {
             let tips = smooth(((nose + self.spin.x * 0.3).abs() - 0.45) / 0.35);
             let (whips, early) = ((1.0 - caught) * want.abs(), tips.max(smooth((0.95 - left) / 0.4)));
             // the bars are held firmly then, whatever the stick says, or they come down at the stop and throw it over
-            // it is held still up there, but not over a bump in a corner, where the wheels are off for a moment only
-            let calms = (help * 8.0).min(1.0) * smooth((self.rolls[0].min(self.rolls[1]) - 0.1) / 0.15);
             let holds = (near * (catch * 2.0).min(1.0)).max(calms * 0.7);
             let points = off - 0.4 * want * (1.0 - near);
             let stills = CALMS * calms * (1.0 - caught); // not while it is put right for the landing
@@ -930,9 +938,9 @@ impl Bike {
             let own = |spin: f64| 1.0 - smooth(-spin * want.signum() / 0.3) * want.abs();
             let (caught, early, near, whips) = (caught * catch, early * catch, near * catch, whips * help);
             return Help {
-                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (WHIPS.0 * want - lean) - comes * rest(lean), caught * 400.0 + whips * 170.0 + stills * own(self.spin.z)),
-                nose: (early * 450.0 * pace(0.05 + 0.3 * c.lean - nose, 1.5), early * 450.0),
-                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want) + comes * rest(off), near * 550.0 + whips * 260.0 + stills * own(self.spin.y)),
+                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (WHIPS.0 * want * bigger(PULLS.0) - lean) - comes * rest(lean) - lifts.z, caught * 400.0 + whips * 170.0 + stills * own(self.spin.z)),
+                nose: (early * 450.0 * pace(0.05 + 0.3 * c.lean - nose, 1.5) + lifts.x, early * 450.0),
+                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want * bigger(PULLS.1)) + comes * rest(off) + lifts.y, near * 550.0 + whips * 260.0 + stills * own(self.spin.y)),
                 bars: (holds * 120.0 * (points - self.bars), holds * 8.0), less: holds,
             };
         }

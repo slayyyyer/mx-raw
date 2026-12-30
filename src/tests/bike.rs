@@ -1629,14 +1629,22 @@ const LIP: f64 = 400.0;
 /// Off a jump with a face of 20 degrees, laid over on the way up it and then with the stick as given for each second in the air:
 /// how far sideways it leaves the lip and gets in the air, and how far it leans and points sideways as it lands, in degrees.
 fn whipped(help: f64, stick: impl Fn(f64) -> f64) -> [f64; 4] {
+    whipped_with(help, 62.0, 0.0, stick)
+}
+
+/// The same at another speed, and with the rider pulling back by so much for as long as the stick is over.
+fn whipped_with(help: f64, speed: f64, back: f64, stick: impl Fn(f64) -> f64) -> [f64; 4] {
     let g = ground(|_, z| 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) * f64::from(u8::from(z > LIP)));
     let mut b = helped(help);
-    rolling(&mut b, &g, 62.0);
+    rolling(&mut b, &g, speed);
     b.at.z += LIP + 75.0 - b.at.z;
     let (mut up, mut o, mut most) = (0, [0.0; 4], 0.0f64);
     for _ in 0..(4.0 / STEP) as usize {
         let late = b.at.z < LIP + 40.0;
-        b.step(&g, &Solid::default(), &Controls { throttle: 0.7, steer: if up > 0 { stick(up as f64 * STEP) } else if late { 1.0 } else { 0.0 }, ..NONE });
+        b.step(&g, &Solid::default(), &{
+            let steer = if up > 0 { stick(up as f64 * STEP) } else if late { 1.0 } else { 0.0 };
+            Controls { throttle: 0.7, steer, lean: back * steer.abs(), ..NONE }
+        });
         let off = nose_in(&b).to_degrees();
         if b.load[0] + b.load[1] == 0.0 && b.at.z < LIP + 3.0 {
             if up == 0 { o[0] = off; }
@@ -1677,5 +1685,19 @@ fn a_whip_comes_back_when_the_stick_is_let_go() {
         let now = (b.lean().abs(), nose_in(&b).abs());
         assert!(now.0 < was.0 * 0.45 && now.1 < was.1 * 0.45, "leans {:.0} of {:.0} degrees after a second, and points {:.0} of {:.0} sideways", now.0.to_degrees(), was.0.to_degrees(), now.1.to_degrees(), was.1.to_degrees());
         assert!(b.lean().abs() > 0.03 || b.spin.length() < 1.0, "without a snap");
+    }
+}
+#[test]
+fn pulling_back_makes_a_whip_go_right_round() {
+    // as riders do it: over on the lip, and pull the front up. Pulling did nothing, and no whip went past 40 degrees
+    for help in [0.15, 0.2, 0.8] {
+        for speed in [62.0, 75.0] {
+            let halfway = |t: f64| if t < 0.9 { 1.0 } else { 0.0 };
+            let ([_, plain, ..], [_, most, lean, off]) = (whipped_with(help, speed, 0.0, halfway), whipped_with(help, speed, 1.0, halfway));
+            assert!((50.0..85.0).contains(&most) && most > plain + 20.0, "it goes {most:.0} degrees round, and {plain:.0} without pulling");
+            assert!(off < 14.0 && lean < 14.0, "and lands {off:.0} degrees sideways, leaning {lean:.0}");
+            let [_, _, _, off] = whipped_with(help, speed, 1.0, |_| 1.0);
+            assert!(off < 14.0, "held all the way down it still comes round: {off:.0} degrees");
+        }
     }
 }

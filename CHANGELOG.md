@@ -25,6 +25,7 @@
 - Small wrinkles in loose cloth, and no more crumpled knots at elbows and knees; dirt packed between the knobs of the tyres, and knobs with torn edges.
 - The brake discs are ground in circles, and no longer flash all at once in the light.
 - Whips: lean the bike over on the face of a jump and keep the stick there. With help the rear now steps out on the lip instead of being held, and the whip carries on in the air until you let go or it is time to land.
+- Big whips: with the stick over off a lip, pull the body back as well and the bike goes right round, twice as far as on the stick alone, more so on the gas and with the front held up. The further round it is, the sooner it starts back for the landing.
 - With help a whip comes back in a second or so once the stick is let go, however high up you are.
 - A brake trigger that does not spring all the way back no longer brakes while you ride. On the gas the game notices within half a second, tells you once, and lets go; pull it further and it brakes as ever.
 - With help the bike moves less in the air when nobody asks it to: spin it takes along from the take-off dies away, and the bars seldom go to their stop.
