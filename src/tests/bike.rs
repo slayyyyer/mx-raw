@@ -1084,6 +1084,35 @@ fn a_helping_rider_leans_into_a_berm_as_far_as_it_holds() {
     assert!(widest < 72.0, "it runs {widest:.0} ft out of a bowl of 80");
 }
 
+/// Flat, and then a bank that is higher to the right by so many degrees, all of it after 25 feet.
+fn banked(degrees: f64) -> Ground {
+    let up = degrees.to_radians().tan();
+    let h = (0..513 * 513).map(|k| { let (x, z) = ((k % 513) as f64 * 2.0 - 512.0, (k / 513) as f64 * 2.0); (100.0 + up * x * ((480.0 - z) / 25.0).clamp(0.0, 1.0)) as f32 }).collect();
+    Ground::new(h, 513, 2.0, vec![], vec![])
+}
+
+#[test]
+fn a_helping_rider_does_not_lay_it_down_on_a_bank_that_rises_inside_the_corner() {
+    // two real falls: the stick held to the right, 54 degrees over as on the flat, and the ground tilted 34 to 41 degrees against it
+    for (speed, degrees) in [(44.0, 34.0), (60.0, 34.0), (60.0, 41.0)] {
+        let g = banked(degrees);
+        for help in [0.2, 0.8] {
+            let mut b = helped(help);
+            b.place(&g, DVec2::new(512.0, 510.0), 0.0);
+            run(&mut b, &g, &NONE, 0.3);
+            b.push(speed);
+            let mut least = 1.0f64;
+            for _ in 0..(2.5 / STEP) as usize {
+                let gas = ((speed - b.go.length()) * 0.5 + 0.2).clamp(0.0, 1.0);
+                b.step(&g, &Solid::default(), &Controls { throttle: gas, steer: 1.0, ..NONE });
+                least = least.min((b.turn * DVec3::Y).dot(g.normal(b.at.x, b.at.z)));
+            }
+            println!("{speed} ft/s, {degrees} degrees, help {help}: {:.0} degrees over the ground", least.acos().to_degrees());
+            assert!(least > 0.35, "at {speed} ft/s on {degrees} degrees with help {help}: {:.0} degrees over the ground", least.acos().to_degrees());
+        }
+    }
+}
+
 /// Flies level for a second and a half, and gives how it went: lean, nose to the right of its flight, and how fast it pitched.
 fn flown(b: &mut Bike, g: &Ground, up: f64, stick: impl Fn(f64) -> f64) -> Vec<(f64, f64, f64)> {
     rolling(b, g, 50.0);

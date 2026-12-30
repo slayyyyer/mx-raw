@@ -220,6 +220,7 @@ const STEERS: f64 = 120.0; // foot-pounds on the bars for each radian a second i
 const ANSWERS: f64 = 250.0; // pounds, below which a front wheel hardly steers
 const HIPS: f64 = 300.0; // how hard a helping rider turns the bike while it does not, for each radian a second that is missing
 const LOOSE: f64 = 0.2; // radians the rear may step out in a corner before a helping rider gathers it up
+const SLANTS: f64 = 0.15; // radians the ground may rise inside a corner before a helping rider leans less for it
 const SETTLES: f64 = 100.0; // how firmly it is held as it comes up, for each radian a second
 const SQUEEZED: f64 = 0.8; // how much of the front brake a helping rider takes back in a corner
 const EASED: f64 = 0.4; // how much of the gas a helping rider takes back in a fast corner
@@ -837,13 +838,23 @@ impl Bike {
         (self.turn * self.spin).y
     }
 
-    /// How the ground lies under both wheels, across the way it goes.
-    fn feels(&mut self, g: &Ground) {
+    /// How the ground lies under both wheels, across the way it goes, now or where it will be in so many seconds.
+    fn banked(&self, g: &Ground, soon: f64) -> f64 {
         let ahead = self.turn * DVec3::NEG_Z;
-        let ahead = DVec2::new(ahead.x, ahead.z).normalize_or_zero();
-        let n: DVec3 = [-2.0, 2.0].map(|far| g.normal(self.at.x + ahead.x * far, self.at.z + ahead.y * far)).iter().sum();
-        let bank = f64::atan2(n.x * -ahead.y + n.z * ahead.x, n.y);
-        self.bank += (bank - self.bank) * STEP / 0.08;
+        let (ahead, at) = (DVec2::new(ahead.x, ahead.z).normalize_or_zero(), self.at + self.go * soon);
+        let n: DVec3 = [-2.0, 2.0].map(|far| g.normal(at.x + ahead.x * far, at.z + ahead.y * far)).iter().sum();
+        f64::atan2(n.x * -ahead.y + n.z * ahead.x, n.y)
+    }
+
+    fn feels(&mut self, g: &Ground) {
+        self.bank += (self.banked(g, 0.0) - self.bank) * STEP / 0.08;
+    }
+
+    /// How far a helping rider stays more upright on that side, as the ground there rises towards the bike or soon will.
+    fn rises(&self, g: &Ground, side: f64) -> f64 {
+        // a little of it is left to the player, and nothing of a steep bank
+        let rise = [0.0, 0.15, 0.3].iter().map(|t| -side * self.banked(g, *t)).fold(0.0, f64::max);
+        ((rise - SLANTS) * 1.4).clamp(0.0, rise).min(FURTHEST - 0.25)
     }
 
     /// What the rider does without being told, which the simulator leaves to the player: feet times pounds about the bike's own
@@ -892,7 +903,10 @@ impl Bike {
             };
         }
         // as far over as the stick, but no further than for the tightest corner there is at this speed
-        let to = want * self.furthest(want.signum());
+        // and only as far as leaves the bike clear of ground that rises inside the corner
+        let (right, left) = (self.rises(g, 1.0), self.rises(g, -1.0));
+        let inside = if want > 0.0 { right } else { left };
+        let to = want * self.furthest(want.signum()).min(self.limit(want.signum()) - inside);
         // the bars where this lean needs them, or where the stick points at a walk
         let (walks, needs) = (-want * LOCK * 0.8, -(32.0 * 4.9 * lean.clamp(-1.35, 1.35).tan() * (lean - self.bank).cos() / (v * v * 0.88).max(1.0)).clamp(-LOCK, LOCK));
         // and into a slide, which is caught before the rear comes round
@@ -903,7 +917,7 @@ impl Bike {
         let stands = if self.load[0] + self.load[1] > 0.0 { 1.0 } else { 0.0 };
         // where it will be in a moment, if that is too far
         let soon = lean - self.spin.z * 0.25;
-        let past = (soon - self.limit(1.0)).max(0.0) + (soon + self.limit(-1.0)).min(0.0);
+        let past = (soon - self.limit(1.0) + right).max(0.0) + (soon + self.limit(-1.0) - left).min(0.0);
         let slide = |from: f64, over: f64| stands * smooth((off.abs() - from) / over) * smooth((v - 6.0) / 8.0);
         // a slide is the player's to play with, until it is about to go round
         let (slides, spins) = (slide(0.3, 0.4), slide(0.6, 0.3));
