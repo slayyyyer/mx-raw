@@ -215,6 +215,8 @@ pub struct Bike {
 }
 
 const FURTHEST: f64 = 0.95; // radians of lean
+const DEEPER: f64 = 0.16; // and so much further on the gas, once it is no slow corner any more
+const HOLDS: f64 = 0.4; // how much more a tyre holds in a deep lean on the gas for a rider who helps
 const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
 const STEERS: f64 = 120.0; // foot-pounds on the bars for each radian a second it turns too little
 const ANSWERS: f64 = 250.0; // pounds, below which a front wheel hardly steers
@@ -824,9 +826,21 @@ impl Bike {
         t.clamp(-s.most, s.most)
     }
 
+    /// Whether the gas is open and the rear follows the front, 0 to 1: then a bike holds a deeper lean than it could be braked
+    /// or slid in.
+    fn drives(&self) -> f64 {
+        let way = self.turn.inverse() * self.go;
+        smooth((self.hand - 0.3) / 0.5) * (1.0 - smooth((f64::atan2(-way.x, -way.z.min(-1.0)) * self.lean().signum() - 0.15) / 0.2))
+    }
+
+    /// How much further than on a shut gas it leans.
+    fn deeper(&self) -> f64 {
+        DEEPER * smooth((self.go.length() - 20.0) / 15.0) * self.drives()
+    }
+
     /// How far over the bike can go to one side, 1 for the right: further into a berm, which holds it.
     fn limit(&self, side: f64) -> f64 {
-        (FURTHEST + (self.bank * side).max(0.0)).min(1.3)
+        (FURTHEST + self.deeper() + (self.bank * side).max(0.0)).min(1.3)
     }
 
     /// How far over a helping rider goes to that side at a speed.
@@ -855,7 +869,7 @@ impl Bike {
     fn rises(&self, g: &Ground, side: f64) -> f64 {
         // a little of it is left to the player, and nothing of a steep bank
         let rise = [0.0, 0.15, 0.3].iter().map(|t| -side * self.banked(g, *t)).fold(0.0, f64::max);
-        ((rise - SLANTS) * 1.4).clamp(0.0, rise).min(FURTHEST - 0.25)
+        ((rise - SLANTS) * 1.4).clamp(0.0, rise).min(FURTHEST - 0.25) + self.deeper() * smooth(rise / 0.12)
     }
 
     /// What the rider does without being told, which the simulator leaves to the player: feet times pounds about the bike's own
@@ -1159,6 +1173,8 @@ impl Bike {
         for t in &mut touches {
             t.load = match t.of { Of::Wheel(w) if first[w] > 0.0 => first[w], _ => (t.force - t.drag * dot(&t.ways[0], &was)).max(0.0) };
         }
+        // a rider who helps stands on the outer peg in a deep lean, and the tyres bite
+        let holds = 1.0 + HOLDS * (self.setup.help * 8.0).min(1.0) * self.drives() * smooth((self.lean().abs() - 0.5) / 0.35);
         let mut now = was;
         let kinds: Vec<Option<&crate::dirt::Kind>> = touches.iter().map(|t| t.grip.is_none().then(|| g.kind(t.at.x, t.at.z))).collect();
         let mut treads: Vec<Option<Tread>> = touches.iter().zip(&kinds).map(|(t, kind)| match t.of {
@@ -1188,6 +1204,7 @@ impl Bike {
                 let slip = slide.length();
                 let across = t.along.cross(t.up);
                 let grip = kind.map_or_else(|| t.grip.unwrap(), |k| k.grip(slip, slip * if (t.along * slide.x + across * slide.y).dot(self.go) < 0.0 { -1.0 } else { 1.0 }));
+                let grip = if tread.is_some() { grip * holds } else { grip };
                 if let Some(d) = tread {
                     // along its slide a tyre gets no more than what presses on it, nor than the dirt takes at that lean
                     let along = (grip.min(1.0) * d.press).min(grip + DIGS * (1.0 / d.up.x.max(0.3) - FROM).max(0.0));

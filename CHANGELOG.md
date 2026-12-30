@@ -24,6 +24,7 @@
 - A wider bare tank with a black cap, and a seat with rounded ends that lies on the fender.
 - Small wrinkles in loose cloth, and no more crumpled knots at elbows and knees; dirt packed between the knobs of the tyres, and knobs with torn edges.
 - The brake discs are ground in circles, and no longer flash all at once in the light.
+- With help the bike goes round corners about as hard on the gas as in recorded laps: it leans up to nine degrees further there, and its tyres hold more. Braking, sliding and banks that rise inside the corner are left as they were.
 - With help the rear no longer swings round when you brake into a corner with the gas shut: the clutch slips instead of letting the engine drag the rear wheel, and the front brake is eased a little sooner.
 - With help the bike no longer lies down in a corner whose ground rises on the inside: it leans less there, as it already leaned more in a berm.
 - Bales, boards and posts have dirt splashed up at them in the colour of the ground they stand on, dust on top and a dark line where they touch it.

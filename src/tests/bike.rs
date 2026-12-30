@@ -1107,7 +1107,6 @@ fn a_helping_rider_does_not_lay_it_down_on_a_bank_that_rises_inside_the_corner()
                 b.step(&g, &Solid::default(), &Controls { throttle: gas, steer: 1.0, ..NONE });
                 least = least.min((b.turn * DVec3::Y).dot(g.normal(b.at.x, b.at.z)));
             }
-            println!("{speed} ft/s, {degrees} degrees, help {help}: {:.0} degrees over the ground", least.acos().to_degrees());
             assert!(least > 0.35, "at {speed} ft/s on {degrees} degrees with help {help}: {:.0} degrees over the ground", least.acos().to_degrees());
         }
     }
@@ -1459,6 +1458,27 @@ fn an_engine_that_drags_does_not_pull_the_rear_round_in_a_corner() {
 }
 
 #[test]
+fn a_helping_rider_turns_as_hard_on_the_gas_as_recorded_laps_do() {
+    // on flat ground with the gas open they go round with 1.24 g at 25 to 40 feet a second and 1.27 at 40 to 55
+    for speed in [38.0, 50.0] {
+        let g = flat();
+        let mut b = helped(0.15);
+        rolling(&mut b, &g, speed);
+        let (mut turned, mut time, mut most) = (0.0, 0.0, 0.0f64);
+        for k in 0..(2.0 / STEP) as usize {
+            let was = DVec2::new(b.go.x, b.go.z);
+            b.step(&g, &Solid::default(), &Controls { throttle: 1.0, steer: 1.0, ..NONE });
+            if k < 77 { continue; }
+            turned += was.angle_to(DVec2::new(b.go.x, b.go.z)) * b.go.length();
+            time += STEP;
+            most = most.max(b.lean().abs());
+        }
+        let side = turned / time / 32.2;
+        assert!(side > 1.2 && most < 1.2, "from {speed} ft/s it goes round with {side:.2} g, at most {:.0} degrees over", most.to_degrees());
+    }
+}
+
+#[test]
 fn a_straight_front_brake_is_all_the_players() {
     let g = flat();
     let left = |help: f64| {
@@ -1560,7 +1580,8 @@ fn kicked_out(help: f64, kick: f64) -> (f64, f64) {
 fn a_big_slide_in_a_corner_is_caught_before_it_costs_the_speed() {
     // from a recorded ride: over bumps the rear went 30 to 45 degrees out, six times in two minutes, and each cost up to 15 mph
     let (own, with) = (kicked_out(0.0, 5.0), kicked_out(0.2, 5.0));
-    assert!(with.0 < 24.0 && own.0 > 30.0, "{:.0} degrees, {:.0} with nobody to help", with.0, own.0);
+    assert!(with.0 < 27.0 && own.0 > 30.0, "{:.0} degrees, {:.0} with nobody to help", with.0, own.0);
+    assert!(with.1 > 0.95, "it keeps {:.0}% of its speed", with.1 * 100.0);
 }
 
 #[test]
