@@ -1135,7 +1135,7 @@ fn the_stick_whips_a_bike_and_letting_go_brings_it_back() {
         let way = |t: f64| if t < 0.75 { side } else { 0.0 };
         let o = flown(&mut helped(0.8), &g, 0.0, way);
         let (lean, nose) = o.iter().fold((0.0f64, 0.0f64), |m, r| (m.0.max((r.0 * o[60].0.signum()).abs()), m.1.max(r.1.abs())));
-        assert!((0.3..0.55).contains(&lean) && (0.12..0.35).contains(&nose), "leans {:.0} and turns {:.0} degrees", lean.to_degrees(), nose.to_degrees());
+        assert!((0.4..0.7).contains(&lean) && (0.35..0.7).contains(&nose), "leans {:.0} and turns {:.0} degrees", lean.to_degrees(), nose.to_degrees());
         assert!(o[80].0 * o[80].1 > 0.0, "the nose goes the way it leans");
         let end = o.last().unwrap();
         assert!(end.0.abs() < 0.2 && end.1.abs() < 0.2, "it lands leaning {:.0} and {:.0} degrees sideways", end.0.to_degrees(), end.1.to_degrees());
@@ -1611,18 +1611,53 @@ fn in_the_air(help: f64, spin: DVec3, c: Controls) -> [f64; 4] {
 
 #[test]
 fn a_helped_bike_stays_calm_in_the_air() {
-    // the rider found that it moved too much: a full stick leaned it 42 degrees and turned it 51, twice and four times as far
-    // as with nobody helping
+    // the rider found that it moved too much when a full stick turned it 51 degrees, and too little at 10
     let stick = |much: f64| Controls { steer: much, ..NONE };
     for help in [0.15, 0.2] {
         let [lean, yaw, _, bars] = in_the_air(help, DVec3::ZERO, stick(1.0));
-        assert!(lean < 24.0 && yaw < 16.0 && bars < 30.0, "a full stick leans it {lean:.0}, turns it {yaw:.0} and the bars {bars:.0} degrees");
-        assert!(lean > 10.0, "but it still answers: {lean:.0} degrees");
+        assert!((22.0..36.0).contains(&lean) && (28.0..46.0).contains(&yaw) && bars < 40.0, "a full stick leans it {lean:.0}, turns it {yaw:.0} and the bars {bars:.0} degrees");
         let [half, ..] = in_the_air(help, DVec3::ZERO, stick(0.5));
         assert!(half < lean * 0.75, "half a stick does less: {half:.0} of {lean:.0} degrees");
         // and what it brings along from the take-off soon dies away
         let [rolled, ..] = in_the_air(help, DVec3::Z, NONE);
         let [_, turned, ..] = in_the_air(help, DVec3::Y, NONE);
         assert!(rolled < 15.0 && turned < 25.0, "a roll takes it {rolled:.0} degrees and a turn {turned:.0}");
+    }
+}
+
+const LIP: f64 = 400.0;
+/// Off a jump with a face of 20 degrees, laid over on the way up it and then with the stick as given for each second in the air:
+/// how far sideways it leaves the lip and gets in the air, and how far it leans and points sideways as it lands, in degrees.
+fn whipped(help: f64, stick: impl Fn(f64) -> f64) -> [f64; 4] {
+    let g = ground(|_, z| 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) * f64::from(u8::from(z > LIP)));
+    let mut b = helped(help);
+    rolling(&mut b, &g, 62.0);
+    b.at.z += LIP + 75.0 - b.at.z;
+    let (mut up, mut o, mut most) = (0, [0.0; 4], 0.0f64);
+    for _ in 0..(4.0 / STEP) as usize {
+        let late = b.at.z < LIP + 40.0;
+        b.step(&g, &Solid::default(), &Controls { throttle: 0.7, steer: if up > 0 { stick(up as f64 * STEP) } else if late { 1.0 } else { 0.0 }, ..NONE });
+        let off = nose_in(&b).to_degrees();
+        if b.load[0] + b.load[1] == 0.0 && b.at.z < LIP + 3.0 {
+            if up == 0 { o[0] = off; }
+            up += 1;
+            most = most.max(off);
+            (o[2], o[3]) = (b.lean().abs().to_degrees(), off.abs());
+        } else if up > 40 { break; }
+    }
+    o[1] = most;
+    o
+}
+
+#[test]
+fn a_slide_on_the_lip_starts_a_whip() {
+    // help gave the tyres more grip there and stood the bike up in the air: 0 degrees at the lip and 7 at most
+    for help in [0.15, 0.2] {
+        for (name, hold) in [("held", 9.0), ("let go halfway", 0.8)] {
+            let [lip, most, lean, off] = whipped(help, |t| if t < hold { 1.0 } else { 0.0 });
+            assert!((5.0..20.0).contains(&lip), "{name}: the rear steps out {lip:.0} degrees on the lip");
+            assert!((22.0..50.0).contains(&most), "{name}: and it whips round to {most:.0}");
+            assert!(off < 13.0 && lean < if hold > 1.0 { 33.0 } else { 13.0 }, "{name}: lands {off:.0} degrees sideways, leaning {lean:.0}");
+        }
     }
 }

@@ -217,7 +217,8 @@ pub struct Bike {
 const FURTHEST: f64 = 0.95; // radians of lean
 const DEEPER: f64 = 0.16; // and so much further on the gas, once it is no slow corner any more
 const HOLDS: f64 = 0.4; // how much more a tyre holds in a deep lean on the gas for a rider who helps
-const WHIPS: (f64, f64) = (0.42, 0.22); // radians a full stick lays it over in the air, and turns its nose
+const WHIPS: (f64, f64) = (0.55, 0.6); // radians a full stick lays it over in the air, and turns its nose
+const LETS: f64 = 0.55; // how much less the rear holds on a lip with the stick over, so that it steps out into a whip
 const CALMS: f64 = 80.0; // how firmly a helping rider stills it up there, for each radian a second
 const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
 const STEERS: f64 = 120.0; // foot-pounds on the bars for each radian a second it turns too little
@@ -835,6 +836,13 @@ impl Bike {
         smooth((self.hand - 0.3) / 0.5) * (1.0 - smooth((f64::atan2(-way.x, -way.z.min(-1.0)) * self.lean().signum() - 0.15) / 0.2))
     }
 
+    /// Whether it is about to leave the ground off a lip, 0 to 1: where it flies to in a quarter of a second, the ground is
+    /// further below it than now.
+    fn leaves(&self, g: &Ground) -> f64 {
+        let to = self.at + self.go * 0.25 - DVec3::Y;
+        smooth((to.y - g.height(to.x, to.z) - self.at.y + g.height(self.at.x, self.at.z)) / 1.5)
+    }
+
     /// How much further than on a shut gas it leans.
     fn deeper(&self) -> f64 {
         DEEPER * smooth((self.go.length() - 20.0) / 15.0) * self.drives()
@@ -900,12 +908,12 @@ impl Bike {
             let near = smooth((0.65 - left) / 0.35);
             // and caught when it turns over
             let soon = lean - self.spin.z * 0.2;
-            let caught = near.max(smooth((soon.abs() - 0.8) / 0.5));
+            let caught = near.max(smooth((soon.abs() - 0.8 - 0.5 * (want * soon.signum()).max(0.0)) / 0.5));
             let way = back * self.go;
             let off = if way.z < -5.0 { f64::atan2(-way.x, -way.z) } else { 0.0 };
             // to be there just before it touches, at an even pace; a little crooked stays the player's
             let pace = |off: f64, most: f64| ((off - off.clamp(-CROOKED, CROOKED)) / (left - 0.05).max(0.12)).clamp(-most, most);
-            // until then the stick lays it over a little with the nose the same way, and what spin it took along dies away
+            // until then the stick lays it over with the nose the same way, as whips go, and spin nobody asked for dies away
             // the nose follows gas and brakes, but not until it is over
             let tips = smooth(((nose + self.spin.x * 0.3).abs() - 0.45) / 0.35);
             let (whips, early) = ((1.0 - caught) * want.abs(), tips.max(smooth((0.95 - left) / 0.4)));
@@ -913,13 +921,15 @@ impl Bike {
             // it is held still up there, but not over a bump in a corner, where the wheels are off for a moment only
             let calms = (help * 8.0).min(1.0) * smooth((self.rolls[0].min(self.rolls[1]) - 0.1) / 0.15);
             let holds = (near * (catch * 2.0).min(1.0)).max(calms * 0.7);
-            let points = off - 0.3 * want * (1.0 - near);
+            let points = off - 0.4 * want * (1.0 - near);
             let stills = CALMS * calms * (1.0 - caught); // not while it is put right for the landing
+            // and spin the way the stick points is a whip, and the player's
+            let own = |spin: f64| 1.0 - smooth(-spin * want.signum() / 0.3) * want.abs();
             let (caught, early, near, whips) = (caught * catch, early * catch, near * catch, whips * help);
             return Help {
-                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (WHIPS.0 * want - lean), caught * 400.0 + whips * 170.0 + stills),
+                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (WHIPS.0 * want - lean), caught * 400.0 + whips * 170.0 + stills * own(self.spin.z)),
                 nose: (early * 450.0 * pace(0.05 + 0.3 * c.lean - nose, 1.5), early * 450.0),
-                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want), near * 550.0 + whips * 260.0 + stills),
+                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want), near * 550.0 + whips * 260.0 + stills * own(self.spin.y)),
                 bars: (holds * 120.0 * (points - self.bars), holds * 8.0), less: holds,
             };
         }
@@ -971,7 +981,7 @@ impl Bike {
         // a rear that steps out in a deep lean is loose for a little way. Further out it only scrubs off the speed, long before it
         // would come round, so there the rider brings it back, unless the rear brake asks for it
         let wide = if off * lean > 0.0 { (off.abs() - LOOSE).max(0.0) } else { 0.0 };
-        let gathers = 0.8 * (help * 5.0).min(1.0) * stands * smooth((lean.abs() - 0.4) / 0.3) * smooth((v - 15.0) / 10.0) * smooth(wide / 0.25) * (1.0 - smooth(c.rear / 0.3));
+        let gathers = 0.8 * (help * 5.0).min(1.0) * stands * smooth((lean.abs() - 0.4) / 0.3) * smooth((v - 15.0) / 10.0) * smooth(wide / 0.25) * (1.0 - self.leaves(g)) * (1.0 - smooth(c.rear / 0.3));
         // and neither over backwards nor over the bars
         let (high, low) = ((nose - 0.45).max(0.0), (nose + 0.3).min(0.0));
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
@@ -1180,7 +1190,9 @@ impl Bike {
             t.load = match t.of { Of::Wheel(w) if first[w] > 0.0 => first[w], _ => (t.force - t.drag * dot(&t.ways[0], &was)).max(0.0) };
         }
         // a rider who helps stands on the outer peg in a deep lean, and the tyres bite
-        let holds = 1.0 + HOLDS * (self.setup.help * 8.0).min(1.0) * self.drives() * smooth((self.lean().abs() - 0.5) / 0.35);
+        let holds = 1.0 + HOLDS * (self.setup.help * 8.0).min(1.0) * self.drives() * smooth((self.lean().abs() - 0.5) / 0.35) * (1.0 - self.leaves(g));
+        // off a lip with the stick over, the rear is let go
+        let swings = if self.empty || self.lead.is_some() { 0.0 } else { (self.setup.help * 8.0).min(1.0) * self.leaves(g) * smooth((c.steer.abs() - 0.4) / 0.5) * smooth((self.go.length() - 20.0) / 15.0) };
         let mut now = was;
         let kinds: Vec<Option<&crate::dirt::Kind>> = touches.iter().map(|t| t.grip.is_none().then(|| g.kind(t.at.x, t.at.z))).collect();
         let mut treads: Vec<Option<Tread>> = touches.iter().zip(&kinds).map(|(t, kind)| match t.of {
@@ -1210,7 +1222,7 @@ impl Bike {
                 let slip = slide.length();
                 let across = t.along.cross(t.up);
                 let grip = kind.map_or_else(|| t.grip.unwrap(), |k| k.grip(slip, slip * if (t.along * slide.x + across * slide.y).dot(self.go) < 0.0 { -1.0 } else { 1.0 }));
-                let grip = if tread.is_some() { grip * holds } else { grip };
+                let grip = if tread.is_some() { grip * holds * if t.of == Of::Wheel(1) { 1.0 - LETS * swings } else { 1.0 } } else { grip };
                 if let Some(d) = tread {
                     // along its slide a tyre gets no more than what presses on it, nor than the dirt takes at that lean
                     let along = (grip.min(1.0) * d.press).min(grip + DIGS * (1.0 / d.up.x.max(0.3) - FROM).max(0.0));
