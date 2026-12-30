@@ -21,6 +21,7 @@ use godot::classes::{Camera3D, CanvasLayer, DisplayServer, Engine as Machine, IN
 use godot::global::Key;
 use godot::prelude::*;
 use rayon::prelude::*;
+use mx_raw::bike::Controls;
 use mx_raw::bind::{Binding, Input as Pressed};
 use mx_raw::config::{known, Config, Kind, Page};
 use mx_raw::files::{installed, Files};
@@ -101,6 +102,7 @@ struct MxRaw {
     shots: Vec<f64>,
     fine: f32, // pixels drawn along a side for each of the window's
     tried: usize, // lots of settings
+    again: Option<(mx_raw::crash::Crash, f64)>, // a recorded ride for pictures, and the second to begin at
     since: Option<f64>, // the ride's clock when it began with the last of them
 }
 
@@ -115,15 +117,16 @@ impl INode3D for MxRaw {
         MxRaw {
             base, asked, tell, coming, first: None, home: None, gone: false, hands: Hands::new(&config), config, changed: None, undressed: None, looks: 0, menu: Menu::default(), open: true, tracks: vec![], setups: vec![],
             bikes: vec![], gear: Gear::default(), missing: vec![], scene: None, loading: None, over: None, pads: Pads::default(), thumb: Thumb::default(), keys: HashSet::new(), was: Pressed::default(), wait: None, sound: None,
-            started: Instant::now(), last: Instant::now(), slow: 1.0 / 60.0, note: (String::new(), 0.0), front: false, shot: false, spent: Spent::default(), shots: vec![], fine: 1.0, tried: 0, since: None,
+            started: Instant::now(), last: Instant::now(), slow: 1.0 / 60.0, note: (String::new(), 0.0), front: false, shot: false, spent: Spent::default(), shots: vec![], fine: 1.0, tried: 0, again: None, since: None,
         }
     }
 
     fn ready(&mut self) {
         if Machine::singleton().is_editor_hint() { return; }
-        let own = ["auto", "bench", "check", "shots", "at", "off", "eyes", "ghost", "page", "pace", "close", "try"];
+        let own = ["auto", "bench", "check", "shots", "at", "off", "eyes", "ghost", "page", "pace", "close", "try", "again"];
         self.first = self.asked.keys().find(|k| !own.contains(&k.as_str())).cloned();
         self.shots = self.asked.get("at").map_or(vec![], |a| a.split(',').filter_map(|v| v.parse().ok()).collect());
+        self.again = self.asked.get("again").and_then(|a| a.rsplit_once(',')).and_then(|(f, t)| Some((mx_raw::crash::Crash::read(&std::fs::read(f).ok()?).ok()?, t.parse().ok()?)));
         if let Some((_, l)) = self.asked.get("page").and_then(|p| ui::LEAVES.iter().find(|l| l.0.eq_ignore_ascii_case(p))) { self.menu.leaf = *l; }
         if self.asks("bench") {
             DisplayServer::singleton().window_set_vsync_mode(VSyncMode::DISABLED);
@@ -474,7 +477,20 @@ impl MxRaw {
         let pace = self.asked.get("pace").and_then(|v| v.parse().ok()).unwrap_or(32.0);
         let Some(s) = &mut self.scene else { return };
         let p = &mut s.play;
-        let c = if auto { auto::controls(&p.ride, pace) } else { own };
+        let c = match &self.again {
+            // a recorded ride, from a moment of it on
+            Some((ride, from)) if fixed => {
+                let k = |clock: f64| ((from + clock) * 32.0) as usize;
+                if p.clock == 0.0 {
+                    if let Some(s) = ride.steps.get(k(0.0)) { s.put(&mut p.ride.bike); }
+                    p.ride.back_on();
+                    (p.ride.wait, p.ride.gate) = (0.0, 0.0);
+                }
+                ride.steps.get(k(p.clock)).map_or(Controls::default(), |s| Controls { up: false, down: false, ..s.controls() })
+            }
+            _ if auto => auto::controls(&p.ride, pace),
+            _ => own,
+        };
         if pause { p.still = !p.still; }
         if step && p.still { p.one(&c); }
         if again { p.ride.back(); }

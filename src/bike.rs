@@ -209,6 +209,7 @@ pub struct Bike {
     slid: [Option<DVec2>; 2], // which way each tyre slid over the ground a moment ago, ahead and to the right
     land: f64, // how far landing damping has come up
     calm: f64, // seconds on the ground
+    thrown: [f64; 3], // a whip off the lip: how much of one, to the right; how far it is round, 0 to 1; and how far it leaned there
     bank: f64, // how far the ground under it falls away to the right, radians, over the last moments
     held: f64, // seconds for which the foot stays out yet
     shifted: f64, // seconds since
@@ -219,6 +220,11 @@ const DEEPER: f64 = 0.16; // and so much further on the gas, once it is no slow 
 const HOLDS: f64 = 0.4; // how much more a tyre holds in a deep lean on the gas for a rider who helps
 const WHIPS: (f64, f64) = (0.55, 0.6); // radians a full stick lays it over in the air, and turns its nose
 const PULLS: (f64, f64) = (1.0, 1.1); // and how much further than that with the front pulled up as well
+const FLAT: (f64, f64) = (1.4, 0.2); // radians a whip thrown off the lip lays it over, and with the body back as well
+const SWEEPS: (f64, f64) = (1.35, 0.3); // and brings its nose round
+const OUT: f64 = 0.55; // seconds until it is all the way there
+const COMES: f64 = 0.7; // and to come back
+const TURNS: (f64, f64) = (8.0, 350.0); // how fast a rider turns the bike to where they want it then, and how firmly
 const LETS: f64 = 0.55; // how much less the rear holds on a lip with the stick over, so that it steps out into a whip
 const CALMS: f64 = 80.0; // how firmly a helping rider stills it up there, for each radian a second
 const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
@@ -427,7 +433,7 @@ impl Bike {
         Bike {
             engine: Engine::of(name), setup, at: DVec3::ZERO, turn: DQuat::IDENTITY, go: DVec3::ZERO, spin: DVec3::ZERO, bars: 0.0, fork: 0.0, arm: LOW, rider: DVec2::new(SEAT, 0.5),
             wheels: [0.0; 2], rates: [0.0; N - 6], gear: 1, load: [0.0; 2], prints: vec![], foot: None, hand: 0.0, gas: 0.0, hit: [0.0; 2], empty: false, body: Body::default(), lead: None,
-            hold: [0.0; 2], rolls: [9.0; 2], slid: [None; 2], land: 0.0, calm: 0.0, bank: 0.0, held: 0.0, shifted: 9.0,
+            hold: [0.0; 2], rolls: [9.0; 2], slid: [None; 2], land: 0.0, calm: 0.0, thrown: [0.0; 3], bank: 0.0, held: 0.0, shifted: 9.0,
         }
     }
 
@@ -523,6 +529,7 @@ impl Bike {
         (self.at, self.turn, self.go, self.spin, self.rates, self.wheels) = (b.at, b.turn, b.go, b.spin, b.rates, b.wheels);
         (self.bars, self.fork, self.arm, self.rider, self.foot, self.empty) = (b.bars, b.fork, b.arm, b.rider, b.foot, b.empty);
         (self.load, self.hold, self.rolls, self.slid, self.land, self.calm) = (b.load, b.hold, b.rolls, b.slid, b.land, b.calm);
+        self.thrown = b.thrown;
         self.gear = b.gear.min(self.engine.gears.len() - 1);
     }
 
@@ -872,6 +879,59 @@ impl Bike {
         f64::atan2(n.x * -ahead.y + n.z * ahead.x, n.y)
     }
 
+    /// Seconds until it comes down, where, and how fast it goes there.
+    fn lands(&self, g: &Ground) -> (f64, DVec3, DVec3) {
+        let (mut left, mut at, mut go) = (0.0, self.at, self.go);
+        for _ in 0..60 {
+            left += 0.05;
+            (at, go) = (at + go * 0.05, go - DVec3::Y * 1.6);
+            if at.y < g.height(at.x, at.z) + 2.0 { break; }
+        }
+        (left, at, go)
+    }
+
+    /// A whip is thrown on the lip: the stick is over there and the bike leans with it. It goes round for as long as the
+    /// stick is held, and comes back in time.
+    fn throws(&mut self, g: &Ground, c: &Controls) {
+        let want = if self.setup.reverse { c.steer } else { -c.steer };
+        if self.rolls[0].min(self.rolls[1]) == 0.0 {
+            let (lean, leaves) = (self.lean(), if want == 0.0 { 0.0 } else { self.leaves(g) });
+            // not over a bump, and there is time for little on a small jump
+            let long = if leaves > 0.0 { smooth((self.lands(g).0 - 0.6) / 0.5) } else { 0.0 };
+            let over = smooth((want.abs() - 0.2) / 0.3) * smooth((lean * want.signum() - 0.05) / 0.25) * want.signum();
+            self.thrown = [over * leaves * long, 0.0, lean];
+            return;
+        }
+        if self.thrown[0] == 0.0 { return; }
+        let left = self.lands(g).0;
+        let [thrown, round, from] = &mut self.thrown;
+        let to = (want * thrown.signum()).max(0.0).powf(1.5).min((left - 0.2) / COMES);
+        *round += (to - *round).clamp(-STEP / COMES, STEP / OUT);
+        *round = round.max(0.0);
+        *from -= *from * STEP / 0.4;
+    }
+
+    /// How a rider who throws a whip turns the bike: how much of that it is, 0 to 1, and how fast about its own axes.
+    fn whirls(&self, c: &Controls, left: f64, up: DVec3) -> (f64, DVec3) {
+        let [thrown, round, from] = self.thrown;
+        let (side, much) = (thrown.signum(), thrown.abs());
+        let (over, back) = ((round * std::f64::consts::FRAC_PI_2).sin(), c.lean.max(0.0));
+        // from what the stick does in the air alone, to all of it
+        let grows = |least: f64, (most, more): (f64, f64)| side * (least + (most + more * back - least) * much);
+        let lean = from + (grows(WHIPS.0, FLAT) - from) * over;
+        let off = grows(WHIPS.1, SWEEPS) * over.powf(1.2);
+        // the front goes up with the flight and down with it, and at last to both wheels
+        let level = self.go.x.hypot(self.go.z);
+        let path = f64::atan2(self.go.y, level);
+        let slope = f64::atan2(-up.dot(self.go * DVec3::new(1.0, 0.0, 1.0)) / level.max(1.0), up.y);
+        let near = smooth((0.5 - left) / 0.4);
+        let nose = (0.12 + 0.6 * path + 0.25 * c.lean) * (1.0 - near) + (slope + 0.05) * near;
+        let to = DQuat::from_rotation_y(f64::atan2(-self.go.x, -self.go.z) - off) * DQuat::from_rotation_x(nose) * DQuat::from_rotation_z(-lean);
+        let by = self.turn.inverse() * to;
+        let by = if by.w < 0.0 { -by } else { by }.to_scaled_axis();
+        (smooth(much / 0.5), (by * TURNS.0).clamp_length_max(5.0))
+    }
+
     fn feels(&mut self, g: &Ground) {
         self.bank += (self.banked(g, 0.0) - self.bank) * STEP / 0.08;
     }
@@ -893,15 +953,7 @@ impl Bike {
         let flies = self.rolls[0].min(self.rolls[1]) > 0.06;
         let back = self.turn.inverse();
         // the ground it is over, or the one it will come down on
-        let (mut at, mut go) = (self.at, self.go);
-        let mut left = 0.0; // seconds until then
-        if flies {
-            for _ in 0..60 {
-                left += 0.05;
-                (at, go) = (at + go * 0.05, go - DVec3::Y * 1.6);
-                if at.y < g.height(at.x, at.z) + 2.0 { break; }
-            }
-        }
+        let (left, at, _) = if flies { self.lands(g) } else { (0.0, self.at, self.go) };
         let up = back * g.normal(at.x, at.z);
         let nose = f64::atan2(-up.z, up.y); // how much further up it points than the ground
         if flies {
@@ -937,12 +989,17 @@ impl Bike {
             // and spin the way the stick points is a whip, and the player's
             let own = |spin: f64| 1.0 - smooth(-spin * want.signum() / 0.3) * want.abs();
             let (caught, early, near, whips) = (caught * catch, early * catch, near * catch, whips * help);
-            return Help {
+            let help = Help {
                 roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (WHIPS.0 * want * bigger(PULLS.0) - lean) - comes * rest(lean) - lifts.z, caught * 400.0 + whips * 170.0 + stills * own(self.spin.z)),
                 nose: (early * 450.0 * pace(0.05 + 0.3 * c.lean - nose, 1.5) + lifts.x, early * 450.0),
                 yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want * bigger(PULLS.1)) + comes * rest(off) + lifts.y, near * 550.0 + whips * 260.0 + stills * own(self.spin.y)),
                 bars: (holds * 120.0 * (points - self.bars), holds * 8.0), less: holds,
             };
+            let (whirls, by) = self.whirls(c, left, g.normal(at.x, at.z));
+            let whirls = whirls * (self.setup.help * 8.0).min(1.0);
+            if whirls == 0.0 { return help; }
+            let mix = |a: (f64, f64), by: f64| (a.0 + (TURNS.1 * by - a.0) * whirls, a.1 + (TURNS.1 - a.1) * whirls);
+            return Help { roll: mix(help.roll, -by.z), nose: mix(help.nose, by.x), yaw: mix(help.yaw, by.y), ..help };
         }
         // as far over as the stick, but no further than for the tightest corner there is at this speed
         // and only as far as leaves the bike clear of ground that rises inside the corner
@@ -1038,6 +1095,7 @@ impl Bike {
     pub fn step(&mut self, g: &Ground, solid: &Solid, c: &Controls) {
         self.habits(c);
         self.feels(g);
+        if self.setup.help > 0.0 { self.throws(g, c); }
         self.prints.clear();
         self.hit = [0.0; 2];
         let mut load = [0.0; 2];

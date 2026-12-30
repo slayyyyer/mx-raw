@@ -1670,6 +1670,52 @@ fn a_slide_on_the_lip_starts_a_whip() {
     }
 }
 
+/// The same whip through the air: seconds since the lip, and how far it leans and points to that side, seen from above, in degrees.
+fn thrown(help: f64, speed: f64, back: f64, lip: f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 3]> {
+    let g = ground(|_, z| 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) * f64::from(u8::from(z > LIP)));
+    let mut b = helped(help);
+    rolling(&mut b, &g, speed);
+    b.at.z += LIP + 75.0 - b.at.z;
+    let mut o = vec![];
+    for _ in 0..(4.0 / STEP) as usize {
+        let steer = if !o.is_empty() { stick(o.len() as f64 * STEP) } else if b.at.z < LIP + 40.0 { lip } else { 0.0 };
+        b.step(&g, &Solid::default(), &Controls { throttle: 0.7, steer, lean: back * steer.abs(), ..NONE });
+        if b.load[0] + b.load[1] == 0.0 && b.at.z < LIP + 3.0 {
+            let ahead = b.turn * DVec3::NEG_Z;
+            o.push([o.len() as f64 * STEP, b.lean().to_degrees(), DVec2::new(b.go.x, b.go.z).angle_to(DVec2::new(ahead.x, ahead.z)).to_degrees()]);
+        } else if o.len() > 40 { break; }
+    }
+    o
+}
+
+#[test]
+fn a_lean_on_the_lip_throws_a_whip_flat() {
+    // on film a whip leaves the lip leaning 25 to 30 degrees, lies flat half a second later with the nose far round, and is
+    // back before it lands. Here it left the lip leaning 50, stood up in the air and never got past 35 sideways
+    for help in [0.15, 0.2, 0.8] {
+        for speed in [62.0, 75.0] {
+            let halfway = |t: f64| if t < 0.8 { 1.0 } else { 0.0 };
+            let fly = thrown(help, speed, 0.0, 1.0, halfway);
+            let at = |t: f64| fly[(t / STEP) as usize];
+            let most = |fly: &[[f64; 3]], n: usize| fly.iter().map(|x| x[n]).fold(0.0, f64::max);
+            assert!(at(0.0)[1] > 20.0, "it leans {:.0} degrees on the lip", at(0.0)[1]);
+            assert!(at(0.5)[1] > at(0.0)[1] + 8.0 && at(0.5)[1] > 62.0, "then lies {:.0} degrees over, not {:.0}", at(0.5)[1], at(0.0)[1]);
+            assert!((58.0..95.0).contains(&most(&fly, 2)) && most(&fly, 1) < 100.0, "goes {:.0} degrees round", most(&fly, 2));
+            let last = fly.last().unwrap();
+            assert!(last[1].abs() < 16.0 && last[2].abs() < 12.0, "and lands leaning {:.0}, {:.0} sideways", last[1], last[2]);
+            // held all the way it still comes back, and half a stick is half a whip
+            let held = thrown(help, speed, 0.0, 1.0, |_| 1.0);
+            let last = held.last().unwrap();
+            assert!(last[1].abs() < 25.0 && last[2].abs() < 14.0, "held, it lands leaning {:.0}, {:.0} sideways", last[1], last[2]);
+            let half = most(&thrown(help, speed, 0.0, 0.55, |t| 0.55 * halfway(t)), 2);
+            assert!((12.0..50.0).contains(&half), "with half a stick it goes {half:.0} round");
+            // and with nothing on the lip it is no more than it was
+            let late = most(&thrown(help, speed, 0.0, 0.0, |t| if t > 0.15 { halfway(t) } else { 0.0 }), 2);
+            assert!(late < 45.0, "over only in the air it goes {late:.0} round");
+        }
+    }
+}
+
 #[test]
 fn a_whip_comes_back_when_the_stick_is_let_go() {
     // high up it hung there, 36 degrees over for more than a second, until it was time to land
