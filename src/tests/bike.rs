@@ -1056,7 +1056,7 @@ fn a_helping_rider_leaves_whips_to_the_player_until_it_comes_down() {
         (bars.to_degrees(), lean.to_degrees(), b.lean().abs().to_degrees())
     };
     let (own, with) = (whip(0.0), whip(0.8));
-    assert!(with.0 > own.0 * 0.8 && with.1 > own.1 * 0.7, "as loose as without: {with:?} {own:?}");
+    assert!(with.1 > own.1 * 0.7, "it leans as far as without: {with:?} {own:?}");
     assert!(with.2 < 15.0 && with.2 < own.2, "and straight when it lands: {with:?} {own:?}");
 }
 
@@ -1135,7 +1135,7 @@ fn the_stick_whips_a_bike_and_letting_go_brings_it_back() {
         let way = |t: f64| if t < 0.75 { side } else { 0.0 };
         let o = flown(&mut helped(0.8), &g, 0.0, way);
         let (lean, nose) = o.iter().fold((0.0f64, 0.0f64), |m, r| (m.0.max((r.0 * o[60].0.signum()).abs()), m.1.max(r.1.abs())));
-        assert!(lean > 0.45 && nose > 0.5, "leans {:.0} and turns {:.0} degrees", lean.to_degrees(), nose.to_degrees());
+        assert!((0.3..0.55).contains(&lean) && (0.12..0.35).contains(&nose), "leans {:.0} and turns {:.0} degrees", lean.to_degrees(), nose.to_degrees());
         assert!(o[80].0 * o[80].1 > 0.0, "the nose goes the way it leans");
         let end = o.last().unwrap();
         assert!(end.0.abs() < 0.2 && end.1.abs() < 0.2, "it lands leaning {:.0} and {:.0} degrees sideways", end.0.to_degrees(), end.1.to_degrees());
@@ -1393,7 +1393,7 @@ fn a_whip_leaves_the_gas_alone() {
     b.at.y += 25.0;
     b.go.y = 20.0;
     run(&mut b, &g, &Controls { throttle: 1.0, steer: 1.0, ..NONE }, 0.8);
-    assert!(b.lean().abs() > 0.45 && b.gas > 0.99, "{} {}", b.lean(), b.gas);
+    assert!(b.lean().abs() > 0.25 && b.gas > 0.99, "{} {}", b.lean(), b.gas);
 }
 
 /// How far the nose points to the inside of the corner it leans into, against where it goes.
@@ -1588,4 +1588,41 @@ fn a_big_slide_in_a_corner_is_caught_before_it_costs_the_speed() {
 fn a_small_slide_in_a_corner_stays_loose() {
     let far = kicked_out(0.2, 2.5).0;
     assert!((9.0..20.0).contains(&far), "{far:.0}");
+}
+
+/// Two seconds in the air from a straight take-off, with a spin if one is given: how far it leans, turns its nose sideways and
+/// moves it up or down until it is time to land, and the farthest the bars go, all in degrees.
+fn in_the_air(help: f64, spin: DVec3, c: Controls) -> [f64; 4] {
+    let g = flat();
+    let mut b = helped(help);
+    rolling(&mut b, &g, 55.0);
+    b.at.y += 5.0;
+    b.go.y = 32.0;
+    b.spin = spin;
+    let mut most = [0.0f64; 4];
+    for _ in 0..(1.3 / STEP) as usize {
+        b.step(&g, &Solid::default(), &c);
+        let way = b.turn.inverse() * b.go;
+        let now = [b.lean(), f64::atan2(-way.x, -way.z), (b.turn * DVec3::NEG_Z).y.asin(), b.bars];
+        for (m, n) in most.iter_mut().zip(now) { *m = m.max(n.abs().to_degrees()); }
+    }
+    most
+}
+
+#[test]
+fn a_helped_bike_stays_calm_in_the_air() {
+    // the rider found that it moved too much: a full stick leaned it 42 degrees and turned it 51, twice and four times as far
+    // as with nobody helping
+    let stick = |much: f64| Controls { steer: much, ..NONE };
+    for help in [0.15, 0.2] {
+        let [lean, yaw, _, bars] = in_the_air(help, DVec3::ZERO, stick(1.0));
+        assert!(lean < 24.0 && yaw < 16.0 && bars < 30.0, "a full stick leans it {lean:.0}, turns it {yaw:.0} and the bars {bars:.0} degrees");
+        assert!(lean > 10.0, "but it still answers: {lean:.0} degrees");
+        let [half, ..] = in_the_air(help, DVec3::ZERO, stick(0.5));
+        assert!(half < lean * 0.75, "half a stick does less: {half:.0} of {lean:.0} degrees");
+        // and what it brings along from the take-off soon dies away
+        let [rolled, ..] = in_the_air(help, DVec3::Z, NONE);
+        let [_, turned, ..] = in_the_air(help, DVec3::Y, NONE);
+        assert!(rolled < 15.0 && turned < 25.0, "a roll takes it {rolled:.0} degrees and a turn {turned:.0}");
+    }
 }

@@ -217,6 +217,8 @@ pub struct Bike {
 const FURTHEST: f64 = 0.95; // radians of lean
 const DEEPER: f64 = 0.16; // and so much further on the gas, once it is no slow corner any more
 const HOLDS: f64 = 0.4; // how much more a tyre holds in a deep lean on the gas for a rider who helps
+const WHIPS: (f64, f64) = (0.42, 0.22); // radians a full stick lays it over in the air, and turns its nose
+const CALMS: f64 = 80.0; // how firmly a helping rider stills it up there, for each radian a second
 const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
 const STEERS: f64 = 120.0; // foot-pounds on the bars for each radian a second it turns too little
 const ANSWERS: f64 = 250.0; // pounds, below which a front wheel hardly steers
@@ -903,18 +905,22 @@ impl Bike {
             let off = if way.z < -5.0 { f64::atan2(-way.x, -way.z) } else { 0.0 };
             // to be there just before it touches, at an even pace; a little crooked stays the player's
             let pace = |off: f64, most: f64| ((off - off.clamp(-CROOKED, CROOKED)) / (left - 0.05).max(0.12)).clamp(-most, most);
-            // until then the stick lays it over with the nose the same way, as whips go
+            // until then the stick lays it over a little with the nose the same way, and what spin it took along dies away
             // the nose follows gas and brakes, but not until it is over
             let tips = smooth(((nose + self.spin.x * 0.3).abs() - 0.45) / 0.35);
             let (whips, early) = ((1.0 - caught) * want.abs(), tips.max(smooth((0.95 - left) / 0.4)));
             // the bars are held firmly then, whatever the stick says, or they come down at the stop and throw it over
-            let holds = near * (catch * 2.0).min(1.0);
+            // it is held still up there, but not over a bump in a corner, where the wheels are off for a moment only
+            let calms = (help * 8.0).min(1.0) * smooth((self.rolls[0].min(self.rolls[1]) - 0.1) / 0.15);
+            let holds = (near * (catch * 2.0).min(1.0)).max(calms * 0.7);
+            let points = off - 0.3 * want * (1.0 - near);
+            let stills = CALMS * calms * (1.0 - caught); // not while it is put right for the landing
             let (caught, early, near, whips) = (caught * catch, early * catch, near * catch, whips * help);
             return Help {
-                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (0.75 * want - lean), caught * 400.0 + whips * 170.0),
+                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (WHIPS.0 * want - lean), caught * 400.0 + whips * 170.0 + stills),
                 nose: (early * 450.0 * pace(0.05 + 0.3 * c.lean - nose, 1.5), early * 450.0),
-                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - 0.75 * want), near * 550.0 + whips * 260.0),
-                bars: (holds * 120.0 * (off - self.bars), holds * 8.0), less: holds,
+                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want), near * 550.0 + whips * 260.0 + stills),
+                bars: (holds * 120.0 * (points - self.bars), holds * 8.0), less: holds,
             };
         }
         // as far over as the stick, but no further than for the tightest corner there is at this speed
