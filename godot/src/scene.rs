@@ -27,7 +27,7 @@ use crate::grass::Grass;
 use crate::ground::{Ground, Ready};
 use crate::make::{chain, image, linear, look, texture, v3, Full};
 use crate::paint::Paint;
-use crate::props::{airy, shows, tidy, leaves, lift, soft, Stands};
+use crate::props::{airy, leaves, lift, shows, soft, solid, tidy, Judged, Stands};
 use crate::rider::{Dirt, Rider, Shapes, Suit, Worn};
 use crate::roost::{lump, Roost};
 use crate::soil;
@@ -64,7 +64,7 @@ pub struct Loaded {
     pub looks: Looks,
     ground: Ready,
     pics: Vec<Full>,
-    props: Vec<(Full, bool, f32, bool, f32)>,
+    props: Vec<Judged>,
     bits: Vec<Full>,
     sky: Vec<Option<Pic>>,
     soil: Vec<u8>,
@@ -86,8 +86,8 @@ impl Loaded {
         let (pics, bits, props) = (std::mem::take(&mut track.pics), std::mem::take(&mut track.bits), std::mem::take(&mut track.props.pics));
         let props = props.into_par_iter().zip(faces).map(|(mut p, f)| {
             if airy(&p.px) { tidy(&mut p.px, p.w as usize, &f); }
-            let (s, l, a, up) = (soft(&p.px), leaves(&p.px), airy(&p.px), lift(&p.px));
-            (Full::of(p), s, l, a, up)
+            let (s, l, a, up, whole) = (soft(&p.px), leaves(&p.px), airy(&p.px), lift(&p.px), solid(&p.px));
+            (Full::of(p), s, l, a, up, whole)
         }).collect();
         crate::sky::join(&mut track.sky[..4]);
         Ok(Box::new(Loaded {
@@ -282,7 +282,7 @@ impl Scene {
         let bare = texture(&image(bare.w as usize, bare.h as usize, Format::RGBA8, false, &bare.px));
         let paint = Paint::new(&mut root, l.track.world, bare, show(&l.pics), bits.clone(), &l.track.decals);
         paint.shown(&mut ground.look);
-        let mut stands = Stands::new(&mut root, &l.track.props, &l.props);
+        let mut stands = Stands::new(&mut root, &l.track.props, &l.props, &soil);
         if left_out(without, "props") { stands.hide(); }
         let (dirt, glare) = (Dirt::new(&mut root, "dirt", &bits), Dirt::new(&mut root, "glare", &bits));
         let (n, px) = cloud();
@@ -324,6 +324,8 @@ impl Scene {
             small.resize(1024, 1024);
             small.convert(Format::RGBA8);
             self.map = (1024, small.get_data().to_vec());
+            let (map, world) = (&self.map, self.track.world);
+            self.stands.soil(&|x, z| colour(&map.1, map.0, world, DVec2::new(x as f64, z as f64)));
             // what the lap is ridden on shines in metal and paint
             let some: Vec<_> = self.track.lap.iter().flatten().filter_map(|p| colour(&self.map.1, self.map.0, self.track.world, *p)).collect();
             if !some.is_empty() { self.floor = std::array::from_fn(|k| some.iter().map(|c| c[k]).sum::<f32>() / some.len() as f32); }

@@ -9,7 +9,11 @@ use mx_raw::jm::Corner;
 use mx_raw::props::{Face, Props};
 use std::ops::Range;
 
+use crate::dust::earth;
 use crate::make::{Full, linear, look, mesh};
+
+/// A picture, whether it is soft, how much sun comes through, whether it is airy, how much brighter it has to be, and whether it is solid.
+pub type Judged = (Full, bool, f32, bool, f32, bool);
 
 /// How much of a picture is there at all, and how much of that is mostly solid.
 pub fn soft(px: &[u8]) -> bool {
@@ -21,6 +25,11 @@ pub fn soft(px: &[u8]) -> bool {
 pub fn leaves(px: &[u8]) -> f32 {
     let (gone, sum) = px.chunks_exact(4).fold((0usize, [0u64; 3]), |(g, s), p| (g + (p[3] < 128) as usize, std::array::from_fn(|k| s[k] + p[k] as u64)));
     if gone * 40 > px.len() / 4 && sum[1] * 20 > sum[0] * 19 && sum[1] * 20 > sum[2] * 21 { 0.6 } else { 0.0 }
+}
+
+/// Whether it is the skin of something solid, such as a bale or a board: no leaves, and hardly a hole in it.
+pub fn solid(px: &[u8]) -> bool {
+    leaves(px) == 0.0 && lift(px) == 1.0 && px.chunks_exact(4).filter(|p| p[3] < 128).count() * 4 * 4 < px.len()
 }
 
 /// Whether it is a crown or a bush, with much air between the leaves: that has light all round, and moves in the wind.
@@ -129,12 +138,13 @@ pub struct Stands {
 }
 
 impl Stands {
-    pub fn new(parent: &mut Gd<Node3D>, all: &Props, pics: &[(Full, bool, f32, bool, f32)]) -> Stands {
+    pub fn new(parent: &mut Gd<Node3D>, all: &Props, pics: &[Judged], soil: &Gd<Texture2D>) -> Stands {
         let shown: Vec<_> = pics.iter().map(|p| p.0.show()).collect();
         let looks: Vec<_> = (0..all.faces.len()).map(|k| {
             let pic = all.shown(k, 0.0);
             let make = |turns: bool| {
-                let mut m = look(if pics[pic].1 { "soft" } else { "prop" });
+                let mut m = look(if pics[pic].1 { "soft" } else if pics[pic].5 && !turns { "stand" } else { "prop" });
+                m.set_shader_parameter("soil", &soil.to_variant());
                 m.set_shader_parameter("picture", &shown[pic].to_variant());
                 m.set_shader_parameter("leaves", &pics[pic].2.to_variant());
                 m.set_shader_parameter("sways", &pics[pic].3.to_variant());
@@ -211,6 +221,14 @@ impl Stands {
         Stands { pics: shown, looks, boards, gate, all: every }
     }
 
+    /// What it stands on splashes up at it, in the colour it has there: from 0 to 1 as stored.
+    pub fn soil(&mut self, ground: &dyn Fn(f32, f32) -> Option<[f32; 3]>) {
+        for n in &self.all {
+            let (at, Ok(mut i)) = (n.get_position(), n.clone().try_cast::<MeshInstance3D>()) else { continue };
+            if let Some(c) = ground(at.x, at.z) { i.set_instance_shader_parameter("earth", &Vector3::from_array(earth(c).map(linear)).to_variant()); }
+        }
+    }
+
     pub fn hide(&mut self) {
         self.all.iter_mut().for_each(|n| n.set_visible(false));
     }
@@ -239,6 +257,14 @@ impl Stands {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bale_is_solid_and_a_tree_or_a_net_is_not() {
+        let of = |c: [u8; 3], holes: usize| (0..64usize).flat_map(|k| [c[0], c[1], c[2], if k % 8 < holes { 0 } else { 255 }]).collect::<Vec<u8>>();
+        assert!(solid(&of([240, 240, 235], 0)) && solid(&of([200, 30, 30], 0)));
+        assert!(!solid(&of([40, 90, 30], 4)), "leaves");
+        assert!(!solid(&of([200, 200, 200], 4)), "a net");
+    }
 
     #[test]
     fn a_crown_of_flat_cards_is_lit_all_round() {
