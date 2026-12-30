@@ -223,6 +223,7 @@ const LOOSE: f64 = 0.2; // radians the rear may step out in a corner before a he
 const SLANTS: f64 = 0.15; // radians the ground may rise inside a corner before a helping rider leans less for it
 const SETTLES: f64 = 100.0; // how firmly it is held as it comes up, for each radian a second
 const SQUEEZED: f64 = 0.8; // how much of the front brake a helping rider takes back in a corner
+const DRAGS: f64 = 0.15; // how much of what the rear tyre holds the engine may take of it in a corner with the gas shut
 const EASED: f64 = 0.4; // how much of the gas a helping rider takes back in a fast corner
 const TIGHT: f64 = 7.0; // feet, the radius of the tightest corner a helping rider leans for
 
@@ -1104,12 +1105,17 @@ impl Bike {
         let ratio = self.ratio(self.gear);
         let mut way = unit(CRANK);
         (way[REAR], way[ARM]) = (-ratio, ratio * self.body.chain);
-        rubs.push(Rub { way, most: (0.034 * (self.rpm() - set.clutch)).clamp(0.0, 120.0) * (1.0 - c.clutch.clamp(0.0, 1.0)), slow: 6.0 });
+        let mut most = (0.034 * (self.rpm() - set.clutch)).clamp(0.0, 120.0) * (1.0 - c.clutch.clamp(0.0, 1.0));
+        // with the gas shut the engine holds the rear wheel back, which in a corner pulls it round as soon as it is light: a
+        // rider who helps lets the clutch slip then, and leaves only what the tyre can spare. In the air the wheel is the player's
+        let slips = (set.help * 8.0).min(1.0) * smooth((self.lean().abs() - 0.05) / 0.25) * (1.0 - smooth(c.throttle / 0.2)) * (1.0 - smooth((self.rolls[1] - 0.15) / 0.1));
+        if slips > 0.0 { most = most.min(DRAGS * self.hold[1] * (RING[1] + TYRE) / ratio / (slips * slips)); }
+        rubs.push(Rub { way, most, slow: 6.0 });
         for (w, pressed) in [c.front, c.rear].into_iter().enumerate() {
             let mut most = set.brakes[w] * pressed.clamp(0.0, 1.0);
             if w == 0 {
                 // a front brake pulled hard in a corner washes the front out, so a rider who helps only squeezes it there
-                most *= 1.0 - SQUEEZED * (set.help * 5.0).min(1.0) * smooth((self.lean().abs() - 0.2) / 0.6);
+                most *= 1.0 - SQUEEZED * (set.help * 5.0).min(1.0) * smooth((self.lean().abs() - 0.1) / 0.4);
             }
             if set.antilock[w] && self.rolls[w] < 0.12 {
                 // what the tyre can hold, less what the ground takes already, and less again once the wheel falls behind

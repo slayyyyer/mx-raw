@@ -1431,6 +1431,33 @@ fn a_front_brake_grabbed_in_a_corner_does_not_wash_the_front_out() {
     }
 }
 
+/// Braked hard into a corner to the left at 52 miles an hour and shifted down to the first gear, on ground that is or is not
+/// bumpy: how far the rear steps out and the least lean, in degrees, after the first half second.
+fn braked_in(help: f64, bumps: f64, front: f64) -> (f64, f64) {
+    let g = ground(|x, z| 10.0 + bumps * ((z * 0.45).sin() + (x * 0.31 + z * 0.2).sin()));
+    let mut b = Bike::new("crf450(2018)", Setup { help, auto_shift: false, ..setup("") });
+    rolling(&mut b, &g, 76.0);
+    b.gear = 1;
+    let (mut out, mut least) = (0.0f64, 90.0f64);
+    for k in 0..(1.5 / STEP) as usize {
+        let t = k as f64 * STEP;
+        b.step(&g, &Solid::default(), &Controls { front, steer: -0.8, down: k == 45, ..NONE });
+        let way = b.turn.inverse() * b.go;
+        out = out.max(f64::atan2(-way.x, -way.z).to_degrees() * b.lean().signum());
+        if t > 0.6 { least = least.min(-b.lean().to_degrees()); }
+    }
+    (out, least)
+}
+
+#[test]
+fn an_engine_that_drags_does_not_pull_the_rear_round_in_a_corner() {
+    // seen in a recorded ride: the rear 40 degrees out, and the bike upright with the stick held over
+    for (bumps, front) in [(0.0, 1.0), (0.12, 1.0), (0.12, 0.0)] {
+        let (out, least) = braked_in(0.15, bumps, front);
+        assert!(out < 14.0 && least > 25.0, "bumps {bumps}, brake {front}: the rear goes {out:.0} degrees out, and it comes up to {least:.0}");
+    }
+}
+
 #[test]
 fn a_straight_front_brake_is_all_the_players() {
     let g = flat();
