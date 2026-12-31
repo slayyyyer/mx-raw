@@ -3,6 +3,7 @@
 ## Unreleased
 
 - No invisible hand up to rider help 20 or so. Nothing from outside turns the bike in the air any more: it flies with the spin it left the lip with, and its wheels are gyroscopes. The rider can turn the bars, swing the bike out from under them with their hips and pull it back, open the gas for a nose that dives and let go of the brakes, with no more strength than a person has. On the ground they lean the bike by steering the other way first, and have their own weight, a foot and what the tyres hold to throw it off a lip with. More help than that still holds the bike up.
+- Tyres that hold what the dirt gives and no more: a rider who gets help used to have 40% more grip far over on the gas. Now the rear steps out there and speed costs grip, as it does for everyone else. The bike also leans a little further for the same corner, because a round tyre stands on its side.
 - Whips are smaller than they were on short jumps, and need the stick over before the lip. Thrown too late there is next to nothing to throw them with.
 - A hard kick that throws the nose out of a corner can throw the rider off.
 - With help the bike no longer hangs on its front wheel for a second after a berm or a knock has thrown the rear up: the rear comes down and it rides on.

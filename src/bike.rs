@@ -390,7 +390,6 @@ const LEANS: (f64, f64) = (60.0, 9.0); // how fast they steer it over to where t
 const GRIPS: (f64, f64, f64) = (3000.0, 300.0, 15.0); // how firmly they hold the bars, and foot-pounds at most
 const DEEPER: f64 = 0.10; // and so much further on the gas, once it is no slow corner any more
 const FIRMER: f64 = 0.45; // and how much harder a helping rider steers there than the lean alone asks for, or it hangs over and hardly turns
-const HOLDS: f64 = 0.4; // how much more a tyre holds in a deep lean on the gas for a rider who helps
 const LETS: f64 = 0.55; // how much less the rear holds on a lip with the stick over, so that it steps out into a whip
 const STEERS: f64 = 120.0; // foot-pounds on the bars for each radian a second it turns too little
 const ANSWERS: f64 = 250.0; // pounds, below which a front wheel hardly steers
@@ -1298,9 +1297,10 @@ impl Bike {
         let most = (0.024 * v * v).clamp(2.0, 20.0);
         let goes = (LEANS.0 * (to - lean).clamp(-0.7, 0.7) + (LEANS.1 + 5.0 * (1.0 - want.abs())) * self.spin.z).clamp(-most, most);
         // the push from the side that takes, on top of what holds it at this lean, and the bars for that
+        // (a tyre is round: leaning, the bike stands on its side and not on its middle, and needs more lean for the same corner)
         let (weighs, tall) = (11.8, 3.0);
         let bites = smooth(self.load[0] / 60.0);
-        let side = (weighs * tall * 32.2 * lean.sin() - bites * (80.0 * goes - roll.0 - roll.1 * self.spin.z)) / (weighs * tall * lean.cos().max(0.3));
+        let side = (weighs * (tall - TYRE) * 32.2 * lean.sin() - bites * (80.0 * goes - roll.0 - roll.1 * self.spin.z)) / (weighs * (TYRE + (tall - TYRE) * lean.cos()).max(0.3 * tall));
         let needs = -(4.9 * side * (lean - self.bank).cos() / (v * v * 0.88).max(60.0)).clamp(-LOCK, LOCK);
         // a little further, as the front tyre slips when it holds, and into a slide of the rear wheel, which in a tight corner
         // runs inside the front one without sliding
@@ -1524,8 +1524,6 @@ impl Bike {
         for t in &mut touches {
             t.load = match t.of { Of::Wheel(w) if first[w] > 0.0 => first[w], _ => (t.force - t.drag * dot(&t.ways[0], &was)).max(0.0) };
         }
-        // a rider who helps stands on the outer peg in a deep lean, and the tyres bite
-        let holds = 1.0 + HOLDS * (self.setup.help * 8.0).min(1.0) * self.drives() * smooth((self.lean().abs() - 0.5) / 0.35) * (1.0 - self.leaves(g));
         // off a lip with the stick over, the rear is let go
         let swings = if self.empty || self.lead.is_some() { 0.0 } else { (self.setup.help * 8.0).min(1.0) * self.leaves(g) * smooth((c.steer.abs() - 0.4) / 0.5) * smooth((self.go.length() - 20.0) / 15.0) };
         let mut now = was;
@@ -1557,7 +1555,7 @@ impl Bike {
                 let slip = slide.length();
                 let across = t.along.cross(t.up);
                 let grip = kind.map_or_else(|| t.grip.unwrap(), |k| k.grip(slip, slip * if (t.along * slide.x + across * slide.y).dot(self.go) < 0.0 { -1.0 } else { 1.0 }));
-                let grip = if tread.is_some() { grip * holds * if t.of == Of::Wheel(1) { 1.0 - LETS * swings } else { 1.0 } } else { grip };
+                let grip = if tread.is_some() { grip * if t.of == Of::Wheel(1) { 1.0 - LETS * swings } else { 1.0 } } else { grip };
                 if let Some(d) = tread {
                     // along its slide a tyre gets no more than what presses on it, nor than the dirt takes at that lean
                     let along = (grip.min(1.0) * d.press).min(grip + DIGS * (1.0 / d.up.x.max(0.3) - FROM).max(0.0));
