@@ -240,7 +240,8 @@ pub struct Bike {
 }
 
 const FURTHEST: f64 = 0.95; // radians of lean
-const DEEPER: f64 = 0.16; // and so much further on the gas, once it is no slow corner any more
+const DEEPER: f64 = 0.10; // and so much further on the gas, once it is no slow corner any more
+const FIRMER: f64 = 0.45; // and how much harder a helping rider steers there than the lean alone asks for, or it hangs over and hardly turns
 const HOLDS: f64 = 0.4; // how much more a tyre holds in a deep lean on the gas for a rider who helps
 const WHIPS: (f64, f64) = (0.55, 0.6); // radians a full stick lays it over in the air, and turns its nose
 const PULLS: (f64, f64) = (1.0, 1.1); // and how much further than that with the front pulled up as well
@@ -267,7 +268,7 @@ const SLANTS: f64 = 0.15; // radians the ground may rise inside a corner before 
 const SETTLES: f64 = 100.0; // how firmly it is held as it comes up, for each radian a second
 const SQUEEZED: f64 = 0.8; // how much of the front brake a helping rider takes back in a corner
 const DRAGS: f64 = 0.15; // how much of what the rear tyre holds the engine may take of it in a corner with the gas shut
-const EASED: f64 = 0.4; // how much of the gas a helping rider takes back in a fast corner
+const EASED: f64 = 0.3; // how much of the gas a helping rider takes back in a fast corner
 const TIGHT: f64 = 7.0; // feet, the radius of the tightest corner a helping rider leans for
 
 /// Pushes of the rider: how hard, and how much less for each radian a second.
@@ -882,9 +883,14 @@ impl Bike {
         smooth((to.y - g.height(to.x, to.z) - self.at.y + g.height(self.at.x, self.at.z)) / 1.5)
     }
 
+    /// Whether it is on the gas in a corner that is no slow one any more, 0 to 1.
+    fn presses(&self) -> f64 {
+        smooth((self.go.length() - 20.0) / 15.0) * self.drives()
+    }
+
     /// How much further than on a shut gas it leans.
     fn deeper(&self) -> f64 {
-        DEEPER * smooth((self.go.length() - 20.0) / 15.0) * self.drives()
+        DEEPER * self.presses()
     }
 
     /// How far over the bike can go to one side, 1 for the right: further into a berm, which holds it.
@@ -1088,7 +1094,7 @@ impl Bike {
         let rolls = smooth((v - 15.0) / 8.0);
         // the turn that carries the bike at this lean, and a little more to come up where it lies further over than the stick asks.
         // At a walk the bars go where they point, and a slide stays the player's
-        let round = 32.2 * lean.clamp(-1.2, 1.2).tan() / v.max(8.0) + (lean - to).clamp(-0.4, 0.4);
+        let round = 32.2 * lean.clamp(-1.2, 1.2).tan() * (1.0 + FIRMER * self.presses()) / v.max(8.0) + (lean - to).clamp(-0.4, 0.4);
         let misses = round + self.world_yaw();
         let holds = (1.0 - smooth((off.abs() - 0.1) / 0.15)) * (1.0 - smooth((-misses * lean.signum() - 0.4) / 0.6)); // unless the rear comes round
         let turns = ((catch - help) * 1.5).max(catch.max((help * 5.0).min(1.0) * holds) * rolls) * stands * smooth((lean * want.signum() - 0.5 * to.abs()) / (0.4 * to.abs()).max(0.05)) * smooth(want.abs() / 0.15);

@@ -1406,7 +1406,7 @@ fn wide_open(help: f64, speed: f64, stick: f64, seconds: f64) -> (f64, f64) {
 fn in_a_fast_corner_the_rider_does_not_let_the_gas_carry_it_wide() {
     // from kept falls: the stick right over and the gas wide open, from 24 to 42 mph in the middle of a corner
     let (fast, gas) = wide_open(0.2, 40.0, 1.0, 1.2);
-    assert!(fast < 56.0 && (0.55..0.75).contains(&gas), "{fast:.0} ft/s with {gas:.2} of the gas");
+    assert!(fast < 58.0 && (0.55..0.75).contains(&gas), "{fast:.0} ft/s with {gas:.2} of the gas");
     assert!(wide_open(0.2, 40.0, 0.5, 1.2).1 > 0.99, "half the stick leaves all of it");
     assert!(wide_open(0.2, 40.0, 0.0, 1.2).1 > 0.99, "and so does a straight");
     assert!(wide_open(0.0, 40.0, 1.0, 0.4).1 > 0.99, "nobody helps");
@@ -1503,6 +1503,28 @@ fn a_helping_rider_turns_as_hard_on_the_gas_as_recorded_laps_do() {
         }
         let side = turned / time / 32.2;
         assert!(side > 1.2 && most < 1.2, "from {speed} ft/s it goes round with {side:.2} g, at most {:.0} degrees over", most.to_degrees());
+    }
+}
+
+#[test]
+fn on_the_gas_a_fast_corner_takes_no_more_lean_than_in_recorded_laps() {
+    // there a bike goes round with 79 % of what its lean would carry at any speed, 1.2 g at 57 degrees. One that is held up
+    // further over than it turns hangs there
+    for speed in [42.0, 50.0, 60.0, 75.0] {
+        let g = flat();
+        let mut b = helped(0.15);
+        rolling(&mut b, &g, speed);
+        let (mut turned, mut lean, mut steps) = (0.0, 0.0, 0.0);
+        for k in 0..(1.6 / STEP) as usize {
+            let was = DVec2::new(b.go.x, b.go.z);
+            b.step(&g, &Solid::default(), &Controls { throttle: 1.0, steer: 1.0, ..NONE });
+            if k < 90 { continue; }
+            turned += was.angle_to(DVec2::new(b.go.x, b.go.z)) * b.go.length() / STEP / 32.2;
+            lean += b.lean().abs();
+            steps += 1.0;
+        }
+        let (side, lean) = (turned / steps, lean / steps);
+        assert!(side > 1.2 && lean < 1.03 && side > lean.tan() * 0.76, "from {speed} ft/s it goes round with {side:.2} g at {:.0} degrees", lean.to_degrees());
     }
 }
 

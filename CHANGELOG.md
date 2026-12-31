@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- With help the bike no longer hangs over in fast corners on the gas: it leans less for the same turn, steers more firmly and carries more speed out.
 - The ground looks torn up: lumps you can see from the saddle, drier and richer patches, and loose clods and crumbs that sink into ruts with it.
 - Fuller grass, and meadows that are not one flat green.
 - Trees with round crowns, each its own green, without the straight lines and hard shadows of flat cards.
