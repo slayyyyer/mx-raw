@@ -180,13 +180,163 @@ impl Solid {
     }
 }
 
-/// A whip that was thrown on the lip.
+/// A bike in the air with nobody moving on it: what its own spin and its wheels, which are gyroscopes, make of it.
+#[derive(Clone, Copy)]
+pub struct Flight {
+    turn: DQuat,
+    pub now: DMat3, // what a change of that spin is of the spin it has at this moment
+    pub spin: DVec3, // once fork, swingarm and rider are done moving
+    heavy: DMat3, // how hard it is to turn about its own axes, through where it balances
+    light: DMat3,
+    front: DVec3, // how much the front wheel spins, about the frame's axes, with the bars straight
+    column: DVec3, // the line they turn about
+    bars: f64,    // and where they are
+    rear: f64,    // and the rear one
+    revs: (f64, f64), // where the engine takes the rear one, and in how many seconds
+    ahead: f64,   // which way it flies, seen from above
+    slope: f64,   // how far the nose is to point up where it lands
+    left: f64,
+    wish: f64, // how far out the rider wants it, to the right
+    own: DVec3, // how much of its spin the bike gets back from the rider's own turning
+    twist: DVec3, // how far they are turned against it, will turn on the way out, and for the landing
+    twirl: DVec3,
+    swings: DVec3,
+    ends: DVec3,
+}
+
+impl Flight {
+    /// How far it points to the right of where it goes, leans to the right, and points up.
+    fn way(&self, turn: DQuat) -> DVec3 {
+        let (nose, side) = (turn * DVec3::NEG_Z, turn * DVec3::X);
+        let off = f64::atan2(-nose.x, -nose.z) - self.ahead;
+        DVec3::new(-off.sin().atan2(off.cos()), f64::atan2(-side.y, (turn * DVec3::Y).y), nose.y.clamp(-1.0, 1.0).asin())
+    }
+
+    pub fn secs(&self) -> f64 { self.left }
+    pub fn end(&self) -> f64 { self.slope }
+    /// Where it is at each eighth of the way down if it spins like that now.
+    pub fn flies(&self, spin: DVec3) -> [DVec3; 8] { self.steered(spin, self.bars, false) }
+
+    fn wheel(&self, bars: f64) -> DVec3 { DQuat::from_axis_angle(self.column, bars) * self.front }
+
+    /// The same with the bars turned there, and straight again just before it lands. What the front wheel's spin loses, the bike gets.
+    fn steered(&self, spin: DVec3, bars: f64, back: bool) -> [DVec3; 8] { self.steered_from(spin, bars, bars, back) }
+
+    /// And with the bars somewhere else for a moment first.
+    fn steered_from(&self, spin: DVec3, first: f64, bars: f64, back: bool) -> [DVec3; 8] {
+        let mut then = first != bars;
+        let mut front = self.wheel(first);
+        let mut spin = spin + self.light * (self.wheel(self.bars) - front);
+        let mut out = back;
+        let mut o = [DVec3::ZERO; 8];
+        let n = ((self.left * 40.0) as usize).clamp(8, 120);
+        let h = self.left / n as f64;
+        let (mut turn, mut rear, mut twist, mut twirl) = (self.turn, self.rear, self.twist, self.twirl);
+        for k in 0..n {
+            if then && k as f64 * h > 0.15 { then = false; let to = self.wheel(bars); spin += self.light * (front - to); front = to; }
+            if out && self.left - k as f64 * h < 0.2 { out = false; spin += self.light * (front - self.front); front = self.front; }
+            let more = (self.revs.0 - rear) / self.revs.1;
+            // the rider swings it out from under them, and back for the landing
+            let to = if self.left - k as f64 * h > HOME { self.swings } else { self.ends };
+            let rate = ((to - twist) * 8.0).clamp(DVec3::splat(-5.0), DVec3::splat(5.0));
+            twirl += ((rate - twirl) / 0.06).clamp(-STRONG / OWN, STRONG / OWN) * h;
+            twist += twirl * h;
+            let gives = self.own * twirl;
+            let speeds = |w: DVec3| self.light * (-(w - gives).cross(self.heavy * w + front - DVec3::X * rear) + DVec3::X * more);
+            let half = spin + speeds(spin) * h * 0.5;
+            spin += speeds(half) * h;
+            turn = (turn * DQuat::from_scaled_axis((half - gives) * h)).normalize();
+            rear += more * h;
+            let e = (k + 1) * 8 / n;
+            if e > k * 8 / n { o[e - 1] = self.way(turn); }
+        }
+        o
+    }
+
+    /// How far to turn the bars. `rather` is where the rider would like them, and there they are for as long as they can still
+    /// bring it down well from it. Otherwise they are where that goes best, and nearly straight until late, as riders have
+    /// them. `calm` is how much the bike is to come upright meanwhile.
+    fn bars(&self, rather: f64, calm: f64) -> f64 {
+        let (best, _) = self.lands_best(None, calm);
+        if rather == 0.0 { return best; }
+        let (_, off) = self.lands_best(Some(rather), 0.0);
+        best + (rather - best) * (1.0 - smooth((off.sqrt() - 0.3) / 0.1))
+    }
+
+    fn lands_best(&self, first: Option<f64>, calm: f64) -> (f64, f64) {
+        let bad = |b: f64| {
+            let at = self.steered_from(self.spin, first.unwrap_or(b), b, true);
+            let e = DVec3::new(at[7].x, at[7].y, (at[7].z - self.slope) * 0.5);
+            e.length_squared() + at.iter().map(|a| (a.x.abs() - 1.6).max(0.0).powi(2) + (a.y.abs() - 1.5).max(0.0).powi(2)).sum::<f64>()
+                + calm * at.iter().map(|a| a.x * a.x + a.y * a.y).sum::<f64>() + (0.02 + 0.28 * smooth((self.left - 0.7) / 0.4)) * b * b
+        };
+        let mut best = (0.0, bad(0.0));
+        for k in -6..=6 {
+            let b = f64::from(k) * 0.1;
+            let o = bad(b);
+            if o < best.1 { best = (b, o); }
+        }
+        for d in [-0.05, 0.05, -0.025, 0.025] {
+            let o = bad(best.0 + d);
+            if o < best.1 { best = (best.0 + d, o); }
+        }
+        best
+    }
+
+    /// The spin near this one that lands it on both wheels, straight and upright, without going round or over too far.
+    pub fn needs(&self, spin: DVec3, tries: usize) -> DVec3 { self.search(spin, spin, tries).0 }
+
+    /// Looks for it from several spins, and takes what lands best.
+    fn best(&self, spin: DVec3, from: &[DVec3], tries: usize) -> DVec3 {
+        from.iter().map(|f| self.search(spin, *f, tries)).min_by(|a, b| a.1.total_cmp(&b.1)).map_or(spin, |b| b.0)
+    }
+
+    fn search(&self, spin: DVec3, from: DVec3, tries: usize) -> (DVec3, f64) {
+        let misses = |s: DVec3| {
+            let at = self.flies(s);
+            let mut m = [0.0; 14];
+            (m[0], m[1], m[2]) = (at[7].x, at[7].y, (at[7].z - self.slope) * 0.7);
+            for i in 0..3 { m[3 + i] = (s - spin)[i] * 0.03; }
+            for i in 0..7 { m[6 + i] = 0.5 * ((at[i].x.abs() - 1.5).max(0.0) + (at[i].y.abs() - 1.45).max(0.0) + (at[i].z.abs() - 1.0).max(0.0)); }
+            // it is to go out as far as the stick asks
+            let far = at[..7].iter().map(|a| if self.wish == 0.0 { a.x.abs() } else { a.x * self.wish.signum() }).fold(0.0, f64::max);
+            m[13] = 0.7 * (self.wish.abs() - far);
+            m
+        };
+        let cost = |m: &[f64; 14]| m.iter().map(|x| x * x).sum::<f64>();
+        let mut s = from;
+        let mut m = misses(s);
+        let mut damp = 0.003;
+        for _ in 0..tries {
+            let by = [DVec3::X, DVec3::Y, DVec3::Z].map(|d| { let o = misses(s + d * 0.02); std::array::from_fn::<f64, 14, _>(|i| (o[i] - m[i]) / 0.02) });
+            let dot = |a: &[f64; 14], b: &[f64; 14]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+            let mut j = [[0.0; 3]; 3];
+            for a in 0..3 { for b in 0..3 { j[a][b] = dot(&by[a], &by[b]) + if a == b { damp } else { 0.0 }; } }
+            let g = DVec3::new(dot(&by[0], &m), dot(&by[1], &m), dot(&by[2], &m));
+            let to = s - (DMat3::from_cols_array_2d(&j).inverse() * g).clamp_length_max(1.0);
+            let o = misses(to);
+            if cost(&o) < cost(&m) { (s, m) = (to, o); damp *= 0.3; } else { damp *= 10.0; }
+        }
+        (s, cost(&m))
+    }
+}
+
+/// What the rider feels is still missing for a good landing, and what they do with their body about it.
 #[derive(Clone, Copy, Default)]
-struct Whip {
-    thrown: f64, // how much of one, to the right
-    firm: f64,   // how firmly the rider turns it, 0 to 1
-    asked: f64,  // seconds for which the stick has pointed that way, to the right
-    left: f64,   // seconds until it lands
+struct Aims {
+    sure: f64,    // how much of a jump it is, 0 to 1
+    spin: DVec3,  // what it would take, as spin of the bike
+    left: f64,    // seconds until it lands
+    front: f64,   // how much the front wheel spins
+    heavy: DVec3, // how hard the bike is to turn, about each axis
+    twist: DVec3, // how far the rider has turned against the bike, and how fast
+    twirl: DVec3,
+    push: DVec3, // and how fast that changes
+    to: DVec3,   // the spin they were after
+    short: DVec3, // and what it is short of that in the air
+    swings: DVec3, // how far the rider turns against it on the way out
+    bars: f64,   // where the bars bring it down best
+    dips: f64,   // how much too low its nose will be then
 }
 
 #[derive(Clone)]
@@ -218,29 +368,30 @@ pub struct Bike {
     slid: [Option<DVec2>; 2], // which way each tyre slid over the ground a moment ago, ahead and to the right
     land: f64, // how far landing damping has come up
     calm: f64, // seconds on the ground
-    whip: Whip,
+    aims: Aims,
     bank: f64, // how far the ground under it falls away to the right, radians, over the last moments
     held: f64, // seconds for which the foot stays out yet
     shifted: f64, // seconds since
 }
 
 const FURTHEST: f64 = 0.95; // radians of lean
+const THROWN: f64 = 5.0; // foot-pounds for each pound on the tyres, at most, that a rider throws the bike off a lip with
+const SWEEPS: (f64, f64) = (0.8, 1.5); // radians the rear goes out with the stick held over, for each second in the air, and at most
+// how hard the rider's own body is to turn, about the bike's axes. They hang on to the bars two feet above the middle of the bike
+// and with the hips behind it, so 175 pounds of them against 240 of bike count for more than somebody turning on the spot
+const OWN: DVec3 = DVec3::new(12.0, 5.0, 6.0);
+const STRONG: DVec3 = DVec3::new(250.0, 150.0, 200.0); // foot-pounds they turn it with at most: some 80 pounds on the bars
+const HOME: f64 = 0.6; // seconds before it lands that a rider starts to bring the bike back with their body
+const TWISTS: DVec3 = DVec3::new(0.7, 0.8, 0.7); // radians they can turn it against the bike
+const AHEAD: f64 = 0.35; // seconds before the ground falls away that they see it
+const WEIGHT: (f64, f64) = (150.0, 100.0); // foot-pounds a rider leans the bike over with by hanging off it, and turns it with
+const FOOT: f64 = 2.5; // and how many times more with a foot on the ground
+const LEANS: (f64, f64) = (60.0, 9.0); // how fast they steer it over to where they want it, and how soon they stop it
+const GRIPS: (f64, f64, f64) = (3000.0, 300.0, 15.0); // how firmly they hold the bars, and foot-pounds at most
 const DEEPER: f64 = 0.10; // and so much further on the gas, once it is no slow corner any more
 const FIRMER: f64 = 0.45; // and how much harder a helping rider steers there than the lean alone asks for, or it hangs over and hardly turns
 const HOLDS: f64 = 0.4; // how much more a tyre holds in a deep lean on the gas for a rider who helps
-const MUSCLES: f64 = 250.0; // foot-pounds at most a rider turns the bike with in a whip, about each axis: the rest of it comes off the lip
-const SWINGS: (f64, f64, f64) = (1.35, 1.5, 0.35); // radians a whip thrown off the lip lays it over and brings its nose round, and how much further with the body back
-const DIVES: f64 = 1.2; // radians the front points down on the way back, as far as there is strength and time for it
-const RAISES: f64 = 0.4; // and up on the way out
-const LATE: f64 = 0.12; // radians it is still over and round as it lands if the stick is held to the end
-const WHIPS: (f64, f64) = (0.55, 0.6); // radians a full stick lays it over in the air, and turns its nose
-const PULLS: (f64, f64) = (1.0, 1.1); // and how much further than that with the front pulled up as well
-const AIMS: (f64, f64) = (0.25, 0.35); // how much of the way it is off the bars point back to where it flies, and radians at most
-const ASKED: (f64, f64) = (0.85, 0.02); // how much of a whip the stick alone throws, without the bike leaning yet: on the lip, and in the air
-const CARVES: (f64, f64) = (2.2, 600.0); // how fast it goes round before the wheels leave the lip, radians a second, and how firmly
 const LETS: f64 = 0.55; // how much less the rear holds on a lip with the stick over, so that it steps out into a whip
-const CALMS: f64 = 80.0; // how firmly a helping rider stills it up there, for each radian a second
-const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
 const STEERS: f64 = 120.0; // foot-pounds on the bars for each radian a second it turns too little
 const ANSWERS: f64 = 250.0; // pounds, below which a front wheel hardly steers
 const HIPS: f64 = 300.0; // how hard a helping rider turns the bike while it does not, for each radian a second that is missing
@@ -447,7 +598,7 @@ impl Bike {
         Bike {
             engine: Engine::of(name), setup, at: DVec3::ZERO, turn: DQuat::IDENTITY, go: DVec3::ZERO, spin: DVec3::ZERO, bars: 0.0, fork: 0.0, arm: LOW, rider: DVec2::new(SEAT, 0.5),
             wheels: [0.0; 2], rates: [0.0; N - 6], gear: 1, load: [0.0; 2], prints: vec![], foot: None, hand: 0.0, gas: 0.0, hit: [0.0; 2], empty: false, body: Body::default(), lead: None,
-            hold: [0.0; 2], rolls: [9.0; 2], slid: [None; 2], land: 0.0, calm: 0.0, whip: Whip::default(), bank: 0.0, held: 0.0, shifted: 9.0,
+            hold: [0.0; 2], rolls: [9.0; 2], slid: [None; 2], land: 0.0, calm: 0.0, aims: Aims::default(), bank: 0.0, held: 0.0, shifted: 9.0,
         }
     }
 
@@ -543,7 +694,7 @@ impl Bike {
         (self.at, self.turn, self.go, self.spin, self.rates, self.wheels) = (b.at, b.turn, b.go, b.spin, b.rates, b.wheels);
         (self.bars, self.fork, self.arm, self.rider, self.foot, self.empty) = (b.bars, b.fork, b.arm, b.rider, b.foot, b.empty);
         (self.load, self.hold, self.rolls, self.slid, self.land, self.calm) = (b.load, b.hold, b.rolls, b.slid, b.land, b.calm);
-        self.whip = b.whip;
+        self.aims = b.aims;
         self.gear = b.gear.min(self.engine.gears.len() - 1);
     }
 
@@ -911,75 +1062,122 @@ impl Bike {
         (left, at, go)
     }
 
-    /// A whip is thrown on the lip: the stick is over there, for a tenth of a second at least or with the bike
-    /// leaning as well. Over only in the air it throws a small one. It goes round for as long as the
-    /// stick is held, and comes back in time.
-    fn throws(&mut self, g: &Ground, c: &Controls) {
-        let want = if self.setup.reverse { c.steer } else { -c.steer };
-        // the stick is held over for a moment, or it is only a twitch
-        let asked = if want.abs() < 0.4 { 0.0 } else if want * self.whip.asked < 0.0 { want.signum() * STEP } else { self.whip.asked + want.signum() * STEP };
-        self.whip.asked = asked;
-        let air = self.rolls[0].min(self.rolls[1]);
-        // on the ground, or just off it
-        if air == 0.0 || self.whip.thrown == 0.0 && air < 0.5 {
-            let lean = self.lean();
-            let sure = if air > 0.0 { ASKED.1 * f64::from(u8::from(asked.abs() > 0.1)) } else { smooth((lean * want.signum() - 0.05) / 0.25).max(ASKED.0 * smooth((asked.abs() - 0.02) / 0.1)) };
-            let over = smooth((want.abs() - 0.2) / 0.3) * sure * want.signum();
-            // not over a bump, and there is time for little on a small jump
-            let long = if over != 0.0 { self.lands(g).0 } else { 0.0 };
-            let thrown = over * smooth((long - 0.6) / 0.5);
-            let firm = if air > 0.0 { f64::from(u8::from(thrown != 0.0)) } else { smooth(thrown.abs() / 0.5) };
-            self.whip = Whip { thrown, firm, asked, left: 0.0 };
-            if air == 0.0 { return; }
+    /// How it flies from here if nobody moves on it, with the hand on the gas as it is.
+    pub fn flight(&self, g: &Ground, gas: f64) -> Flight {
+        let (left, at, go) = self.lands(g);
+        let s = self.shape();
+        let m = Self::masses(&s);
+        // about where the whole of it balances
+        let all: f64 = s.lumps.iter().map(|l| l.mass).sum();
+        let middle = |s: &Shape| s.lumps.iter().map(|l| l.at * l.mass).sum::<DVec3>() / all;
+        let at_ = middle(&s);
+        // up there the wheels hang down and the rider stands
+        let about = |s: &Shape, m: &Square| {
+            let at = middle(s);
+            let one = |a: usize, b: usize| m[3 + a][3 + b] - all * (if a == b { at.length_squared() } else { 0.0 } - at[a] * at[b]);
+            DMat3::from_cols_array_2d(&std::array::from_fn(|b| std::array::from_fn(|a| one(a, b))))
+        };
+        let old = about(&s, &m);
+        let heavy = {
+            let mut up = self.clone();
+            (up.fork, up.arm, up.rider.x) = (0.0, LOW, 2.71);
+            let s = up.shape();
+            about(&s, &Self::masses(&s))
+        };
+        let level = go.x.hypot(go.z).max(1.0);
+        let up = g.normal(at.x, at.z);
+        let light = heavy.inverse();
+        // all that turns or swings, about where it balances, less the wheels
+        let was = self.speeds(&s);
+        let sums = |r: usize| DVec3::from_array(std::array::from_fn(|i| dot(&m[r + i], &was)));
+        let front = s.rotors[1].axis * -(s.rotors[1].round * self.rates[FRONT - 6]);
+        let spin = light * (sums(3) - at_.cross(sums(0)) - front + DVec3::X * (self.rates[REAR - 6] * s.rotors[2].round));
+        let to = self.engine.limit * std::f64::consts::TAU / 60.0 / self.ratio(self.gear) * s.rotors[2].round;
+        let rear = self.rates[REAR - 6] * s.rotors[2].round;
+        Flight {
+            turn: self.turn, spin, heavy, light, front: DQuat::from_axis_angle(s.column, -self.bars) * front, column: s.column, bars: self.bars, rear, now: old.inverse() * heavy,
+            revs: if gas > 0.3 { (to.max(rear), 0.15) } else { (to * 0.15, 1.4) },
+            ahead: f64::atan2(-self.go.x, -self.go.z), slope: f64::atan2(-up.dot(go * DVec3::new(1.0, 0.0, 1.0)) / level, up.y).clamp(-0.5, 0.35), left, wish: 0.0, own: DVec3::ZERO, twist: DVec3::ZERO, twirl: DVec3::ZERO, swings: DVec3::ZERO, ends: DVec3::ZERO,
         }
-        if self.whip.thrown == 0.0 { return; }
-        let left = self.lands(g).0;
-        let w = &mut self.whip;
-        // where it lands is known in steps, and a rider does not pull in steps
-        w.left = if w.left == 0.0 { left } else { w.left - STEP + (left - w.left + STEP) * 0.08 };
     }
 
-    /// How a rider turns the bike under them in a whip, in foot-pounds about its own axes: with no more than they have, out for as
-    /// long as there is time to come back, and then back to the landing. Nothing holds it to a way through the air: spin from the lip
-    /// and the turning wheels do the rest, and what is thrown too far or let go too late comes down crooked.
-    fn muscles(&self, c: &Controls, up: DVec3) -> DVec3 {
+    /// How a rider sees a jump coming down while they are still on its face, and all the way through the air: what spin it needs,
+    /// and how they turn their body against the bike for it. Turned that way it stays only while they are.
+    fn senses(&mut self, g: &Ground, c: &Controls) {
         let want = if self.setup.reverse { c.steer } else { -c.steer };
-        let (side, back, left) = (self.whip.thrown.signum(), c.lean.max(0.0), self.whip.left);
-        let (held, much) = ((want * side).max(0.0).powf(1.8), self.whip.thrown.abs());
-        let m = Self::masses(&self.shape());
-        let heavy = DVec3::new(m[3][3], m[4][4], m[5][5]);
-        let level = self.go.x.hypot(self.go.z);
-        let path = f64::atan2(self.go.y, level);
-        let slope = f64::atan2(-up.dot(self.go * DVec3::new(1.0, 0.0, 1.0)) / level.max(1.0), up.y);
-        // the turn from here to there, about the bike's own axes
-        let turns = |off: f64, nose: f64, lean: f64| {
-            let to = DQuat::from_rotation_y(f64::atan2(-self.go.x, -self.go.z) - off) * DQuat::from_rotation_x(nose) * DQuat::from_rotation_z(-lean);
-            let by = self.turn.inverse() * to;
-            if by.w < 0.0 { -by } else { by }.to_scaled_axis()
+        let flies = self.load == [0.0; 2];
+        // they set it up before the ground is gone from under it
+        let falls = || {
+            let to = self.at + self.go * AHEAD - DVec3::Y * 16.0 * AHEAD * AHEAD;
+            smooth((to.y - g.height(to.x, to.z) - self.at.y + g.height(self.at.x, self.at.z)) / 1.5)
         };
-        let ahead = self.turn * DVec3::NEG_Z;
-        let off = f64::atan2(self.go.x * ahead.z - self.go.z * ahead.x, self.go.x * ahead.x + self.go.z * ahead.z).abs();
-        let gone = { let air = self.rolls[0].min(self.rolls[1]); air / (air + left).max(0.1) };
-        // the rear comes over the top on the way back, and the front points down until it is time to land,
-        // but not towards a face
-        let dives = DIVES * much * (off / 0.7).min(1.0) * (1.0 - smooth(slope / 0.3)) * smooth((gone - 0.1) / 0.25) * smooth((left - 0.35) / 0.3);
-        let raises = RAISES * held * much * (1.0 - smooth(gone / 0.35));
-        // with the stick alone in the air it goes as far as any bike does there, and off the lip all the way
-        let grows = |least: f64, most: f64| side * held * (least + (most - least) * much);
-        let far = 1.0 + SWINGS.2 * back;
-        let out = turns(grows(WHIPS.1, SWINGS.1) * far, 0.6 * path + 0.25 * c.lean - dives + raises, grows(WHIPS.0, SWINGS.0));
-        let out = heavy * (out * 12.0 - self.spin * 5.0);
-        // what it takes to be there in time, coming in gently
-        let time = (left - 0.12).max(0.15);
-        let time = if held > 0.25 { time } else { time.min(0.8) };
-        let late = side * held * LATE;
-        let home = turns(late, slope + 0.05 - dives, late);
-        let ends = home.normalize_or_zero() * 0.8 * home.length().min(1.0);
-        let home = heavy * (home * 6.0 / (time * time) - (self.spin * 4.0 + ends * 2.0) / time);
-        // with the stick held it stays out until that takes most of what they have
-        let most = DVec3::splat(MUSCLES * far);
-        let brings = if held > 0.25 { smooth(((home / most).abs().max_element() - 0.6) / 0.35) } else { 1.0 };
-        out.clamp(-most, most).lerp(home.clamp(-most, most), brings)
+        let near = if flies { 1.0 } else { self.leaves(g).max(falls()) };
+        let left = if near > 0.0 { self.lands(g).0 } else { 0.0 };
+        let sure = near * if flies { smooth((left - 0.1) / 0.1) } else { smooth((left - 0.25) / 0.15) };
+        let mut a = self.aims;
+        a.sure = sure;
+        let ease = STEP / 0.15;
+        if sure == 0.0 {
+            (a.spin, a.to, a.swings) = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
+            if flies {
+                // they stop turning, which the bike feels as well
+                a.push = (-a.twirl / 0.06).clamp(-STRONG / OWN, STRONG / OWN);
+                a.twirl += a.push * STEP;
+                a.twist += a.twirl * STEP;
+            } else {
+                (a.twist, a.twirl, a.push) = (a.twist * (1.0 - ease), DVec3::ZERO, DVec3::ZERO);
+            }
+            self.aims = a;
+            return;
+        }
+        let mut f = self.flight(g, c.throttle);
+        a.left = if a.left > STEP && flies { a.left - STEP + (left - a.left + STEP) * 0.08 } else { left };
+        f.left = a.left;
+        a.front = -self.shape().rotors[1].round * self.rates[FRONT - 6];
+        let s = f.heavy.to_cols_array_2d();
+        a.heavy = DVec3::new(s[0][0], s[1][1], s[2][2]);
+        // what they turn themselves with comes back
+        let own = OWN / a.heavy;
+        (f.own, f.twist, f.twirl, f.swings, f.ends) = (own, a.twist, a.twirl, a.twist, a.twist);
+        if flies && a.left > HOME { (f.swings, f.ends) = (a.swings, -0.2 * a.swings); }
+        f.spin += own * a.twirl;
+        let to = if flies { f.needs(f.spin, 4) } else {
+            // what they felt a moment ago, what it does now, and calmer ones
+            let was = if a.to == DVec3::ZERO { f.spin } else { a.to };
+            f.wish = want * want.abs() * (a.left * SWEEPS.0).min(SWEEPS.1) * (1.0 + 0.3 * c.lean.clamp(0.0, 1.0)) * smooth(self.lean() * want.signum() / 0.4);
+            let out = f.spin + DVec3::new(0.3, -1.5 * want, 0.0);
+            // the hips kick the rear out from under them on the way up, which is given back for the landing
+            a.swings = DVec3::Y * TWISTS.y * f.wish.signum() * smooth(f.wish.abs() / 0.6) * smooth((a.left - 0.6) / 0.4);
+            (f.swings, f.ends) = (a.swings, -0.2 * a.swings);
+            f.best(f.spin, &[was, f.spin, f.spin * 0.5, DVec3::ZERO, out], 5)
+        };
+        a.to = to;
+        a.spin = f.now * (to - f.spin);
+        if flies {
+            // the stick has a say in where the bars are as long as there is time
+            let bars = f.bars(want * smooth((a.left - 0.7) / 0.3) * 0.25, 0.1 * (1.0 - want.abs()) * smooth((a.left - 0.6) / 0.6));
+            // whether its nose will be too low
+            a.dips = f.slope - f.steered(f.spin, bars, true)[7].z;
+            a.bars += (bars - a.bars) * STEP / 0.08;
+            // and what is still off then, turned against at the end
+            a.short = a.spin;
+            let twist = if a.left > HOME { a.swings } else {
+                a.spin *= smooth((0.6 - a.left) / 0.2 + a.swings.length() * 4.0);
+                a.twist - a.spin * a.left.min(0.6) / own
+            }.clamp(-TWISTS, TWISTS);
+            let rate = ((twist - a.twist) * 8.0).clamp(DVec3::splat(-5.0), DVec3::splat(5.0));
+            a.push = ((rate - a.twirl) / 0.06).clamp(-STRONG / OWN, STRONG / OWN);
+            a.twirl += a.push * STEP;
+            a.twist += a.twirl * STEP;
+        } else {
+            (a.twist, a.twirl, a.bars, a.dips) = (a.twist * (1.0 - ease), DVec3::ZERO, self.bars, 0.0);
+            // laid over further than this on the lip, nothing brings it back
+            let lean = self.lean();
+            let most = ((1.25 - lean.abs()) / 0.12).max(-4.0);
+            let goes = -(self.spin.z + a.spin.z) * lean.signum();
+            if goes > most { a.spin.z += (goes - most) * lean.signum(); }
+        }
+        self.aims = a;
     }
 
     fn feels(&mut self, g: &Ground) {
@@ -1000,59 +1198,22 @@ impl Bike {
         let (v, lean, want) = (self.go.length(), self.lean(), if self.setup.reverse { c.steer } else { -c.steer });
         // how much the rider steers for the player, and how much they keep it from falling
         let (help, catch) = (self.setup.help, self.setup.catches());
-        let flies = self.rolls[0].min(self.rolls[1]) > if self.whip.thrown == 0.0 { 0.06 } else { 0.0 };
         let back = self.turn.inverse();
-        // the ground it is over, or the one it will come down on
-        let (left, at, _) = if flies { self.lands(g) } else { (0.0, self.at, self.go) };
-        let up = back * g.normal(at.x, at.z);
+        let up = back * g.normal(self.at.x, self.at.z);
         let nose = f64::atan2(-up.z, up.y); // how much further up it points than the ground
-        if flies {
-            // free at first; before it lands upright, along the flight, and with both wheels to the ground
-            let way = back * self.go;
+        let way = back * self.go;
+        if self.load == [0.0; 2] {
+            // nothing pushes it up there but the rider turning against it, and the front wheel, which leans it as it is steered
+            let (a, on) = (&self.aims, (help * 8.0).min(1.0));
+            // but for that hand from outside, which only a lot of help is
+            // (their own turning goes round with the bike, which takes some holding too)
+            let twist = -(a.push * OWN + self.spin.cross(OWN * a.twirl)) * on + a.short * a.heavy * 6.0 * smooth((help - 0.3) / 0.4);
             let off = if way.x.hypot(way.z) > 5.0 { f64::atan2(-way.x, -way.z) } else { 0.0 };
-            // a whip that is far round takes longer to come back
-            let far = smooth((off.abs().max(lean.abs()) - 0.6) / 0.7);
-            let near = smooth((0.65 + 0.35 * far - left) / 0.35);
-            // it is held still up there, but not over a bump in a corner, where the wheels are off for a moment only
-            let calms = (help * 8.0).min(1.0) * smooth((self.rolls[0].min(self.rolls[1]) - 0.1) / 0.15);
-            // pulled back with the stick over, the front comes up and the bike goes right round, the more so on the gas
-            let pulls = c.lean.max(0.0) * want.abs();
-            let bigger = |back: f64| 1.0 + 0.1 * c.throttle + back * pulls * (0.7 + 0.3 * c.throttle);
-            let ahead = self.turn * DVec3::NEG_Z;
-            let lifts = back * ahead.cross(DVec3::Y).normalize_or_zero() * (100.0 * pulls * calms * (1.0 - near) * (0.2 - ahead.y.clamp(-1.0, 1.0).asin()));
-            // and caught when it turns over
-            let soon = lean - self.spin.z * 0.2;
-            let caught = near.max(smooth((soon.abs() - 0.8 - 0.5 * (want * soon.signum()).max(0.0) - 0.5 * pulls) / 0.5));
-            // to be there just before it touches, at an even pace; a little crooked stays the player's
-            let pace = |off: f64, most: f64| ((off - off.clamp(-CROOKED, CROOKED)) / (left - 0.05).max(0.12)).clamp(-most, most);
-            // until then the stick lays it over with the nose the same way, as whips go, and spin nobody asked for dies away
-            // the nose follows gas and brakes, but not until it is over
-            let tips = smooth(((nose + self.spin.x * 0.3).abs() - 0.45) / 0.35);
-            let (whips, early) = ((1.0 - caught) * want.abs(), tips.max(smooth((0.95 - left) / 0.4)));
-            // the bars are held firmly then, whatever the stick says, or they come down at the stop and throw it over
-            let holds = (near * (catch * 2.0).min(1.0)).max(calms * 0.7);
-            let points = off - 0.4 * want * (1.0 - near);
-            let stills = CALMS * calms * (1.0 - caught); // not while it is put right for the landing
-            // let go, it comes back in a second or so, but for the little that is the player's
-            let rest = |off: f64| off - off.clamp(-CROOKED, CROOKED);
-            let comes = CALMS * 2.5 * calms * (1.0 - caught) * (1.0 - smooth(want.abs() / 0.3));
-            // and spin the way the stick points is a whip, and the player's
-            let own = |spin: f64| 1.0 - smooth(-spin * want.signum() / 0.3) * want.abs();
-            let (caught, early, near, whips) = (caught * catch, early * catch, near * catch, whips * help);
-            let help = Help {
-                roll: (caught * 400.0 * pace(0.4 * want - lean, 3.0) + whips * 700.0 * (WHIPS.0 * want * bigger(PULLS.0) - lean) - comes * rest(lean) - lifts.z, caught * 400.0 + whips * 170.0 + stills * own(self.spin.z)),
-                nose: (early * 450.0 * pace(0.05 + 0.3 * c.lean - nose, 1.5) + lifts.x, early * 450.0),
-                yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want * bigger(PULLS.1)) + comes * rest(off) + lifts.y, near * 550.0 + whips * 260.0 + stills * own(self.spin.y)),
-                bars: (holds * 120.0 * (points - self.bars), holds * 8.0), less: holds,
-            };
-            let whirls = self.whip.firm * (self.setup.help * 8.0).min(1.0);
-            if self.whip.thrown == 0.0 || whirls == 0.0 { return help; }
-            let by = self.muscles(c, g.normal(at.x, at.z)) * whirls;
-            let mix = |a: (f64, f64), by: f64| (a.0 * (1.0 - whirls) + by, a.1 * (1.0 - whirls));
-            let help = Help { roll: mix(help.roll, -by.z), nose: mix(help.nose, by.x), yaw: mix(help.yaw, by.y), ..help };
-            // the bars stay nearly straight in a whip, whatever the stick says, and are straight as it lands
-            let holds = holds.max(whirls);
-            return Help { bars: (holds * 120.0 * ((AIMS.0 * off).clamp(-AIMS.1, AIMS.1) - self.bars), holds * 8.0), less: holds, ..help };
+            // as it lands they point where it goes, and over a bump in a corner where the lean needs them
+            let lands = 1.0 - smooth((a.left - 0.12) / 0.2);
+            let needs = -(4.9 * 32.2 * lean.clamp(-1.2, 1.2).tan() / (v * v * 0.88).max(60.0)) * smooth((lean.abs() - 0.1) / 0.2);
+            let hands = self.hands(a.bars * a.sure * (1.0 - lands) + (off.clamp(-0.6, 0.6) + needs).clamp(-LOCK, LOCK) * lands);
+            return Help { roll: (-twist.z, 0.0), nose: (twist.x, 0.0), yaw: (twist.y, 0.0), bars: (hands.0 * on, hands.1 * on), less: on };
         }
         // as far over as the stick, but no further than for the tightest corner there is at this speed
         // and only as far as leaves the bike clear of ground that rises inside the corner
@@ -1062,7 +1223,6 @@ impl Bike {
         // the bars where this lean needs them, or where the stick points at a walk
         let (walks, needs) = (-want * LOCK * 0.8, -(32.0 * 4.9 * lean.clamp(-1.35, 1.35).tan() * (lean - self.bank).cos() / (v * v * 0.88).max(1.0)).clamp(-LOCK, LOCK));
         // and into a slide, which is caught before the rear comes round
-        let way = back * self.go;
         let off = f64::atan2(-way.x, -way.z.min(-1.0));
         let bars = walks + ((needs + off).clamp(-LOCK, LOCK) - walks) * smooth((v - 5.0) / 12.0);
         // with nothing under the wheels it would only spin the bike
@@ -1110,18 +1270,49 @@ impl Bike {
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
         // let go, it comes up fast, and is held there before it falls to the other side
         let sets = (help * 5.0).min(1.0) * stands * (1.0 - smooth(want.abs() / 0.15)) * smooth(self.spin.z.abs() - 0.8) * smooth((0.9 - lean.abs()) / 0.4);
-        // a whip is carved: it goes round before the wheels leave the lip
-        let carves = {
-            let much = self.whip.thrown * want.abs().powi(2) * (help * 8.0).min(1.0);
-            CARVES.1 * much.abs() * (-CARVES.0 * much.signum() - self.world_yaw()).clamp(-3.0, 3.0)
-        };
-        Help {
-            roll: (stands * (tilt * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), tilt * 250.0 + sets * SETTLES + if past != 0.0 { catch * 800.0 } else { 0.0 }),
+        // the rider throws the bike off a lip with what the tyres hold against, and lets it go its way meanwhile
+        let throw = smooth((self.aims.sure - 0.3) / 0.7) * (help * 8.0).min(1.0);
+        let most = DVec3::splat(THROWN * (self.load[0] + self.load[1]));
+        let push = (self.aims.spin * self.aims.heavy / 0.02).clamp(-most, most) * throw;
+        let keeps = 1.0 - throw;
+        let asks = Help {
+            roll: (keeps * stands * (tilt * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), keeps * (tilt * 250.0 + sets * SETTLES + if past != 0.0 { catch * 800.0 } else { 0.0 })),
             nose: (-catch * 2500.0 * tips - ENDOS.2 * over, if tips != 0.0 { catch * 300.0 } else { 0.0 }),
-            yaw: ((help * slides * 1400.0 + catch * spins * 3000.0) * off.clamp(-0.8, 0.8) + brings * 3000.0 * out * off.signum() - hips + carves + gathers * 3000.0 * wide * off.signum(), help * slides * 250.0 + catch * spins * 540.0 + brings * 500.0 + gathers * 540.0),
+            yaw: (keeps * ((help * slides * 1400.0 + catch * spins * 3000.0) * off.clamp(-0.8, 0.8) + brings * 3000.0 * out * off.signum() - hips + gathers * 3000.0 * wide * off.signum()), keeps * (help * slides * 250.0 + catch * spins * 540.0 + brings * 500.0 + gathers * 540.0)),
             bars: ((help + bends) * 60.0 * (bars - self.bars).clamp(-0.5, 0.5) - lacks, (help + bends) * 2.0), less: (help * 0.3).max(bends),
-        }
+        };
+        // of all that a rider has their own weight to put to one side, and at a walk or far over a foot on the ground. More help
+        // than most want is a hand from outside
+        let foot = 1.0 - smooth((v - 20.0) / 14.0);
+        let more = 1.0 + 30.0 * ((help - 0.2).max(0.0) / 0.2).powi(2) + FOOT * foot.max(1.6 * smooth((lean.abs() - 0.95) / 0.15) * stands);
+        let body = |(force, drag): (f64, f64), spin: f64, most: f64| {
+            let part = (most * more / (force - drag * spin).abs().max(1e-6)).min(1.0);
+            (force * part, drag * part)
+        };
+        let roll = body(asks.roll, -self.spin.z, WEIGHT.0);
+        let nose = body(asks.nose, self.spin.x, WEIGHT.0);
+        let yaw = body(asks.yaw, self.spin.y, WEIGHT.1);
+        // the rest is steered: to lean it over the front wheel goes to the other side for a moment, and to set it up it goes
+        // further round than the corner. How fast it is to go over, which a slow front wheel can do less about:
+        let firm = (help * 8.0).min(1.0) * smooth((v - 13.0) / 8.0) * (1.0 - smooth((help - 0.3) / 0.4));
+        let most = (0.024 * v * v).clamp(2.0, 20.0);
+        let goes = (LEANS.0 * (to - lean).clamp(-0.7, 0.7) + (LEANS.1 + 5.0 * (1.0 - want.abs())) * self.spin.z).clamp(-most, most);
+        // the push from the side that takes, on top of what holds it at this lean, and the bars for that
+        let (weighs, tall) = (11.8, 3.0);
+        let bites = smooth(self.load[0] / 60.0);
+        let side = (weighs * tall * 32.2 * lean.sin() - bites * (80.0 * goes - roll.0 - roll.1 * self.spin.z)) / (weighs * tall * lean.cos().max(0.3));
+        let needs = -(4.9 * side * (lean - self.bank).cos() / (v * v * 0.88).max(60.0)).clamp(-LOCK, LOCK);
+        // a little further, as the front tyre slips when it holds, and into a slide of the rear wheel, which in a tight corner
+        // runs inside the front one without sliding
+        let more = -0.035 * side / 32.2 * bites;
+        let slides = f64::atan2(-way.x - self.spin.y * 2.4, -way.z.min(-1.0));
+        let hands = self.hands((needs + more + slides).clamp(-LOCK, LOCK));
+        let bars = (asks.bars.0 * (1.0 - firm) + firm * hands.0, asks.bars.1 * (1.0 - firm) + firm * hands.1);
+        Help { roll: (roll.0 - push.z, roll.1), nose: (nose.0 + push.x, nose.1), yaw: (yaw.0 + push.y, yaw.1), bars, less: asks.less.max(firm) }
     }
+
+    /// What the rider's hands do to have the bars there, with no more than they have in them.
+    fn hands(&self, to: f64) -> (f64, f64) { ((GRIPS.0 * (to - self.bars)).clamp(-GRIPS.1, GRIPS.1), GRIPS.2) }
 
     /// Gears, the foot, and whatever else is decided once a step.
     fn habits(&mut self, c: &Controls) {
@@ -1155,7 +1346,7 @@ impl Bike {
     pub fn step(&mut self, g: &Ground, solid: &Solid, c: &Controls) {
         self.habits(c);
         self.feels(g);
-        if self.setup.help > 0.0 { self.throws(g, c); }
+        if self.setup.help > 0.0 { self.senses(g, c); }
         self.prints.clear();
         self.hit = [0.0; 2];
         let mut load = [0.0; 2];
@@ -1256,8 +1447,13 @@ impl Bike {
         // the engine, cut for as long as the front wheel is off the ground and still rising
         // a stick right over asks for the corner before the speed, so a rider who helps eases a gas that would carry it wide
         let asks = smooth((c.steer.abs() - 0.6) / 0.35) * smooth((self.lean().abs() - 0.4) / 0.4) * smooth((v - 24.0) / 15.0);
+        // and as soon as the rear comes round
+        let out = { let way = self.turn.inverse() * self.go; f64::atan2(-way.x, -way.z.min(-1.0)) * self.lean().signum() };
+        let lets = if self.load[1] > 0.0 { (help * 5.0).min(1.0) * smooth((out - 0.3) / 0.25) * smooth((self.lean().abs() - 0.2) / 0.3) } else { 0.0 };
         let eases = if self.load[1] > 0.0 { EASED * (help * 5.0).min(1.0) * asks } else { 0.0 };
-        let gas = if set.no_loop && self.load[1] > 0.0 && self.load[0] == 0.0 && self.spin.x > self.body.rise { 0.0 } else { c.throttle.min(1.0 - eases) };
+        let gas = if set.no_loop && self.load[1] > 0.0 && self.load[0] == 0.0 && self.spin.x > self.body.rise { 0.0 } else { c.throttle.min(1.0 - eases) } * (1.0 - 0.7 * lets);
+        // in the air the spin of the rear wheel holds the nose up: riders open the gas for one that would land too low
+        let gas = if self.load == [0.0; 2] { gas + (1.0 - gas) * smooth((self.aims.dips - 0.1) / 0.2) * self.aims.sure * (help * 5.0).min(1.0) } else { gas };
         (self.hand, self.gas) = (c.throttle, gas);
         pulls.push(Pull { way: unit(CRANK), force: self.engine.torque(self.rpm(), gas), drag: 0.0 });
 
@@ -1276,8 +1472,16 @@ impl Bike {
             let mut most = set.brakes[w] * pressed.clamp(0.0, 1.0);
             if w == 0 {
                 // a front brake pulled hard in a corner washes the front out, so a rider who helps only squeezes it there
-                most *= 1.0 - SQUEEZED * (set.help * 5.0).min(1.0) * smooth((self.lean().abs() - 0.1) / 0.4);
+                let on = (set.help * 5.0).min(1.0);
+                let deep = smooth((self.lean().abs() - 0.1) / 0.4);
+                most *= 1.0 - SQUEEZED * on * deep;
+                // and lets go of it as the rear comes round
+                let way = self.turn.inverse() * self.go;
+                let off = f64::atan2(-way.x, -way.z.min(-1.0)).abs();
+                most *= 1.0 - on * smooth((off - 0.12) / 0.15);
             }
+            // a wheel stopped in the air takes the nose down with it
+            if self.load == [0.0; 2] { most *= 1.0 - (set.help * 5.0).min(1.0) * smooth((self.aims.dips + 0.05) / 0.15); }
             if set.antilock[w] && self.rolls[w] < 0.12 {
                 // what the tyre can hold, less what the ground takes already, and less again once the wheel falls behind
                 let (reach, at) = (RING[w] + TYRE, self.at + s.to * s.axles[w]);

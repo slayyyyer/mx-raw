@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Whips are thrown and no longer steered: the spin comes off the lip, and in the air a helping rider has only so much strength to bring the bike round, about a seventh of what it was. Held too long it lands a little crooked, and less stick on the lip throws a smaller one.
+- No invisible hand up to rider help 20 or so. Nothing from outside turns the bike in the air any more: it flies with the spin it left the lip with, and its wheels are gyroscopes. The rider can turn the bars, swing the bike out from under them with their hips and pull it back, open the gas for a nose that dives and let go of the brakes, with no more strength than a person has. On the ground they lean the bike by steering the other way first, and have their own weight, a foot and what the tyres hold to throw it off a lip with. More help than that still holds the bike up.
+- Whips are smaller than they were on short jumps, and need the stick over before the lip. Thrown too late there is next to nothing to throw them with.
+- A hard kick that throws the nose out of a corner can throw the rider off.
 - With help the bike no longer hangs on its front wheel for a second after a berm or a knock has thrown the rear up: the rear comes down and it rides on.
 - With help the bike no longer hangs over in fast corners on the gas: it leans less for the same turn, steers more firmly and carries more speed out.
 - The ground looks torn up: lumps you can see from the saddle, drier and richer patches, and loose clods and crumbs that sink into ruts with it.
