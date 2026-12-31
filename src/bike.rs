@@ -184,24 +184,9 @@ impl Solid {
 #[derive(Clone, Copy, Default)]
 struct Whip {
     thrown: f64, // how much of one, to the right
-    from: (f64, f64), // how far it leaned and pointed to the right there, which counts for less and less on the way back
-    round: f64,  // how far it has come, 0 to 1
-    most: f64,   // and was
-    goes: f64,   // how fast it does
-    size: f64,   // how much there is time for
     firm: f64,   // how firmly the rider turns it, 0 to 1
     asked: f64,  // seconds for which the stick has pointed that way, to the right
-    out: f64,    // seconds it takes to go all the way, and to come back
-    back: f64,
-}
-
-impl Whip {
-    /// How much of it there is to be in so many seconds. It leaves the lip fast, slows down at the top and comes back gently.
-    fn over(&self, soon: f64) -> f64 {
-        let round = (self.round + self.goes * soon).clamp(0.0, 1.0);
-        let most = self.most.max(round).max(1e-6);
-        (most * std::f64::consts::FRAC_PI_2).sin() * if round < most { smooth(round / most) } else { 1.0 }
-    }
+    left: f64,   // seconds until it lands
 }
 
 #[derive(Clone)]
@@ -243,20 +228,16 @@ const FURTHEST: f64 = 0.95; // radians of lean
 const DEEPER: f64 = 0.10; // and so much further on the gas, once it is no slow corner any more
 const FIRMER: f64 = 0.45; // and how much harder a helping rider steers there than the lean alone asks for, or it hangs over and hardly turns
 const HOLDS: f64 = 0.4; // how much more a tyre holds in a deep lean on the gas for a rider who helps
+const MUSCLES: f64 = 250.0; // foot-pounds at most a rider turns the bike with in a whip, about each axis: the rest of it comes off the lip
+const SWINGS: (f64, f64, f64) = (1.35, 1.5, 0.35); // radians a whip thrown off the lip lays it over and brings its nose round, and how much further with the body back
+const DIVES: f64 = 1.2; // radians the front points down on the way back, as far as there is strength and time for it
+const RAISES: f64 = 0.4; // and up on the way out
+const LATE: f64 = 0.12; // radians it is still over and round as it lands if the stick is held to the end
 const WHIPS: (f64, f64) = (0.55, 0.6); // radians a full stick lays it over in the air, and turns its nose
 const PULLS: (f64, f64) = (1.0, 1.1); // and how much further than that with the front pulled up as well
-const FLAT: (f64, f64) = (1.4, 0.2); // radians a whip thrown off the lip lays it over, and with the body back as well
-const SWEEPS: (f64, f64) = (1.35, 0.3); // and brings its nose round
-const TIPS: (f64, f64, f64) = (0.35, 1.0, 0.4); // radians its front goes up on the way out, dives on the way back, and is lower where it lies flat
-const DEEPEST: f64 = 0.9; // radians, and never further down than this
-const LEVELS: (f64, f64, f64) = (0.6, 0.5, 0.2); // seconds before it lands it begins to come level, how much sooner for each second a long one takes to come back, and when it is
 const AIMS: (f64, f64) = (0.25, 0.35); // how much of the way it is off the bars point back to where it flies, and radians at most
-const STANDS: f64 = 0.6; // how much sooner than it comes round it stands up again
 const ASKED: (f64, f64) = (0.85, 0.02); // how much of a whip the stick alone throws, without the bike leaning yet: on the lip, and in the air
-const CARVES: (f64, f64) = (1.8, 600.0); // how fast it goes round before the wheels leave the lip, radians a second, and how firmly
-const OUT: f64 = 0.5; // seconds at least until it is all the way there; longer on a long jump
-const COMES: f64 = 0.9; // and to come back
-const TURNS: (f64, f64) = (8.0, 350.0); // how fast a rider turns the bike to where they want it then, and how firmly
+const CARVES: (f64, f64) = (2.2, 600.0); // how fast it goes round before the wheels leave the lip, radians a second, and how firmly
 const LETS: f64 = 0.55; // how much less the rear holds on a lip with the stick over, so that it steps out into a whip
 const CALMS: f64 = 80.0; // how firmly a helping rider stills it up there, for each radian a second
 const CROOKED: f64 = 0.1; // radians a landing may be off before a helping rider puts it right
@@ -269,6 +250,7 @@ const SETTLES: f64 = 100.0; // how firmly it is held as it comes up, for each ra
 const SQUEEZED: f64 = 0.8; // how much of the front brake a helping rider takes back in a corner
 const DRAGS: f64 = 0.15; // how much of what the rear tyre holds the engine may take of it in a corner with the gas shut
 const EASED: f64 = 0.3; // how much of the gas a helping rider takes back in a fast corner
+const ENDOS: (f64, f64, f64) = (0.1, 0.25, 8000.0); // how far the nose may point into the ground with the rear up before a helping rider pulls it back, how many seconds ahead they feel it come, and how hard they pull
 const TIGHT: f64 = 7.0; // feet, the radius of the tightest corner a helping rider leans for
 
 /// Pushes of the rider: how hard, and how much less for each radian a second.
@@ -940,55 +922,64 @@ impl Bike {
         let air = self.rolls[0].min(self.rolls[1]);
         // on the ground, or just off it
         if air == 0.0 || self.whip.thrown == 0.0 && air < 0.5 {
-            let (lean, ahead) = (self.lean(), self.turn * DVec3::NEG_Z);
-            let off = f64::atan2(self.go.x * ahead.z - self.go.z * ahead.x, self.go.x * ahead.x + self.go.z * ahead.z).clamp(-0.6, 0.6);
+            let lean = self.lean();
             let sure = if air > 0.0 { ASKED.1 * f64::from(u8::from(asked.abs() > 0.1)) } else { smooth((lean * want.signum() - 0.05) / 0.25).max(ASKED.0 * smooth((asked.abs() - 0.02) / 0.1)) };
             let over = smooth((want.abs() - 0.2) / 0.3) * sure * want.signum();
             // not over a bump, and there is time for little on a small jump
             let long = if over != 0.0 { self.lands(g).0 } else { 0.0 };
             let thrown = over * smooth((long - 0.6) / 0.5);
             let firm = if air > 0.0 { f64::from(u8::from(thrown != 0.0)) } else { smooth(thrown.abs() / 0.5) };
-            self.whip = Whip { thrown, firm, from: (lean, off), size: ((long - 0.3) / 1.1).clamp(0.5, 1.0), asked, out: (0.28 * long).max(OUT), back: (0.6 * long).max(COMES), ..Whip::default() };
+            self.whip = Whip { thrown, firm, asked, left: 0.0 };
             if air == 0.0 { return; }
         }
         if self.whip.thrown == 0.0 { return; }
         let left = self.lands(g).0;
         let w = &mut self.whip;
-        // a small one takes as long for each degree on its way back as a big one
-        let most = w.most.max(w.round).max(0.05);
-        let back = w.back * (most * std::f64::consts::FRAC_PI_2).sin() / most;
-        let to = (want * w.thrown.signum()).max(0.0).powf(1.8).min((left - 0.1) / back);
-        w.goes = ((to - w.round) / STEP).clamp(-1.0 / back, 1.0 / w.out);
-        w.round = (w.round + w.goes * STEP).max(0.0);
-        w.most = w.most.max(w.round);
-        if w.goes <= 0.0 { w.from = (w.from.0 * (1.0 - STEP / 0.4), w.from.1 * (1.0 - STEP / 0.4)); }
+        // where it lands is known in steps, and a rider does not pull in steps
+        w.left = if w.left == 0.0 { left } else { w.left - STEP + (left - w.left + STEP) * 0.08 };
     }
 
-    /// How a rider who throws a whip turns the bike: how much of that it is, 0 to 1, and how fast about its own axes.
-    fn whirls(&self, c: &Controls, left: f64, up: DVec3) -> (f64, DVec3) {
-        let w = &self.whip;
-        let (side, much, back) = (w.thrown.signum(), w.thrown.abs(), c.lean.max(0.0));
-        let over = w.over(0.18);
-        // from what the stick does in the air alone, to all of it
-        let grows = |least: f64, (most, more): (f64, f64)| side * (least + ((most + more * back) * w.size - least) * much);
-        let stands = if w.goes < 0.0 { 1.0 - STANDS * (1.0 - (over / w.most.max(0.05)).min(1.0)) } else { 1.0 };
-        let lean = w.from.0 + (grows(WHIPS.0 * (1.0 + PULLS.0 * back), (FLAT.0 / w.size.sqrt(), FLAT.1)) - w.from.0) * over * stands;
-        let off = w.from.1 + (grows(WHIPS.1 * (1.0 + PULLS.1 * back), SWEEPS) - w.from.1) * over;
-        // the front goes up with the flight and down with it, and at last to both wheels
+    /// How a rider turns the bike under them in a whip, in foot-pounds about its own axes: with no more than they have, out for as
+    /// long as there is time to come back, and then back to the landing. Nothing holds it to a way through the air: spin from the lip
+    /// and the turning wheels do the rest, and what is thrown too far or let go too late comes down crooked.
+    fn muscles(&self, c: &Controls, up: DVec3) -> DVec3 {
+        let want = if self.setup.reverse { c.steer } else { -c.steer };
+        let (side, back, left) = (self.whip.thrown.signum(), c.lean.max(0.0), self.whip.left);
+        let (held, much) = ((want * side).max(0.0).powf(1.8), self.whip.thrown.abs());
+        let m = Self::masses(&self.shape());
+        let heavy = DVec3::new(m[3][3], m[4][4], m[5][5]);
         let level = self.go.x.hypot(self.go.z);
         let path = f64::atan2(self.go.y, level);
         let slope = f64::atan2(-up.dot(self.go * DVec3::new(1.0, 0.0, 1.0)) / level.max(1.0), up.y);
-        // ground that rises where it lands is further to go for the front
-        let soon = LEVELS.0 + LEVELS.1 * (w.back - COMES) + slope.max(0.0);
-        let near = smooth((soon - left) / (soon - LEVELS.2));
-        // it is one sweep: the front up on the way out, and on the way back the rear over the top and the front down
-        let round = (w.round + w.goes * 0.18).clamp(0.0, 1.0);
-        let sweeps = if w.goes >= 0.0 { TIPS.0 * (round * std::f64::consts::PI).sin() } else { -TIPS.1 * w.most * (round / w.most.max(0.05) * std::f64::consts::PI).sin().max(0.0) } - TIPS.2 * round.powi(3);
-        let nose = (0.12 + 0.6 * path + 0.25 * c.lean + sweeps * w.size * much).max(-DEEPEST) * (1.0 - near) + (slope + 0.05) * near;
-        let to = DQuat::from_rotation_y(f64::atan2(-self.go.x, -self.go.z) - off) * DQuat::from_rotation_x(nose) * DQuat::from_rotation_z(-lean);
-        let by = self.turn.inverse() * to;
-        let by = if by.w < 0.0 { -by } else { by }.to_scaled_axis();
-        (w.firm, (by * TURNS.0).clamp_length_max(5.0))
+        // the turn from here to there, about the bike's own axes
+        let turns = |off: f64, nose: f64, lean: f64| {
+            let to = DQuat::from_rotation_y(f64::atan2(-self.go.x, -self.go.z) - off) * DQuat::from_rotation_x(nose) * DQuat::from_rotation_z(-lean);
+            let by = self.turn.inverse() * to;
+            if by.w < 0.0 { -by } else { by }.to_scaled_axis()
+        };
+        let ahead = self.turn * DVec3::NEG_Z;
+        let off = f64::atan2(self.go.x * ahead.z - self.go.z * ahead.x, self.go.x * ahead.x + self.go.z * ahead.z).abs();
+        let gone = { let air = self.rolls[0].min(self.rolls[1]); air / (air + left).max(0.1) };
+        // the rear comes over the top on the way back, and the front points down until it is time to land,
+        // but not towards a face
+        let dives = DIVES * much * (off / 0.7).min(1.0) * (1.0 - smooth(slope / 0.3)) * smooth((gone - 0.1) / 0.25) * smooth((left - 0.35) / 0.3);
+        let raises = RAISES * held * much * (1.0 - smooth(gone / 0.35));
+        // with the stick alone in the air it goes as far as any bike does there, and off the lip all the way
+        let grows = |least: f64, most: f64| side * held * (least + (most - least) * much);
+        let far = 1.0 + SWINGS.2 * back;
+        let out = turns(grows(WHIPS.1, SWINGS.1) * far, 0.6 * path + 0.25 * c.lean - dives + raises, grows(WHIPS.0, SWINGS.0));
+        let out = heavy * (out * 12.0 - self.spin * 5.0);
+        // what it takes to be there in time, coming in gently
+        let time = (left - 0.12).max(0.15);
+        let time = if held > 0.25 { time } else { time.min(0.8) };
+        let late = side * held * LATE;
+        let home = turns(late, slope + 0.05 - dives, late);
+        let ends = home.normalize_or_zero() * 0.8 * home.length().min(1.0);
+        let home = heavy * (home * 6.0 / (time * time) - (self.spin * 4.0 + ends * 2.0) / time);
+        // with the stick held it stays out until that takes most of what they have
+        let most = DVec3::splat(MUSCLES * far);
+        let brings = if held > 0.25 { smooth(((home / most).abs().max_element() - 0.6) / 0.35) } else { 1.0 };
+        out.clamp(-most, most).lerp(home.clamp(-most, most), brings)
     }
 
     fn feels(&mut self, g: &Ground) {
@@ -1054,10 +1045,10 @@ impl Bike {
                 yaw: (near * 550.0 * pace(off, 3.0) + whips * 900.0 * (off - WHIPS.1 * want * bigger(PULLS.1)) + comes * rest(off) + lifts.y, near * 550.0 + whips * 260.0 + stills * own(self.spin.y)),
                 bars: (holds * 120.0 * (points - self.bars), holds * 8.0), less: holds,
             };
-            let (whirls, by) = self.whirls(c, left, g.normal(at.x, at.z));
-            let whirls = whirls * (self.setup.help * 8.0).min(1.0);
-            if whirls == 0.0 { return help; }
-            let mix = |a: (f64, f64), by: f64| (a.0 + (TURNS.1 * by - a.0) * whirls, a.1 + (TURNS.1 - a.1) * whirls);
+            let whirls = self.whip.firm * (self.setup.help * 8.0).min(1.0);
+            if self.whip.thrown == 0.0 || whirls == 0.0 { return help; }
+            let by = self.muscles(c, g.normal(at.x, at.z)) * whirls;
+            let mix = |a: (f64, f64), by: f64| (a.0 * (1.0 - whirls) + by, a.1 * (1.0 - whirls));
             let help = Help { roll: mix(help.roll, -by.z), nose: mix(help.nose, by.x), yaw: mix(help.yaw, by.y), ..help };
             // the bars stay nearly straight in a whip, whatever the stick says, and are straight as it lands
             let holds = holds.max(whirls);
@@ -1114,17 +1105,19 @@ impl Bike {
         let gathers = 0.8 * (help * 5.0).min(1.0) * stands * smooth((lean.abs() - 0.4) / 0.3) * smooth((v - 15.0) / 10.0) * smooth(wide / 0.25) * (1.0 - self.leaves(g)) * (1.0 - smooth(c.rear / 0.3));
         // and neither over backwards nor over the bars
         let (high, low) = ((nose - 0.45).max(0.0), (nose + 0.3).min(0.0));
+        // on the front wheel alone it would go up to where it balances and hang there, or over
+        let over = if self.load[1] == 0.0 { (nose + self.spin.x * ENDOS.1 + ENDOS.0).clamp(-0.6, 0.0) * smooth((self.rolls[1] - 0.03) / 0.05) * (help * 5.0).min(1.0) } else { 0.0 };
         let tips = if self.load[0] == 0.0 { high } else { 0.0 } + if self.load[1] == 0.0 { low } else { 0.0 };
         // let go, it comes up fast, and is held there before it falls to the other side
         let sets = (help * 5.0).min(1.0) * stands * (1.0 - smooth(want.abs() / 0.15)) * smooth(self.spin.z.abs() - 0.8) * smooth((0.9 - lean.abs()) / 0.4);
         // a whip is carved: it goes round before the wheels leave the lip
         let carves = {
-            let much = self.whip.thrown * (help * 8.0).min(1.0);
+            let much = self.whip.thrown * want.abs().powi(2) * (help * 8.0).min(1.0);
             CARVES.1 * much.abs() * (-CARVES.0 * much.signum() - self.world_yaw()).clamp(-3.0, 3.0)
         };
         Help {
             roll: (stands * (tilt * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), tilt * 250.0 + sets * SETTLES + if past != 0.0 { catch * 800.0 } else { 0.0 }),
-            nose: (-catch * 2500.0 * tips, if tips != 0.0 { catch * 300.0 } else { 0.0 }),
+            nose: (-catch * 2500.0 * tips - ENDOS.2 * over, if tips != 0.0 { catch * 300.0 } else { 0.0 }),
             yaw: ((help * slides * 1400.0 + catch * spins * 3000.0) * off.clamp(-0.8, 0.8) + brings * 3000.0 * out * off.signum() - hips + carves + gathers * 3000.0 * wide * off.signum(), help * slides * 250.0 + catch * spins * 540.0 + brings * 500.0 + gathers * 540.0),
             bars: ((help + bends) * 60.0 * (bars - self.bars).clamp(-0.5, 0.5) - lacks, (help + bends) * 2.0), less: (help * 0.3).max(bends),
         }

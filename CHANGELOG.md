@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Whips are thrown and no longer steered: the spin comes off the lip, and in the air a helping rider has only so much strength to bring the bike round, about a seventh of what it was. Held too long it lands a little crooked, and less stick on the lip throws a smaller one.
+- With help the bike no longer hangs on its front wheel for a second after a berm or a knock has thrown the rear up: the rear comes down and it rides on.
 - With help the bike no longer hangs over in fast corners on the gas: it leans less for the same turn, steers more firmly and carries more speed out.
 - The ground looks torn up: lumps you can see from the saddle, drier and richer patches, and loose clods and crumbs that sink into ruts with it.
 - Fuller grass, and meadows that are not one flat green.
