@@ -1664,19 +1664,19 @@ fn a_slide_on_the_lip_starts_a_whip() {
         for (name, hold) in [("held", 9.0), ("let go halfway", 0.8)] {
             let [lip, most, lean, off] = whipped(help, |t| if t < hold { 1.0 } else { 0.0 });
             assert!((5.0..20.0).contains(&lip), "{name}: the rear steps out {lip:.0} degrees on the lip");
-            assert!((22.0..60.0).contains(&most), "{name}: and it whips round to {most:.0}");
+            assert!((22.0..72.0).contains(&most), "{name}: and it whips round to {most:.0}");
             assert!(off < 13.0 && lean < if hold > 1.0 { 33.0 } else { 13.0 }, "{name}: lands {off:.0} degrees sideways, leaning {lean:.0}");
         }
     }
 }
 
 /// The same whip through the air: seconds since the lip, and how far it leans and points to that side, seen from above, in degrees.
-fn thrown(help: f64, speed: f64, back: f64, lip: f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 3]> {
+fn thrown(help: f64, speed: f64, back: f64, lip: f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 4]> {
     thrown_from(help, speed, back, |feet| if feet < 40.0 { lip } else { 0.0 }, stick)
 }
 
 /// And with the stick as given for so many feet before the lip.
-fn thrown_from(help: f64, speed: f64, back: f64, lip: impl Fn(f64) -> f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 3]> {
+fn thrown_from(help: f64, speed: f64, back: f64, lip: impl Fn(f64) -> f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 4]> {
     let g = ground(|_, z| 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) * f64::from(u8::from(z > LIP)));
     let mut b = helped(help);
     rolling(&mut b, &g, speed);
@@ -1687,7 +1687,7 @@ fn thrown_from(help: f64, speed: f64, back: f64, lip: impl Fn(f64) -> f64, stick
         b.step(&g, &Solid::default(), &Controls { throttle: 0.7, steer, lean: back * steer.abs(), ..NONE });
         if b.load[0] + b.load[1] == 0.0 && b.at.z < LIP + 3.0 {
             let ahead = b.turn * DVec3::NEG_Z;
-            o.push([o.len() as f64 * STEP, b.lean().to_degrees(), DVec2::new(b.go.x, b.go.z).angle_to(DVec2::new(ahead.x, ahead.z)).to_degrees()]);
+            o.push([o.len() as f64 * STEP, b.lean().to_degrees(), DVec2::new(b.go.x, b.go.z).angle_to(DVec2::new(ahead.x, ahead.z)).to_degrees(), ahead.y.asin().to_degrees()]);
         } else if o.len() > 40 { break; }
     }
     o
@@ -1702,7 +1702,7 @@ fn a_lean_on_the_lip_throws_a_whip_flat() {
             let halfway = |t: f64| if t < 0.8 { 1.0 } else { 0.0 };
             let fly = thrown(help, speed, 0.0, 1.0, halfway);
             let at = |t: f64| fly[(t / STEP) as usize];
-            let most = |fly: &[[f64; 3]], n: usize| fly.iter().map(|x| x[n]).fold(0.0, f64::max);
+            let most = |fly: &[[f64; 4]], n: usize| fly.iter().map(|x| x[n]).fold(0.0, f64::max);
             assert!(at(0.0)[1] > 20.0, "it leans {:.0} degrees on the lip", at(0.0)[1]);
             assert!(at(0.5)[1] > at(0.0)[1] + 8.0 && at(0.5)[1] > 62.0, "then lies {:.0} degrees over, not {:.0}", at(0.5)[1], at(0.0)[1]);
             assert!((58.0..95.0).contains(&most(&fly, 2)) && most(&fly, 1) < 100.0, "goes {:.0} degrees round", most(&fly, 2));
@@ -1765,6 +1765,45 @@ fn a_whip_never_stops_on_its_way() {
 }
 
 #[test]
+fn a_whip_is_one_sweep_with_the_rear_over_the_top() {
+    // on film the front goes up off the lip and stays there until the bike lies flat. Then the rear comes over the top and
+    // the front dives 45 degrees and more, and comes up again for the landing. Here it stayed level all the way, and the
+    // bike went back the way it had come
+    for help in [0.15, 0.2] {
+        for speed in [62.0, 75.0, 88.0] {
+            let fly = thrown(help, speed, 0.0, 1.0, |t| if t < 0.7 { 1.0 } else { 0.0 });
+            let all = fly.len() as f64 * STEP;
+            let nose = |from: f64, to: f64| fly.iter().filter(move |x| x[0] >= from * all && x[0] <= to * all).map(|x| x[3]);
+            let (up, down) = (nose(0.0, 0.4).fold(f64::MIN, f64::max), nose(0.5, 0.95).fold(f64::MAX, f64::min));
+            assert!(up > 25.0, "{speed}: the front goes up to {up:.0} degrees");
+            assert!(down < -24.0 && down > -65.0, "{speed}: and dives to {down:.0}");
+            // where it is furthest round it is level already, and on the way back it stands up before it is straight again
+            let k = (0..fly.len()).max_by(|a, b| fly[*a][2].total_cmp(&fly[*b][2])).unwrap();
+            assert!(fly[k][3] < 14.0 && fly[k][3] > -20.0, "{speed}: furthest round the front is at {:.0} degrees", fly[k][3]);
+            let half = fly[k..].iter().find(|x| x[2] < fly[k][2] / 2.0).unwrap();
+            let leans = fly.iter().map(|x| x[1]).fold(0.0, f64::max);
+            assert!(half[1] < 0.62 * leans && half[3] < -20.0, "{speed}: half way back it leans {:.0} of {leans:.0} degrees with the front at {:.0}", half[1], half[3]);
+            let last = fly.last().unwrap();
+            assert!(last[3] > -20.0 && last[1].abs() < 12.0 && last[2].abs() < 8.0, "{speed}: lands leaning {:.0}, {:.0} sideways and the nose at {:.0}", last[1], last[2], last[3]);
+        }
+    }
+}
+
+#[test]
+fn a_second_whip_in_the_same_jump_does_not_snap() {
+    // thrown again on the way back it went out at 280 degrees a second, stopped dead and came back at once
+    for speed in [80.0, 88.0] {
+        for wait in [0.35, 0.5, 0.7] {
+            let fly = thrown(0.15, speed, 0.0, 1.0, |t| if t < 0.45 || t > 0.45 + wait { 1.0 } else { 0.0 });
+            let n = (0.05 / STEP) as usize;
+            let pace: Vec<f64> = fly.windows(n + 1).map(|w| (w[n][1] - w[0][1]).hypot(w[n][2] - w[0][2]) / 0.05).collect();
+            let fast = pace.iter().skip((0.5 / STEP) as usize).fold(0.0, |m: f64, x| m.max(*x));
+            assert!(fast < 215.0, "{speed}, again after {wait}: {fast:.0} degrees a second");
+        }
+    }
+}
+
+#[test]
 fn a_lean_low_over_the_lip_is_no_small_jump() {
     // laid over 50 degrees and more its middle was within two feet of the ground, which was taken for a landing: no whip
     let g = ground(|_, z| 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) * f64::from(u8::from(z > LIP)));
@@ -1800,7 +1839,7 @@ fn pulling_back_makes_a_whip_go_right_round() {
         for speed in [62.0, 75.0] {
             let halfway = |t: f64| if t < 0.9 { 1.0 } else { 0.0 };
             let ([_, plain, ..], [_, most, lean, off]) = (whipped_with(help, speed, 0.0, halfway), whipped_with(help, speed, 1.0, halfway));
-            assert!((50.0..85.0).contains(&most) && most > plain + 20.0, "it goes {most:.0} degrees round, and {plain:.0} without pulling");
+            assert!((50.0..85.0).contains(&most) && most > plain + 10.0, "it goes {most:.0} degrees round, and {plain:.0} without pulling");
             assert!(off < 14.0 && lean < 14.0, "and lands {off:.0} degrees sideways, leaning {lean:.0}");
             let [_, _, _, off] = whipped_with(help, speed, 1.0, |_| 1.0);
             assert!(off < 14.0, "held all the way down it still comes round: {off:.0} degrees");

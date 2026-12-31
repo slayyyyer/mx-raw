@@ -246,6 +246,8 @@ const WHIPS: (f64, f64) = (0.55, 0.6); // radians a full stick lays it over in t
 const PULLS: (f64, f64) = (1.0, 1.1); // and how much further than that with the front pulled up as well
 const FLAT: (f64, f64) = (1.4, 0.2); // radians a whip thrown off the lip lays it over, and with the body back as well
 const SWEEPS: (f64, f64) = (1.35, 0.3); // and brings its nose round
+const TIPS: (f64, f64, f64) = (0.35, 1.0, 0.4); // radians its front goes up on the way out, dives on the way back, and is lower where it lies flat
+const STANDS: f64 = 0.6; // how much sooner than it comes round it stands up again
 const ASKED: (f64, f64) = (0.85, 0.02); // how much of a whip the stick alone throws, without the bike leaning yet: on the lip, and in the air
 const CARVES: (f64, f64) = (1.8, 600.0); // how fast it goes round before the wheels leave the lip, radians a second, and how firmly
 const OUT: f64 = 0.5; // seconds at least until it is all the way there; longer on a long jump
@@ -943,8 +945,11 @@ impl Bike {
         if self.whip.thrown == 0.0 { return; }
         let left = self.lands(g).0;
         let w = &mut self.whip;
-        let to = (want * w.thrown.signum()).max(0.0).powf(1.8).min((left - 0.1) / w.back);
-        w.goes = ((to - w.round) / STEP).clamp(-1.0 / w.back, 1.0 / w.out);
+        // a small one takes as long for each degree on its way back as a big one
+        let most = w.most.max(w.round).max(0.05);
+        let back = w.back * (most * std::f64::consts::FRAC_PI_2).sin() / most;
+        let to = (want * w.thrown.signum()).max(0.0).powf(1.8).min((left - 0.1) / back);
+        w.goes = ((to - w.round) / STEP).clamp(-1.0 / back, 1.0 / w.out);
         w.round = (w.round + w.goes * STEP).max(0.0);
         w.most = w.most.max(w.round);
         if w.goes <= 0.0 { w.from = (w.from.0 * (1.0 - STEP / 0.4), w.from.1 * (1.0 - STEP / 0.4)); }
@@ -957,14 +962,18 @@ impl Bike {
         let over = w.over(0.18);
         // from what the stick does in the air alone, to all of it
         let grows = |least: f64, (most, more): (f64, f64)| side * (least + ((most + more * back) * w.size - least) * much);
-        let lean = w.from.0 + (grows(WHIPS.0 * (1.0 + PULLS.0 * back), (FLAT.0 / w.size.sqrt(), FLAT.1)) - w.from.0) * over;
+        let stands = if w.goes < 0.0 { 1.0 - STANDS * (1.0 - (over / w.most.max(0.05)).min(1.0)) } else { 1.0 };
+        let lean = w.from.0 + (grows(WHIPS.0 * (1.0 + PULLS.0 * back), (FLAT.0 / w.size.sqrt(), FLAT.1)) - w.from.0) * over * stands;
         let off = w.from.1 + (grows(WHIPS.1 * (1.0 + PULLS.1 * back), SWEEPS) - w.from.1) * over;
         // the front goes up with the flight and down with it, and at last to both wheels
         let level = self.go.x.hypot(self.go.z);
         let path = f64::atan2(self.go.y, level);
         let slope = f64::atan2(-up.dot(self.go * DVec3::new(1.0, 0.0, 1.0)) / level.max(1.0), up.y);
         let near = smooth((0.5 - left) / 0.4);
-        let nose = (0.12 + 0.6 * path + 0.25 * c.lean) * (1.0 - near) + (slope + 0.05) * near;
+        // it is one sweep: the front up on the way out, and on the way back the rear over the top and the front down
+        let round = (w.round + w.goes * 0.18).clamp(0.0, 1.0);
+        let sweeps = if w.goes >= 0.0 { TIPS.0 * (round * std::f64::consts::PI).sin() } else { -TIPS.1 * w.most * (round / w.most.max(0.05) * std::f64::consts::PI).sin().max(0.0) } - TIPS.2 * round.powi(3);
+        let nose = (0.12 + 0.6 * path + 0.25 * c.lean + sweeps * w.size * much) * (1.0 - near) + (slope + 0.05) * near;
         let to = DQuat::from_rotation_y(f64::atan2(-self.go.x, -self.go.z) - off) * DQuat::from_rotation_x(nose) * DQuat::from_rotation_z(-lean);
         let by = self.turn.inverse() * to;
         let by = if by.w < 0.0 { -by } else { by }.to_scaled_axis();

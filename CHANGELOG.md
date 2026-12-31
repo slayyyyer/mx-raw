@@ -25,6 +25,10 @@
 - Small wrinkles in loose cloth, and no more crumpled knots at elbows and knees; dirt packed between the knobs of the tyres, and knobs with torn edges.
 - The brake discs are ground in circles, and no longer flash all at once in the light.
 - Whips are thrown on the lip: put the stick over on the face of a jump and keep it there, for a tenth of a second at least. The bike need not lean yet, and may still be standing up from a corner to the other side. It goes on over until it lies flat with the nose some 80 degrees round, as big as the jump leaves time for, and starts back by itself in time to land straight. It begins to turn while the rear wheel is still on the lip, and keeps moving all the way. The rider stays more upright and lets it swing round under them, looking to where they will come down. Let go sooner and it comes back sooner; half the stick is half a whip. Off the lip upright, the stick only gives a gentle one.
+- A whip is one sweep: the front up off the lip, level where the bike lies flat, then the rear over the top above the bars with the front diving, and level for the landing. On the way back it stands up first and comes straight after. The rider hangs back with stretched arms on the way out, and on the way back stands with the shoulders over the bars and the hips over the seat.
+- The rider sits the same in a whip to the left as in one to the right.
+- A small whip, or a second one in the same jump, comes back as gently as a big one.
+- In a corner the rider's outer arm is out and level instead of pointing at the sky.
 - With help the rear steps out on the lip with the stick over instead of being held.
 - Pull the body back as well and a whip goes past sideways.
 - With help a whip comes back in a second or so once the stick is let go, however high up you are.

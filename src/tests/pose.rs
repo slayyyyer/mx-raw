@@ -84,6 +84,34 @@ fn in_a_whip_the_bike_swings_under_the_rider() {
 }
 
 #[test]
+fn the_rider_hangs_back_on_the_way_into_a_whip_and_stands_over_the_bars_on_the_way_out() {
+    // on film the arms are stretched and the hips low and back while the front is up, and the rider stands tall over the bars
+    // while it dives. Here they hugged the tank all the way
+    for side in [-1.0, 1.0] {
+        let held = |nose: f64, falls: f64| {
+            let mut s = state(2.02, 0.3, 0.0, 0.0, 0.0);
+            s.turn = DQuat::from_rotation_y(-side * 0.8) * DQuat::from_rotation_x(nose) * DQuat::from_rotation_z(-side * 1.0);
+            let mut l = Limbs::default();
+            for _ in 0..192 {
+                s.at += DVec3::new(0.0, falls, -50.0) / 128.0;
+                s.rider = s.turn * DVec3::new(0.0, 2.02, 0.3); // from the bike, which it is given with
+                l.step(Some(&s), None, 1.0 / 128.0);
+            }
+            let p = Pose::of(&s, &l, 50.0, &|_, _| -9.0);
+            let j = p.joints();
+            let arms = (0..2).map(|k| j[1 + k].distance(j[7 + k])).sum::<f64>() / 2.0 / (SHOULDER.distance(ELBOW) + ELBOW.distance(HAND));
+            let bars = (p.parts[UPPER].transform_point3(GRIP) + p.parts[UPPER].transform_point3(GRIP * DVec3::new(-1.0, 1.0, 1.0))) / 2.0;
+            let ahead = (p.head.translation - bars).dot((s.turn * DVec3::NEG_Z * DVec3::new(1.0, 0.0, 1.0)).normalize());
+            (arms, (s.turn.inverse() * (p.bones[8].transform_point3(DVec3::new(0.0, HIP.y, 0.0)) - s.at)), ahead)
+        };
+        let ((far, low, _), (near, tall, ahead)) = (held(0.75, 12.0), held(-0.6, -8.0));
+        assert!(far > 0.85 && near > 0.75, "the arms are stretched to {far:.2} of their length, and {near:.2} on the way out");
+        assert!(ahead < 0.5, "over the bars, and not {ahead:.2} feet ahead of them");
+        assert!(low.y < tall.y - 0.3, "the hips are at {low:.2} and then at {tall:.2}");
+    }
+}
+
+#[test]
 fn no_elbow_goes_through_the_helmet_in_a_whip() {
     // on the way back the upper arm went right over it
     for side in [-1.0, 1.0] {
@@ -103,6 +131,25 @@ fn no_elbow_goes_through_the_helmet_in_a_whip() {
             }
         }
         assert!(least > 0.95, "after {when:.1} seconds an elbow is {least:.2} feet from the middle of the head");
+    }
+}
+
+#[test]
+fn the_outer_elbow_is_out_in_a_corner_and_not_in_the_sky() {
+    // it pointed straight at the sky, a foot above the shoulder, in every corner
+    for side in [-1.0, 1.0] {
+        for lean in [0.6, 0.8, 1.0] {
+            for round in [0.0, 1.0] {
+                let mut s = state(2.05, 0.1, 0.0, 0.2, 0.2);
+                s.turn = DQuat::from_rotation_z(side * lean);
+                s.rider = s.turn * DVec3::new(0.0, 2.05, 0.1);
+                let l = Limbs { round: (0.0, side * round), ..Limbs::default() };
+                let p = Pose::of(&s, &l, 35.0, &|_, _| -9.0);
+                let (j, k) = (p.joints(), if side > 0.0 { 1 } else { 0 }); // leaning to the left it is the right one
+                let up = j[5 + k].y - j[1 + k].y;
+                assert!((-0.35..0.6).contains(&up), "leaning {lean}, the outer elbow is {up:.2} feet over the shoulder");
+            }
+        }
     }
 }
 
@@ -277,4 +324,23 @@ fn in_a_corner_the_rider_looks_round_it_and_sits_on_the_outer_edge() {
     for _ in 0..128 { l.step(Some(&s), None, 1.0 / 128.0); }
     let sees = Pose::of(&s, &l, 30.0, &|_, _| -9.0).head.matrix3 * DVec3::NEG_Z;
     assert!(sees.x.abs() < 0.12, "{sees}");
+}
+
+#[test]
+fn a_whip_to_the_left_looks_like_one_to_the_right() {
+    // the left arm and leg pulled the body along first, so that the hips were 2 inches higher on one side than on the other
+    for (nose, falls) in [(0.75, 12.0), (0.0, 0.0), (-0.6, -8.0)] {
+        let hips = [-1.0, 1.0].map(|side: f64| {
+            let (mut s, mut l) = (state(2.02, 0.3, 0.0, 0.0, 0.0), Limbs::default());
+            s.turn = DQuat::from_rotation_y(-side * 0.8) * DQuat::from_rotation_x(nose) * DQuat::from_rotation_z(-side * 1.0);
+            for _ in 0..192 {
+                s.at += DVec3::new(0.0, falls, -50.0) / 128.0;
+                s.rider = s.turn * DVec3::new(0.0, 2.02, 0.3);
+                l.step(Some(&s), None, 1.0 / 128.0);
+            }
+            let p = Pose::of(&s, &l, 50.0, &|_, _| -9.0);
+            s.turn.inverse() * (p.bones[8].transform_point3(DVec3::new(0.0, HIP.y, 0.0)) - s.at) * DVec3::new(side, 1.0, 1.0)
+        });
+        close(hips[0], hips[1], 0.02);
+    }
 }
