@@ -189,6 +189,8 @@ struct Whip {
     most: f64,   // and was
     goes: f64,   // how fast it does
     size: f64,   // how much there is time for
+    firm: f64,   // how firmly the rider turns it, 0 to 1
+    asked: f64,  // seconds for which the stick has pointed that way, to the right
     out: f64,    // seconds it takes to go all the way, and to come back
     back: f64,
 }
@@ -244,6 +246,7 @@ const WHIPS: (f64, f64) = (0.55, 0.6); // radians a full stick lays it over in t
 const PULLS: (f64, f64) = (1.0, 1.1); // and how much further than that with the front pulled up as well
 const FLAT: (f64, f64) = (1.4, 0.2); // radians a whip thrown off the lip lays it over, and with the body back as well
 const SWEEPS: (f64, f64) = (1.35, 0.3); // and brings its nose round
+const ASKED: (f64, f64) = (0.85, 0.02); // how much of a whip the stick alone throws, without the bike leaning yet: on the lip, and in the air
 const CARVES: (f64, f64) = (1.8, 600.0); // how fast it goes round before the wheels leave the lip, radians a second, and how firmly
 const OUT: f64 = 0.5; // seconds at least until it is all the way there; longer on a long jump
 const COMES: f64 = 0.9; // and to come back
@@ -915,18 +918,27 @@ impl Bike {
         (left, at, go)
     }
 
-    /// A whip is thrown on the lip: the stick is over there and the bike leans with it. It goes round for as long as the
+    /// A whip is thrown on the lip: the stick is over there, for a tenth of a second at least or with the bike
+    /// leaning as well. Over only in the air it throws a small one. It goes round for as long as the
     /// stick is held, and comes back in time.
     fn throws(&mut self, g: &Ground, c: &Controls) {
         let want = if self.setup.reverse { c.steer } else { -c.steer };
-        if self.rolls[0].min(self.rolls[1]) == 0.0 {
+        // the stick is held over for a moment, or it is only a twitch
+        let asked = if want.abs() < 0.4 { 0.0 } else if want * self.whip.asked < 0.0 { want.signum() * STEP } else { self.whip.asked + want.signum() * STEP };
+        self.whip.asked = asked;
+        let air = self.rolls[0].min(self.rolls[1]);
+        // on the ground, or just off it
+        if air == 0.0 || self.whip.thrown == 0.0 && air < 0.5 {
             let (lean, ahead) = (self.lean(), self.turn * DVec3::NEG_Z);
             let off = f64::atan2(self.go.x * ahead.z - self.go.z * ahead.x, self.go.x * ahead.x + self.go.z * ahead.z).clamp(-0.6, 0.6);
-            let over = smooth((want.abs() - 0.2) / 0.3) * smooth((lean * want.signum() - 0.05) / 0.25) * want.signum();
+            let sure = if air > 0.0 { ASKED.1 * f64::from(u8::from(asked.abs() > 0.1)) } else { smooth((lean * want.signum() - 0.05) / 0.25).max(ASKED.0 * smooth((asked.abs() - 0.02) / 0.1)) };
+            let over = smooth((want.abs() - 0.2) / 0.3) * sure * want.signum();
             // not over a bump, and there is time for little on a small jump
             let long = if over != 0.0 { self.lands(g).0 } else { 0.0 };
-            self.whip = Whip { thrown: over * smooth((long - 0.6) / 0.5), from: (lean, off), size: ((long - 0.3) / 1.1).clamp(0.5, 1.0), out: (0.28 * long).max(OUT), back: (0.6 * long).max(COMES), ..Whip::default() };
-            return;
+            let thrown = over * smooth((long - 0.6) / 0.5);
+            let firm = if air > 0.0 { f64::from(u8::from(thrown != 0.0)) } else { smooth(thrown.abs() / 0.5) };
+            self.whip = Whip { thrown, firm, from: (lean, off), size: ((long - 0.3) / 1.1).clamp(0.5, 1.0), asked, out: (0.28 * long).max(OUT), back: (0.6 * long).max(COMES), ..Whip::default() };
+            if air == 0.0 { return; }
         }
         if self.whip.thrown == 0.0 { return; }
         let left = self.lands(g).0;
@@ -945,8 +957,8 @@ impl Bike {
         let over = w.over(0.18);
         // from what the stick does in the air alone, to all of it
         let grows = |least: f64, (most, more): (f64, f64)| side * (least + ((most + more * back) * w.size - least) * much);
-        let lean = w.from.0 + (grows(WHIPS.0, (FLAT.0 / w.size.sqrt(), FLAT.1)) - w.from.0) * over;
-        let off = w.from.1 + (grows(WHIPS.1, SWEEPS) - w.from.1) * over;
+        let lean = w.from.0 + (grows(WHIPS.0 * (1.0 + PULLS.0 * back), (FLAT.0 / w.size.sqrt(), FLAT.1)) - w.from.0) * over;
+        let off = w.from.1 + (grows(WHIPS.1 * (1.0 + PULLS.1 * back), SWEEPS) - w.from.1) * over;
         // the front goes up with the flight and down with it, and at last to both wheels
         let level = self.go.x.hypot(self.go.z);
         let path = f64::atan2(self.go.y, level);
@@ -956,7 +968,7 @@ impl Bike {
         let to = DQuat::from_rotation_y(f64::atan2(-self.go.x, -self.go.z) - off) * DQuat::from_rotation_x(nose) * DQuat::from_rotation_z(-lean);
         let by = self.turn.inverse() * to;
         let by = if by.w < 0.0 { -by } else { by }.to_scaled_axis();
-        (smooth(much / 0.5), (by * TURNS.0).clamp_length_max(5.0))
+        (w.firm, (by * TURNS.0).clamp_length_max(5.0))
     }
 
     fn feels(&mut self, g: &Ground) {

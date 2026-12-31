@@ -1672,13 +1672,18 @@ fn a_slide_on_the_lip_starts_a_whip() {
 
 /// The same whip through the air: seconds since the lip, and how far it leans and points to that side, seen from above, in degrees.
 fn thrown(help: f64, speed: f64, back: f64, lip: f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 3]> {
+    thrown_from(help, speed, back, |feet| if feet < 40.0 { lip } else { 0.0 }, stick)
+}
+
+/// And with the stick as given for so many feet before the lip.
+fn thrown_from(help: f64, speed: f64, back: f64, lip: impl Fn(f64) -> f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 3]> {
     let g = ground(|_, z| 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) * f64::from(u8::from(z > LIP)));
     let mut b = helped(help);
     rolling(&mut b, &g, speed);
     b.at.z += LIP + 75.0 - b.at.z;
     let mut o = vec![];
     for _ in 0..(4.0 / STEP) as usize {
-        let steer = if !o.is_empty() { stick(o.len() as f64 * STEP) } else if b.at.z < LIP + 40.0 { lip } else { 0.0 };
+        let steer = if !o.is_empty() { stick(o.len() as f64 * STEP) } else { lip(b.at.z - LIP) };
         b.step(&g, &Solid::default(), &Controls { throttle: 0.7, steer, lean: back * steer.abs(), ..NONE });
         if b.load[0] + b.load[1] == 0.0 && b.at.z < LIP + 3.0 {
             let ahead = b.turn * DVec3::NEG_Z;
@@ -1712,6 +1717,26 @@ fn a_lean_on_the_lip_throws_a_whip_flat() {
             // and with nothing on the lip it is no more than it was
             let late = most(&thrown(help, speed, 0.0, 0.0, |t| if t > 0.15 { halfway(t) } else { 0.0 }), 2);
             assert!(late < 45.0, "over only in the air it goes {late:.0} round");
+        }
+    }
+}
+
+#[test]
+fn the_stick_throws_a_whip_before_the_bike_leans() {
+    // slammed over a tenth of a second before the lip, or while the bike still stood up out of a corner to the other side,
+    // it did next to nothing, or fell over with the nose straight ahead and came down 18 degrees crooked
+    for help in [0.15, 0.2] {
+        for speed in [55.0, 62.0, 75.0] {
+            for (name, fly) in [
+                ("late", thrown_from(help, speed, 0.0, |feet| if feet < speed * 0.1 { 1.0 } else { 0.0 }, |_| 1.0)),
+                ("out of a corner", thrown_from(help, speed, 0.0, |feet| if feet < speed * 0.2 { 1.0 } else if feet < speed * 0.8 { -1.0 } else { 0.0 }, |_| 1.0)),
+                ("in the air", thrown_from(help, speed, 0.0, |_| 0.0, |_| 1.0)),
+            ] {
+                let most = fly.iter().map(|x| x[2]).fold(0.0, f64::max);
+                assert!(most > if name == "in the air" { 25.0 } else { 60.0 }, "{name} at {speed}: it goes {most:.0} degrees round");
+                let last = fly.last().unwrap();
+                assert!(last[1].abs() < 14.0 && last[2].abs() < 9.0, "{name} at {speed}: it lands leaning {:.0}, {:.0} sideways", last[1], last[2]);
+            }
         }
     }
 }
