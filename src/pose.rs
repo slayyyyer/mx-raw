@@ -58,8 +58,8 @@ const NECKS: f64 = 0.85; // radians a head turns away from where the bike points
 const MOST: DVec3 = DVec3::new(0.6, 0.6, 0.85);
 // how a rider lets the bike swing round under them in a whip, for each radian it leans: bent down more, more upright than the bike, and off the seat to the upper side
 const STAYS: (f64, f64, DVec3) = (0.45, 0.3, DVec3::new(-1.0, 0.18, 0.0));
-// and hangs back from the bars while its front is up: the back that much straighter, and the hips down and back
-const HANGS: (f64, DVec3) = (0.6, DVec3::new(0.0, -0.5, 2.4));
+// and hangs back from the bars until it is on its way back: the back that much straighter, the hips down and back, and less to the side
+const HANGS: (f64, DVec3, f64) = (0.7, DVec3::new(0.0, -0.45, 0.8), 0.8);
 // and while it dives stays over the bars, not ahead of them: the chest a little higher, and the hips back over the seat
 const DIVES: (f64, DVec3) = (0.25, DVec3::new(0.0, 0.1, 1.3));
 
@@ -75,7 +75,7 @@ pub struct Limbs {
     was: DVec3,  // a step before
     round: (f64, f64), // how far the bike leans into a corner, to the right, a step before and now; nothing in the air
     looks: DVec3, // where the rider looks as it flies: the way it goes, as long as they mind it, 0 to 1
-    last: Option<(DVec3, DQuat, DVec3)>, // where the bike and the body on it were
+    last: Option<(DVec3, DQuat, DVec3, f64)>, // where the bike and the body on it were, and its shock
 }
 
 impl Limbs {
@@ -91,30 +91,35 @@ impl Limbs {
             return;
         };
         let body = s.turn.inverse() * s.rider;
-        let last = self.last.replace((s.at, s.turn, body));
+        let last = self.last.replace((s.at, s.turn, body, s.shock));
         let (rest, dt) = (self.rest(s, body), dt.max(1e-4));
-        let Some((at, turn, was)) = last.filter(|l| l.0.distance(s.at) < 10.0 + 200.0 * dt) else {
+        let Some((at, turn, was, shock)) = last.filter(|l| l.0.distance(s.at) < 10.0 + 200.0 * dt) else {
             (self.sway, self.was, self.going, self.round, self.looks) = (rest, rest, DVec3::ZERO, (0.0, 0.0), DVec3::ZERO);
             return;
         };
-        let (corner, looks) = if s.fork.max(s.shock) > 0.012 { (over(s.turn), DVec3::ZERO) } else { (0.0, ((s.at - at) / dt / 15.0).clamp_length_max(1.0)) };
+        // off the lip the fork is out at once, and the shock on its way
+        let flies = s.fork < 0.012 && (s.shock < 0.012 || (shock - s.shock) / dt > 1.0);
+        let (corner, looks) = if !flies { (over(s.turn), DVec3::ZERO) } else { (0.0, ((s.at - at) / dt / 15.0).clamp_length_max(1.0)) };
         self.looks += (looks - self.looks) * (1.0 - (-dt / 0.15).exp());
         self.round.1 += (corner - self.round.1) * (1.0 - (-dt / 0.12).exp());
         let spin = ((turn.inverse() * s.turn).to_scaled_axis() / dt).clamp_length_max(9.0);
         // the body goes down and the back bends with it
         let nods = DVec3::X * (0.09 * (body.y - was.y) / dt).clamp(-0.4, 0.2);
+        // on stretched arms the bike does not take the back along
+        let holds = 1.0 - self.hangs(s.turn);
         let n = (dt * 128.0).ceil().max(1.0);
         let h = dt / n;
         for _ in 0..n as usize {
             self.going += ((rest + nods - self.sway) * SWING * SWING - self.going * 2.0 * REST * SWING) * h;
-            self.sway = (self.sway + (self.going - spin * PASSES) * h).clamp(-MOST, MOST);
+            self.sway = (self.sway + (self.going - spin * PASSES * holds) * h).clamp(-MOST, MOST);
         }
     }
 
-    /// How much the rider hangs back from the bars in a whip, 0 to 1: as long as the front points higher than they fly.
+    /// How much the rider hangs back from the bars in a whip, 0 to 1: as long as the front is not down yet.
     fn hangs(&self, turn: DQuat) -> f64 {
         let up = |v: DVec3| v.normalize_or_zero().y.clamp(-1.0, 1.0).asin();
-        let high = ((up(turn * DVec3::NEG_Z) - up(self.looks)) / 0.45).clamp(0.0, 1.0);
+        let nose = up(turn * DVec3::NEG_Z);
+        let high = ((nose - up(self.looks)) / 0.45).max((nose + 0.3) / 0.4).clamp(0.0, 1.0);
         self.looks.length() * (over(turn).abs() / 0.5).min(1.0) * high * high * (3.0 - 2.0 * high)
     }
 
@@ -133,7 +138,7 @@ impl Limbs {
         // in a whip the bike swings round under them, and the chest stays more upright
         let whip = self.looks.length() * over(s.turn);
         let hangs = self.hangs(s.turn);
-        DVec3::new(bow - 0.35 * nose.clamp(-0.7, 0.7) - STAYS.0 * whip.abs() + HANGS.0 * hangs + DIVES.0 * self.dives(s.turn), 0.35 * s.bars, 0.4 * over(s.turn) + STAYS.1 * whip)
+        DVec3::new(bow - 0.35 * nose.clamp(-0.7, 0.7) - STAYS.0 * whip.abs() * (1.0 - hangs) + HANGS.0 * hangs + DIVES.0 * self.dives(s.turn), (0.35 + hangs) * s.bars, 0.4 * over(s.turn) + STAYS.1 * whip)
     }
 
     /// The same part of the way from the step before last to the last one.
@@ -212,7 +217,7 @@ impl Pose {
         let body = s.turn.inverse() * s.rider;
         // in a corner on the outer edge of the seat, turned into it
         let (round, whip) = (limbs.round.1, limbs.looks.length() * over(s.turn));
-        let waist = body + DQuat::from_rotation_x(-BOW) * WAIST - DVec3::X * 0.35 * round + STAYS.2 * DVec3::new(whip, whip.abs(), 0.0) + HANGS.1 * limbs.hangs(s.turn) + DIVES.1 * limbs.dives(s.turn);
+        let waist = body + DQuat::from_rotation_x(-BOW) * WAIST - DVec3::X * 0.35 * round + STAYS.2 * DVec3::new(whip * (1.0 - HANGS.2 * limbs.hangs(s.turn)), whip.abs(), 0.0) + HANGS.1 * limbs.hangs(s.turn) + DIVES.1 * limbs.dives(s.turn);
         let mut torso = about(waist, DQuat::from_scaled_axis(limbs.sway - DVec3::Y * 0.22 * round) * DQuat::from_rotation_x(-BOW), WAIST);
         // an arm or a leg that is too short pulls the body along
         for _ in 0..24 {

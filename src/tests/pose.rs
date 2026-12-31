@@ -79,7 +79,8 @@ fn in_a_whip_the_bike_swings_under_the_rider() {
         let hips = (s.turn.inverse() * (p.bones[8].transform_point3(DVec3::new(0.0, HIP.y, 0.0)) - s.at)).x * -side;
         let stays = (back.y * side).asin().to_degrees();
         assert!((32.0..55.0).contains(&stays), "the shoulders stay {stays:.0} degrees more upright than the bike");
-        assert!((0.2..0.8).contains(&hips), "the hips are {hips:.2} feet off the seat, on the upper side");
+        // on film they hang a little to the lower side as long as the arms are stretched
+        assert!((-0.5..0.3).contains(&hips), "the hips are {hips:.2} feet off the seat, on the upper side");
     }
 }
 
@@ -102,10 +103,13 @@ fn the_rider_hangs_back_on_the_way_into_a_whip_and_stands_over_the_bars_on_the_w
             let arms = (0..2).map(|k| j[1 + k].distance(j[7 + k])).sum::<f64>() / 2.0 / (SHOULDER.distance(ELBOW) + ELBOW.distance(HAND));
             let bars = (p.parts[UPPER].transform_point3(GRIP) + p.parts[UPPER].transform_point3(GRIP * DVec3::new(-1.0, 1.0, 1.0))) / 2.0;
             let ahead = (p.head.translation - bars).dot((s.turn * DVec3::NEG_Z * DVec3::new(1.0, 0.0, 1.0)).normalize());
-            (arms, (s.turn.inverse() * (p.bones[8].transform_point3(DVec3::new(0.0, HIP.y, 0.0)) - s.at)), ahead)
+            let high = ((j[1] + j[2]) / 2.0 - bars).dot(s.turn * DVec3::Y);
+            (arms, (s.turn.inverse() * (p.bones[8].transform_point3(DVec3::new(0.0, HIP.y, 0.0)) - s.at)), ahead, high)
         };
-        let ((far, low, _), (near, tall, ahead)) = (held(0.75, 12.0), held(-0.6, -8.0));
-        assert!(far > 0.85 && near > 0.75, "the arms are stretched to {far:.2} of their length, and {near:.2} on the way out");
+        let ((far, low, _, high), (near, tall, ahead, _)) = (held(0.75, 12.0), held(-0.6, -8.0));
+        // the bike is pushed away: the shoulders are above the bars, where they were beside them with the back bent flat
+        assert!(high > 0.15, "the shoulders are {high:.2} feet above the bars");
+        assert!(far > 0.78 && near > 0.75, "the arms are stretched to {far:.2} of their length, and {near:.2} on the way out");
         assert!(ahead < 0.5, "over the bars, and not {ahead:.2} feet ahead of them");
         assert!(low.y < tall.y - 0.3, "the hips are at {low:.2} and then at {tall:.2}");
     }
@@ -342,5 +346,23 @@ fn a_whip_to_the_left_looks_like_one_to_the_right() {
             s.turn.inverse() * (p.bones[8].transform_point3(DVec3::new(0.0, HIP.y, 0.0)) - s.at) * DVec3::new(side, 1.0, 1.0)
         });
         close(hips[0], hips[1], 0.02);
+    }
+}
+
+#[test]
+fn the_rider_flies_as_soon_as_the_wheels_are_off() {
+    // the shock takes a third of a second to come out again after a lip, and for so long they sat there as in a corner.
+    // With the front up and the rear on the ground they do not fly
+    for (from, by, flies) in [(1.0, 3.0, true), (0.35, 0.0, false)] {
+        let (mut s, mut l) = (state(2.1, 0.4, 0.0, 0.0, 0.0), Limbs::default());
+        s.turn = DQuat::from_rotation_x(0.6) * DQuat::from_rotation_z(0.5);
+        for k in 0..32 {
+            (s.fork, s.shock) = (0.0, from - by * k as f64 / 128.0);
+            s.at += DVec3::new(0.0, 20.0, -45.0) / 128.0;
+            s.rider = s.turn * DVec3::new(0.0, 2.1, 0.4);
+            l.step(Some(&s), None, 1.0 / 128.0);
+        }
+        let (looks, round) = (l.looks.length(), l.round.1.abs());
+        assert!(if flies { looks > 0.7 && round < 0.1 } else { looks < 0.1 && round > 0.3 }, "a quarter of a second on they look {looks:.2} where they fly, and are {round:.2} in a corner");
     }
 }

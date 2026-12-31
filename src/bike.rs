@@ -247,6 +247,9 @@ const PULLS: (f64, f64) = (1.0, 1.1); // and how much further than that with the
 const FLAT: (f64, f64) = (1.4, 0.2); // radians a whip thrown off the lip lays it over, and with the body back as well
 const SWEEPS: (f64, f64) = (1.35, 0.3); // and brings its nose round
 const TIPS: (f64, f64, f64) = (0.35, 1.0, 0.4); // radians its front goes up on the way out, dives on the way back, and is lower where it lies flat
+const DEEPEST: f64 = 0.9; // radians, and never further down than this
+const LEVELS: (f64, f64, f64) = (0.6, 0.5, 0.2); // seconds before it lands it begins to come level, how much sooner for each second a long one takes to come back, and when it is
+const AIMS: (f64, f64) = (0.25, 0.35); // how much of the way it is off the bars point back to where it flies, and radians at most
 const STANDS: f64 = 0.6; // how much sooner than it comes round it stands up again
 const ASKED: (f64, f64) = (0.85, 0.02); // how much of a whip the stick alone throws, without the bike leaning yet: on the lip, and in the air
 const CARVES: (f64, f64) = (1.8, 600.0); // how fast it goes round before the wheels leave the lip, radians a second, and how firmly
@@ -969,11 +972,13 @@ impl Bike {
         let level = self.go.x.hypot(self.go.z);
         let path = f64::atan2(self.go.y, level);
         let slope = f64::atan2(-up.dot(self.go * DVec3::new(1.0, 0.0, 1.0)) / level.max(1.0), up.y);
-        let near = smooth((0.5 - left) / 0.4);
+        // ground that rises where it lands is further to go for the front
+        let soon = LEVELS.0 + LEVELS.1 * (w.back - COMES) + slope.max(0.0);
+        let near = smooth((soon - left) / (soon - LEVELS.2));
         // it is one sweep: the front up on the way out, and on the way back the rear over the top and the front down
         let round = (w.round + w.goes * 0.18).clamp(0.0, 1.0);
         let sweeps = if w.goes >= 0.0 { TIPS.0 * (round * std::f64::consts::PI).sin() } else { -TIPS.1 * w.most * (round / w.most.max(0.05) * std::f64::consts::PI).sin().max(0.0) } - TIPS.2 * round.powi(3);
-        let nose = (0.12 + 0.6 * path + 0.25 * c.lean + sweeps * w.size * much) * (1.0 - near) + (slope + 0.05) * near;
+        let nose = (0.12 + 0.6 * path + 0.25 * c.lean + sweeps * w.size * much).max(-DEEPEST) * (1.0 - near) + (slope + 0.05) * near;
         let to = DQuat::from_rotation_y(f64::atan2(-self.go.x, -self.go.z) - off) * DQuat::from_rotation_x(nose) * DQuat::from_rotation_z(-lean);
         let by = self.turn.inverse() * to;
         let by = if by.w < 0.0 { -by } else { by }.to_scaled_axis();
@@ -1047,7 +1052,10 @@ impl Bike {
             let whirls = whirls * (self.setup.help * 8.0).min(1.0);
             if whirls == 0.0 { return help; }
             let mix = |a: (f64, f64), by: f64| (a.0 + (TURNS.1 * by - a.0) * whirls, a.1 + (TURNS.1 - a.1) * whirls);
-            return Help { roll: mix(help.roll, -by.z), nose: mix(help.nose, by.x), yaw: mix(help.yaw, by.y), ..help };
+            let help = Help { roll: mix(help.roll, -by.z), nose: mix(help.nose, by.x), yaw: mix(help.yaw, by.y), ..help };
+            // the bars stay nearly straight in a whip, whatever the stick says, and are straight as it lands
+            let holds = holds.max(whirls);
+            return Help { bars: (holds * 120.0 * ((AIMS.0 * off).clamp(-AIMS.1, AIMS.1) - self.bars), holds * 8.0), less: holds, ..help };
         }
         // as far over as the stick, but no further than for the tightest corner there is at this speed
         // and only as far as leaves the bike clear of ground that rises inside the corner

@@ -66,6 +66,20 @@ fn a_pad_moves_through_the_menu_like_the_arrow_keys() {
     assert_eq!(t.keys(&pad(1 << 13, 0.0, 0.0), 0.01), Some(Escape));
 }
 
+#[test]
+fn a_pad_that_lies_on_its_stick_leaves_the_menu_alone() {
+    // one did, and walked down to Quit before anyone had touched it
+    use egui::Key::*;
+    let mut t = Thumb::default();
+    let pad = |y: f64| { let mut i = Input::default(); i.pads[0] = Pad { axes: [0.0, y, 0.0, 0.0, 0.0, 0.0], buttons: 0 }; i };
+    let down = |t: &mut Thumb| (0..500).map(|_| t.keys(&pad(-1.0), 0.01).iter().len()).sum::<usize>();
+    assert_eq!(down(&mut t), 0, "from the start on");
+    t.keys(&pad(0.0), 0.01);
+    assert_eq!(t.keys(&pad(-1.0), 0.01), Some(ArrowDown), "let go once, it counts");
+    t.waits();
+    assert_eq!(down(&mut t), 0, "nor when the menu opens with the stick held");
+}
+
 /// The brake as it comes out, for each hundredth of a second, of a trigger that is where `raw` says, with that much gas.
 fn braked(seconds: f64, raw: impl Fn(f64) -> f64, gas: f64) -> Vec<f64> {
     let mut t = Trigger::default();

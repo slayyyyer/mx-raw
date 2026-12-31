@@ -1671,13 +1671,18 @@ fn a_slide_on_the_lip_starts_a_whip() {
 }
 
 /// The same whip through the air: seconds since the lip, and how far it leans and points to that side, seen from above, in degrees.
-fn thrown(help: f64, speed: f64, back: f64, lip: f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 4]> {
+fn thrown(help: f64, speed: f64, back: f64, lip: f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 5]> {
     thrown_from(help, speed, back, |feet| if feet < 40.0 { lip } else { 0.0 }, stick)
 }
 
 /// And with the stick as given for so many feet before the lip.
-fn thrown_from(help: f64, speed: f64, back: f64, lip: impl Fn(f64) -> f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 4]> {
-    let g = ground(|_, z| 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) * f64::from(u8::from(z > LIP)));
+fn thrown_from(help: f64, speed: f64, back: f64, lip: impl Fn(f64) -> f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 5]> {
+    thrown_onto(|_| 0.0, help, speed, back, lip, stick)
+}
+
+/// And onto ground that is so high so many feet past the lip.
+fn thrown_onto(past: impl Fn(f64) -> f64, help: f64, speed: f64, back: f64, lip: impl Fn(f64) -> f64, stick: impl Fn(f64) -> f64) -> Vec<[f64; 5]> {
+    let g = ground(|_, z| if z > LIP { 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) } else { past(LIP - z) });
     let mut b = helped(help);
     rolling(&mut b, &g, speed);
     b.at.z += LIP + 75.0 - b.at.z;
@@ -1687,7 +1692,7 @@ fn thrown_from(help: f64, speed: f64, back: f64, lip: impl Fn(f64) -> f64, stick
         b.step(&g, &Solid::default(), &Controls { throttle: 0.7, steer, lean: back * steer.abs(), ..NONE });
         if b.load[0] + b.load[1] == 0.0 && b.at.z < LIP + 3.0 {
             let ahead = b.turn * DVec3::NEG_Z;
-            o.push([o.len() as f64 * STEP, b.lean().to_degrees(), DVec2::new(b.go.x, b.go.z).angle_to(DVec2::new(ahead.x, ahead.z)).to_degrees(), ahead.y.asin().to_degrees()]);
+            o.push([o.len() as f64 * STEP, b.lean().to_degrees(), DVec2::new(b.go.x, b.go.z).angle_to(DVec2::new(ahead.x, ahead.z)).to_degrees(), ahead.y.asin().to_degrees(), b.bars.to_degrees()]);
         } else if o.len() > 40 { break; }
     }
     o
@@ -1702,7 +1707,7 @@ fn a_lean_on_the_lip_throws_a_whip_flat() {
             let halfway = |t: f64| if t < 0.8 { 1.0 } else { 0.0 };
             let fly = thrown(help, speed, 0.0, 1.0, halfway);
             let at = |t: f64| fly[(t / STEP) as usize];
-            let most = |fly: &[[f64; 4]], n: usize| fly.iter().map(|x| x[n]).fold(0.0, f64::max);
+            let most = |fly: &[[f64; 5]], n: usize| fly.iter().map(|x| x[n]).fold(0.0, f64::max);
             assert!(at(0.0)[1] > 20.0, "it leans {:.0} degrees on the lip", at(0.0)[1]);
             assert!(at(0.5)[1] > at(0.0)[1] + 8.0 && at(0.5)[1] > 62.0, "then lies {:.0} degrees over, not {:.0}", at(0.5)[1], at(0.0)[1]);
             assert!((58.0..95.0).contains(&most(&fly, 2)) && most(&fly, 1) < 100.0, "goes {:.0} degrees round", most(&fly, 2));
@@ -1717,6 +1722,21 @@ fn a_lean_on_the_lip_throws_a_whip_flat() {
             // and with nothing on the lip it is no more than it was
             let late = most(&thrown(help, speed, 0.0, 0.0, |t| if t > 0.15 { halfway(t) } else { 0.0 }), 2);
             assert!(late < 45.0, "over only in the air it goes {late:.0} round");
+        }
+    }
+}
+
+#[test]
+fn a_whip_onto_the_next_face_comes_level_in_time() {
+    // short of the next jump it comes down on ground that rises at 20 degrees. It began to come level as late as for flat ground,
+    // with twice as far to go, and hit it with the front still on its way up at 86 degrees a second
+    for help in [0.15, 0.2] {
+        for speed in [50.0, 56.0, 62.0] {
+            let fly = thrown_onto(|feet| 0.364 * (feet - 0.8 * speed).clamp(0.0, 40.0), help, speed, 0.0, |feet| if feet < 40.0 { 1.0 } else { 0.0 }, |_| 1.0);
+            let n = fly.len() - 1;
+            let up = (fly[n][3] - fly[n - 6][3]) / (6.0 * STEP);
+            assert!(up < 45.0, "{speed}: after {:.1} seconds the front still comes up at {up:.0} degrees a second", fly[n][0]);
+            assert!((8.0..32.0).contains(&fly[n][3]), "{speed}: its front points {:.0} degrees up", fly[n][3]);
         }
     }
 }
@@ -1783,6 +1803,11 @@ fn a_whip_is_one_sweep_with_the_rear_over_the_top() {
             let half = fly[k..].iter().find(|x| x[2] < fly[k][2] / 2.0).unwrap();
             let leans = fly.iter().map(|x| x[1]).fold(0.0, f64::max);
             assert!(half[1] < 0.62 * leans && half[3] < -20.0, "{speed}: half way back it leans {:.0} of {leans:.0} degrees with the front at {:.0}", half[1], half[3]);
+            // the bars were at the stop all the way and still far round as it came down, and the front still on its way up at 100 a second
+            let turned = fly.iter().map(|x| x[4].abs()).fold(0.0, f64::max);
+            assert!(turned < 22.0 && fly.last().unwrap()[4].abs() < 4.0, "{speed}: the bars turn {turned:.0} degrees, and {:.0} as it lands", fly.last().unwrap()[4]);
+            let n = fly.len() - 1;
+            assert!((fly[n][3] - fly[n - 6][3]) / (6.0 * STEP) < 60.0, "{speed}: the front still comes up at {:.0} degrees a second as it lands", (fly[n][3] - fly[n - 6][3]) / (6.0 * STEP));
             let last = fly.last().unwrap();
             assert!(last[3] > -20.0 && last[1].abs() < 12.0 && last[2].abs() < 8.0, "{speed}: lands leaning {:.0}, {:.0} sideways and the nose at {:.0}", last[1], last[2], last[3]);
         }

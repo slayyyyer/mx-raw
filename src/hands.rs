@@ -113,9 +113,15 @@ impl Hands {
 pub struct Thumb {
     held: Option<egui::Key>,
     again: f64, // seconds until an arrow held down counts again
+    free: bool, // nothing was held since the menu opened
 }
 
 impl Thumb {
+    /// What is held now has to be let go first: a gamepad that lies on its stick would walk through the whole menu.
+    pub fn waits(&mut self) {
+        self.free = false;
+    }
+
     /// What was pressed in the last so many seconds.
     pub fn keys(&mut self, i: &Input, dt: f64) -> Option<egui::Key> {
         use egui::Key::*;
@@ -132,6 +138,8 @@ impl Thumb {
                 _ => return None,
             })
         });
+        self.free |= now.is_none();
+        if !self.free { return None; }
         self.again -= dt;
         let new = now != self.held;
         if new || self.again <= 0.0 && !matches!(now, Some(Enter | Escape)) {

@@ -106,6 +106,20 @@ fn opened_again_it_waits_for_another_track() {
 }
 
 #[test]
+fn enter_never_leaves_the_game_as_it_opens() {
+    // the menu is there before the tracks are, and Enter pressed Quit
+    let mut d = Desk::new(Leaf::Ride);
+    let rows = std::mem::take(&mut d.rows);
+    (d.ctx, d.menu) = (Context::default(), Menu::default());
+    dress(&d.ctx);
+    d.does(vec![]);
+    assert_eq!(d.key(egui::Key::Enter), [], "with no track to ride yet");
+    d.rows = rows;
+    d.does(vec![]);
+    assert_eq!(d.key(egui::Key::Enter), [Ask::Ride("Gamma".into())]);
+}
+
+#[test]
 fn a_track_is_listed_by_its_title_and_found_by_that_or_its_folder() {
     let mut d = Desk::new(Leaf::Ride);
     d.rows[3].title = "Aardvark Hill".into();

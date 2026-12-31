@@ -597,7 +597,7 @@ pub fn menu(ctx: &Context, m: &mut Menu, c: &mut Config, k: &Known) -> Vec<Ask> 
             ui.memory_mut(|mem| mem.request_focus(Id::new(now)));
         }
     });
-    if (m.leaf, m.pick) == was {
+    if (m.leaf, m.pick) == was && !(m.leaf == Leaf::Ride && k.tracks.is_empty()) {
         m.seen = true;
     }
     if escape {

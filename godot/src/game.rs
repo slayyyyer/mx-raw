@@ -161,6 +161,16 @@ impl INode3D for MxRaw {
 
     fn input(&mut self, e: Gd<InputEvent>) {
         let key = e.clone().try_cast::<InputEventKey>().ok();
+        // before the menu hears it, where Enter presses the button that is chosen
+        if let Some(k) = key.as_ref().filter(|k| k.get_physical_keycode() == Key::F11 || k.get_physical_keycode() == Key::ENTER && k.is_alt_pressed()) {
+            if k.is_pressed() && !k.is_echo() {
+                // not from how the window is: Godot has already switched it by itself for Alt+Enter
+                let on = !self.config.on("full_screen");
+                self.config.set("full_screen", if on { "Yes" } else { "No" });
+                self.fill(on);
+            }
+            return;
+        }
         if key.is_none() || self.open && self.wait.is_none() {
             if let Some(o) = &mut self.over { o.hear(&e); }
         }
@@ -172,13 +182,8 @@ impl INode3D for MxRaw {
         }
         self.keys.insert(k);
         if e.is_echo() { return; }
-        let (code, alt) = (e.get_physical_keycode(), e.is_alt_pressed());
-        if code == Key::F11 || code == Key::ENTER && alt {
-            let on = self.base().get_window().unwrap().get_mode() != Mode::FULLSCREEN;
-            self.config.set("full_screen", if on { "Yes" } else { "No" });
-            self.fill(on);
-        } else if !self.open {
-            match (code, &mut self.scene) {
+        if !self.open {
+            match (e.get_physical_keycode(), &mut self.scene) {
                 (Key::ESCAPE, _) => self.show_menu(true),
                 (Key::TAB, Some(s)) => s.play.eyes = !s.play.eyes,
                 _ => {}
@@ -420,6 +425,7 @@ impl MxRaw {
         if on || self.scene.is_some() {
             self.open = on;
             self.menu.opened();
+            self.thumb.waits();
             if let Some(s) = &mut self.scene { s.play.still = on; }
             if let Some(o) = &mut self.over { o.deaf(); }
         }
