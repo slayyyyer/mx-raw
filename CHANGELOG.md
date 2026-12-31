@@ -29,6 +29,7 @@
 - In a whip the bars stay nearly in line with the bike, however long the stick is held, and are straight for the landing. They used to sit at their stop all the way.
 - The rider hangs back from the bars as soon as the wheels are off the ground, with the back straight and the bike pushed away. It used to take a third of a second.
 - A whip comes level a little sooner, so the front is no longer swinging up fast as it lands, and on the longest jumps it dives less. Where the landing goes uphill, onto the face of the next jump, it starts sooner still.
+- The shock has a cushion before its end, as real ones do, so the rear no longer slams down and sits low after most landings. At rider help 0 it is the simulator's, which has none.
 - Alt+Enter fills the screen again; it pressed the chosen button of the menu instead, which could be Quit. A gamepad that lies on its stick no longer walks through the menu, and as the game opens Enter rides the track you rode last.
 - The rider sits the same in a whip to the left as in one to the right.
 - A small whip, or a second one in the same jump, comes back as gently as a big one.

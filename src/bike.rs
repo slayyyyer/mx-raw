@@ -1186,6 +1186,8 @@ impl Bike {
         spring(FORK, 1.0, set.fork.force(self.fork), set.fork.damping(self.fork, was[FORK]));
         let (up, by) = (LONG * (self.arm.sin() - LOW.sin()), LONG * self.arm.cos());
         spring(ARM, by, set.shock.force(up), set.shock.damping(up, by * was[ARM]));
+        let (rubber, oil) = set.cushion(up, by * was[ARM], self.calm);
+        spring(ARM, by, rubber, oil);
 
         // the rider: up on the pegs or on the seat, forward and back with the stick
         let sit = self.foot.is_some() || self.calm > 0.3 && c.lean < -0.35;

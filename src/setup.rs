@@ -16,6 +16,9 @@ pub struct Leg {
 pub const MPH: f64 = 22.0 / 15.0; // feet a second
 pub const TRAVEL: f64 = 1.141; // of the front wheel, feet
 const FREE: f64 = 0.033; // feet before a hanging wheel is all the way out, its spring begins to let go
+/// Before the end of the shock, as rubber and oil do on a real one: from so many feet in, up to so many pounds, and for each
+/// foot a second it goes in. The simulator has none: more than half of the harder landings recorded there press it all the way in.
+const CUSHION: (f64, f64, f64) = (0.5, 1200.0, 100.0);
 const STOP: (f64, f64) = (100000.0, 300.0); // pounds a foot past either end, and for each foot a second
 
 /// A damper goes from half to one and a half times its standard over the clicks it has.
@@ -111,6 +114,15 @@ impl Setup {
     /// player's until it goes wrong. Three times as much took three of four falls away and left it as loose.
     pub fn catches(&self) -> f64 {
         self.help.max((self.help * 3.0).min(0.8))
+    }
+
+    /// What cushions the last of the shock with a helping rider, as its force and its damping are given, so many seconds after
+    /// a landing. Only then: on the face of a jump it would keep the front from coming up.
+    pub fn cushion(&self, x: f64, v: f64, since: f64) -> ((f64, f64), (f64, f64)) {
+        let (long, helps) = (self.shock.long - CUSHION.0, (self.help * 8.0).min(1.0) * ((0.6 - since) / 0.3).clamp(0.0, 1.0));
+        let d = ((x - CUSHION.0) / long).clamp(0.0, 1.0);
+        let oil = if v > 0.0 { CUSHION.2 * helps * d } else { 0.0 };
+        ((CUSHION.1 * helps * d * d, if d < 1.0 { 2.0 * CUSHION.1 * helps * d / long } else { 0.0 }), (oil * v, oil))
     }
 
     pub fn of(c: &Config) -> Setup {

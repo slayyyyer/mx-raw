@@ -247,6 +247,34 @@ fn a_cliff_beside_it_stops_a_flying_bike_and_never_throws_it_back_faster() {
 }
 
 #[test]
+fn a_helped_shock_takes_a_landing_before_its_end() {
+    // the simulator's goes all the way in on more than half of the harder landings, and the rear sat on the ground
+    let deepest = |help: f64, down: f64| {
+        let (g, mut b) = (flat(), bike(""));
+        b.setup.help = help;
+        let s = State { at: DVec3::new(512.0, 12.6, 700.0), turn: DQuat::from_rotation_x(0.08), bars: 0.0, fork: 0.0, shock: 0.0, foot: false, ..b.state() };
+        b.take(&s, DVec3::new(0.0, -down, -50.0), DVec3::ZERO, [0.0, 0.0, 0.0, 45.0, 45.0, 0.0, 0.0, 700.0]);
+        let mut most = (0.0f64, 0.0f64);
+        for _ in 0..64 { run(&mut b, &g, &NONE, STEP); most = (most.0.max(b.shock_share()), most.1.max(b.load[1])); }
+        most
+    };
+    for down in [20.0, 22.0, 24.0] {
+        let (own, helped) = (deepest(0.0, down), deepest(0.15, down));
+        assert!(own.0 > 0.97, "at {down} the measured one goes to {:.2}", own.0);
+        assert!((0.6..0.93).contains(&helped.0), "at {down} the helped one goes to {:.2}", helped.0);
+    }
+    // a hard one, which slammed into the end
+    let (own, helped) = (deepest(0.0, 28.0), deepest(0.15, 28.0));
+    assert!(helped.1 < own.1 * 0.8, "it hits with {:.0} pounds, not {:.0}", helped.1, own.1);
+    // where it stands and on the gas it is the same shock
+    let s = Setup { help: 0.15, ..setup("") };
+    for x in [0.1, 0.3, 0.5] { assert_eq!(s.cushion(x, 5.0, 0.1), ((0.0, 0.0), (0.0, 0.0))); }
+    assert!(s.cushion(1.0, 5.0, 0.1).0.0 > 500.0 && s.cushion(1.0, -5.0, 0.1).1 == (0.0, 0.0), "it does not hold the rear down");
+    assert_eq!(s.cushion(1.0, 5.0, 0.7), ((0.0, 0.0), (0.0, 0.0)), "nor on the face of a jump");
+    assert_eq!(setup("").cushion(1.1, 5.0, 0.1), ((0.0, 0.0), (0.0, 0.0)), "nothing without help");
+}
+
+#[test]
 fn landings_press_fork_and_shock_in_as_recorded() {
     // every recorded landing at full gas on even ground, as if that were level and the way went north. The last moment in
     // the air: height over the ground, how it is turned, how it moves and turns, both wheels and the engine in radians a
