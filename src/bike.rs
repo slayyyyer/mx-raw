@@ -1465,8 +1465,10 @@ impl Bike {
         let lets = if self.load[1] > 0.0 { (help * 5.0).min(1.0) * smooth((out - 0.3) / 0.25) * smooth((self.lean().abs() - 0.2) / 0.3) } else { 0.0 };
         let eases = if self.load[1] > 0.0 { EASED * (help * 5.0).min(1.0) * asks } else { 0.0 };
         let gas = if set.no_loop && self.load[1] > 0.0 && self.load[0] == 0.0 && self.spin.x > self.body.rise { 0.0 } else { c.throttle.min(1.0 - eases) } * (1.0 - 0.7 * lets);
-        // in the air the spin of the rear wheel holds the nose up: riders open the gas for one that would land too low
-        let gas = if self.load == [0.0; 2] { gas + (1.0 - gas) * smooth((self.aims.dips - 0.1) / 0.2) * self.aims.sure * (help * 5.0).min(1.0) } else { gas };
+        // in the air the spin of the rear wheel holds the nose up. Help may add to throttle the rider is holding, but must not
+        // open it after they let go.
+        let air_help = smooth((self.aims.dips - 0.1) / 0.2) * self.aims.sure * (help * 5.0).min(1.0);
+        let gas = if self.load == [0.0; 2] && c.throttle > 0.0 { gas + (1.0 - gas) * air_help } else { gas };
         (self.hand, self.gas) = (c.throttle, gas);
         pulls.push(Pull { way: unit(CRANK), force: self.engine.torque(self.rpm(), gas), drag: 0.0 });
 
