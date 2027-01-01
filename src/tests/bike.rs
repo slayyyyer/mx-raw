@@ -2000,6 +2000,38 @@ fn nobody_pushes_a_bike_in_the_air() {
 }
 
 #[test]
+fn a_bike_is_thrown_off_a_lip_no_harder_than_tyres_can() {
+    // grip of 1.2 under a bike that balances 3 feet up is 3.6 foot-pounds for each pound on the tyres. A rider's weight adds some
+    let g = ground(|_, z| 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) * f64::from(u8::from(z > LIP)));
+    for speed in [50.0, 62.0, 75.0] {
+        let mut b = helped(0.15);
+        rolling(&mut b, &g, speed);
+        b.at.z += LIP + 75.0 - b.at.z;
+        let c = Controls { throttle: 0.7, steer: 1.0, ..NONE };
+        let (mut over, mut n) = (0.0f64, 0);
+        for _ in 0..(4.0 / STEP) as usize {
+            if b.at.z < LIP - 4.0 { break; }
+            let mut a = b.clone();
+            a.habits(&c);
+            a.feels(&g);
+            a.senses(&g, &c);
+            a.prints.clear();
+            let (s, was, load) = (a.shape(), whirl(&a), a.load[0] + a.load[1]);
+            let middle = a.at + a.turn * (s.lumps.iter().map(|l| l.at * l.mass).sum::<DVec3>() / s.lumps.iter().map(|l| l.mass).sum::<f64>());
+            let h = STEP / PARTS as f64;
+            a.part(&g, &Solid::default(), &c, h, true);
+            if a.aims.sure > 0.9 && load > 0.0 {
+                let tyres: DVec3 = a.prints.iter().map(|p| (p.at - middle).cross(p.up * p.load - p.force)).sum();
+                over = over.max(((whirl(&a) - was) / h - tyres).length() - 3.6 * load);
+                n += 1;
+            }
+            b.step(&g, &Solid::default(), &c);
+        }
+        assert!(n > 10 && over < 150.0, "at {speed} it is thrown {over:.0} foot-pounds harder than tyres can, {n} steps");
+    }
+}
+
+#[test]
 fn a_corner_starts_with_the_bars_to_the_other_side() {
     // as on a real bike: the front wheel is steered out from under it, and it falls into the corner
     let g = flat();

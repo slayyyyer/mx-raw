@@ -375,7 +375,7 @@ pub struct Bike {
 }
 
 const FURTHEST: f64 = 0.95; // radians of lean
-const THROWN: f64 = 5.0; // foot-pounds for each pound on the tyres, at most, that a rider throws the bike off a lip with
+const THROWN: f64 = 3.6; // foot-pounds for each pound on the tyres, at most, that a rider throws the bike off a lip with, besides their own weight: all that tyres hold against
 const SWEEPS: (f64, f64) = (0.8, 1.5); // radians the rear goes out with the stick held over, for each second in the air, and at most
 // how hard the rider's own body is to turn, about the bike's axes. They hang on to the bars two feet above the middle of the bike
 // and with the hips behind it, so 175 pounds of them against 240 of bike count for more than somebody turning on the spot
@@ -1271,8 +1271,8 @@ impl Bike {
         let sets = (help * 5.0).min(1.0) * stands * (1.0 - smooth(want.abs() / 0.15)) * smooth(self.spin.z.abs() - 0.8) * smooth((0.9 - lean.abs()) / 0.4);
         // the rider throws the bike off a lip with what the tyres hold against, and lets it go its way meanwhile
         let throw = smooth((self.aims.sure - 0.3) / 0.7) * (help * 8.0).min(1.0);
-        let most = DVec3::splat(THROWN * (self.load[0] + self.load[1]));
-        let push = (self.aims.spin * self.aims.heavy / 0.02).clamp(-most, most) * throw;
+        let on = self.load[0] + self.load[1];
+        let push = (self.aims.spin * self.aims.heavy / 0.02).clamp_length_max(THROWN * on + WEIGHT.0 * (on / ALL).min(1.0)) * throw;
         let keeps = 1.0 - throw;
         let asks = Help {
             roll: (keeps * stands * (tilt * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), keeps * (tilt * 250.0 + sets * SETTLES + if past != 0.0 { catch * 800.0 } else { 0.0 })),
