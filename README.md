@@ -4,6 +4,12 @@ A motocross game for Windows that rides the tracks, bikes, gear and setups you h
 
 It needs MX Simulator installed in its usual place. It reads the simulator's files where they are, contains none of them, and never writes to the simulator's folders. MX Raw is not made or supported by the makers of MX Simulator.
 
+## Screenshots
+
+| Track and terrain | Cornering | Jump approach |
+|---|---|---|
+| ![Rider on a sandy track with grass and trees](docs/screenshots/track-and-terrain.png) | ![Rider leaning through a turn](docs/screenshots/cornering.png) | ![Rider approaching a jump](docs/screenshots/jump-approach.png) |
+
 ## Start
 
 You need [Rust](https://rustup.rs) and [Godot 4.8](https://godotengine.org/download/archive/4.8-stable/), the standard version for Windows. Godot is only unpacked, into a folder `godot-4.8` inside this one or beside it. `MX_RAW_GODOT` can name its program anywhere else.
