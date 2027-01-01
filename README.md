@@ -18,6 +18,8 @@ The first build takes some minutes. Then start `target\release\mx-raw.exe` and p
 target\release\mx-raw.exe --track BakerHills
 ```
 
+To make a portable zip and a Windows installer, run `.\pack.ps1` from PowerShell. The installer is built at `target\pack\MX-Raw-<version>-Setup.exe`; it installs for the current Windows user, adds a Start menu shortcut and an uninstaller, and leaves saved games and settings in `Saved Games\MX Raw`.
+
 The program has to stay where it is, because it uses the `game` folder and Godot.
 
 ## Keys

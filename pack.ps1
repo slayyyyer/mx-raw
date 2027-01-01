@@ -1,4 +1,4 @@
-# Builds the game and packs it with all it needs to run: target\pack\MX-Raw-VERSION-windows.zip
+# Builds the game, a portable zip, and a per-user Windows installer in target\pack.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 function Test-Exit($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed" } }
@@ -62,8 +62,7 @@ if (-not (Test-Path "$to\licences\Godot.txt")) { throw 'Godot did not give its l
 [IO.File]::WriteAllText("$to\Read me.txt", @"
 MX Raw $version
 
-1. Unpack this whole folder anywhere you like. Keep everything in it together.
-2. Start mx-raw.exe. The first start takes a little longer.
+Keep everything in this folder together, and start mx-raw.exe. If you installed Rutline with Setup, you can also start it from the Start menu. The first start takes a little longer.
 
 It needs Windows, a graphics card with Direct3D 12, and MX Simulator installed
 in its usual place. It reads the simulator's files and never changes them.
@@ -77,4 +76,65 @@ $zip = "$PSScriptRoot\target\pack\$name-windows.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 & "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C "$PSScriptRoot\target\pack" $name
 Test-Exit 'Packing'
-Get-Item $zip | Select-Object FullName, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB) } }
+
+$stage = "$PSScriptRoot\target\pack\installer-stage"
+if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+New-Item -ItemType Directory -Force $stage | Out-Null
+Copy-Item $zip "$stage\payload.zip"
+Copy-Item "$PSScriptRoot\installer\setup.cmd", "$PSScriptRoot\installer\install.ps1", "$PSScriptRoot\installer\uninstall.ps1" $stage
+[IO.File]::WriteAllText("$stage\version.txt", $version, $utf8)
+
+$installer = "$PSScriptRoot\target\pack\MX-Raw-$version-Setup.exe"
+$sed = "$PSScriptRoot\target\pack\installer.sed"
+[IO.File]::WriteAllText($sed, @"
+[Version]
+Class=IEXPRESS
+SEDVersion=3
+[Options]
+PackagePurpose=InstallApp
+ShowInstallProgramWindow=1
+HideExtractAnimation=0
+UseLongFileName=1
+InsideCompressed=1
+CAB_FixedSize=0
+CAB_ResvCodeSigning=0
+RebootMode=N
+InstallPrompt=%InstallPrompt%
+DisplayLicense=%DisplayLicense%
+FinishMessage=%FinishMessage%
+TargetName=%TargetName%
+FriendlyName=%FriendlyName%
+AppLaunched=%AppLaunched%
+PostInstallCmd=%PostInstallCmd%
+AdminQuietInstCmd=%AdminQuietInstCmd%
+UserQuietInstCmd=%UserQuietInstCmd%
+SourceFiles=SourceFiles
+[Strings]
+InstallPrompt=
+DisplayLicense=
+FinishMessage=Rutline is installed. Open it from the Start menu.
+TargetName=$installer
+FriendlyName=Rutline Setup
+AppLaunched=cmd.exe /c setup.cmd
+PostInstallCmd=<None>
+AdminQuietInstCmd=cmd.exe /c setup.cmd
+UserQuietInstCmd=cmd.exe /c setup.cmd
+FILE0=setup.cmd
+FILE1=install.ps1
+FILE2=uninstall.ps1
+FILE3=payload.zip
+FILE4=version.txt
+[SourceFiles]
+SourceFiles0=$stage
+[SourceFiles0]
+%FILE0%=
+%FILE1%=
+%FILE2%=
+%FILE3%=
+%FILE4%=
+"@, $utf8)
+if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer -Force }
+$iexpress = Start-Process -FilePath "$env:SystemRoot\System32\iexpress.exe" -ArgumentList @('/N', '/Q', $sed) -PassThru -Wait
+if ($iexpress.ExitCode -ne 0) { throw "Building the installer failed with exit code $($iexpress.ExitCode)" }
+if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'IExpress did not create the installer' }
+Get-Item $zip, $installer | Select-Object FullName, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB) } }

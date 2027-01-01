@@ -1,7 +1,8 @@
 # Changes
 
-## Unreleased
+## 0.1.1 (2027-01-01)
 
+- Whips now let the rider counter the rear wheel's nose-down kick while the rear tyre still has support, within the same take-off force limit. The landing search favors matching the slope unless the bars are steered away.
 - No invisible hand up to rider help 20 or so. Nothing from outside turns the bike in the air any more: it flies with the spin it left the lip with, and its wheels are gyroscopes. The rider can turn the bars, swing the bike out from under them with their hips and pull it back, open the gas for a nose that dives and let go of the brakes, with no more strength than a person has. On the ground they lean the bike by steering the other way first, and have their own weight, a foot and what the tyres hold to throw it off a lip with. More help than that still holds the bike up.
 - Tyres that hold what the dirt gives and no more: a rider who gets help used to have 40% more grip far over on the gas. Now the rear steps out there and speed costs grip, as it does for everyone else. The bike also leans a little further for the same corner, because a round tyre stands on its side.
 - A bike is thrown off a lip no harder than its two tyres can hold against, with the rider's own weight on top. It used to get up to twice that from nowhere, so a jump taken while still hanging over the wrong way comes down more crooked.

@@ -1766,6 +1766,33 @@ fn thrown_onto(past: impl Fn(f64) -> f64, help: f64, speed: f64, back: f64, lip:
     o
 }
 
+/// The pitch just before landing, and the most either wheel carries while both are touching down.
+fn whipped_landing(help: f64, speed: f64, grade: f64, hold: f64) -> (f64, f64) {
+    // Keep the landing grade past the bike's full flight distance, rather than flattening it before touchdown.
+    let past = |feet: f64| grade * feet.max(0.0);
+    let g = ground(|_, z| if z > LIP { 0.364 * (LIP + 34.0 - z).clamp(0.0, 34.0) } else { past(LIP - z) });
+    let mut b = helped(help);
+    rolling(&mut b, &g, speed);
+    b.at.z += LIP + 75.0 - b.at.z;
+    let (mut air, mut contact, mut both) = (0usize, 0usize, 0.0f64);
+    let mut pitch = None;
+    for _ in 0..(5.0 / STEP) as usize {
+        let steer = if air > 0 {
+            if air as f64 * STEP < hold { 1.0 } else { 0.0 }
+        } else if b.at.z < LIP + speed * 0.25 { 1.0 } else { 0.0 };
+        b.step(&g, &Solid::default(), &Controls { throttle: 0.7, steer, ..NONE });
+        if b.load[0] + b.load[1] == 0.0 && b.at.z < LIP + 3.0 {
+            air += 1;
+            pitch = Some((b.turn * DVec3::NEG_Z).y.asin().to_degrees());
+        } else if air > 40 && b.load[0] + b.load[1] > 0.0 {
+            contact += 1;
+            both = both.max(b.load[0].min(b.load[1]));
+            if both > 10.0 || contact >= 40 { break; }
+        }
+    }
+    (pitch.unwrap_or(f64::NAN), both)
+}
+
 #[test]
 fn a_lean_on_the_lip_throws_a_whip_flat() {
     // the simulator's own big whips leave the lip leaning 54 degrees, are still as far over half a second later with the nose far
@@ -1847,6 +1874,24 @@ fn a_stick_that_comes_too_late_for_a_whip_does_not_throw_it_down() {
                 assert!(most < 60.0, "{name} at {speed}: it goes {most:.0} degrees round");
                 let last = fly.last().unwrap();
                 assert!(last[1].abs() < 14.0 && last[2].abs() < 28.0, "{name} at {speed}: it lands leaning {:.0}, {:.0} sideways", last[1], last[2]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_whip_lands_on_both_wheels() {
+    // Whips land on both wheels down a continuous slope, with a short or long stick and rider help 15 or 20.
+    for help in [0.15, 0.2] {
+        for speed in [58.0, 66.0, 75.0] {
+            for grade in [-0.25, -0.36, -0.45] {
+                for hold in [0.25, 0.5, 0.75] {
+                    let (pitch, both) = whipped_landing(help, speed, grade, hold);
+                    let slope = grade.atan().to_degrees();
+                    assert!(both > 10.0, "help {help}, {speed} ft/s, {slope:.0} degrees: pitch {pitch:.1}, only {both:.1} lb on both wheels");
+                    // A rear-first landing is safe; the bike must not point more than twenty degrees below the slope.
+                    assert!(pitch >= slope - 20.0, "help {help}, {speed} ft/s, {slope:.0} degrees, stick {hold}: nose is {:.0} degrees", pitch);
+                }
             }
         }
     }

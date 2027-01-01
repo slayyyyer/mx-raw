@@ -264,9 +264,11 @@ impl Flight {
     }
 
     fn lands_best(&self, first: Option<f64>, calm: f64) -> (f64, f64) {
+        // the stick may cost some of the nose, but what they choose themselves may not
+        let nose = if first.is_some() { 0.5 } else { 1.3 };
         let bad = |b: f64| {
             let at = self.steered_from(self.spin, first.unwrap_or(b), b, true);
-            let e = DVec3::new(at[7].x, at[7].y, (at[7].z - self.slope) * 0.5);
+            let e = DVec3::new(at[7].x, at[7].y, (at[7].z - self.slope) * nose);
             e.length_squared() + at.iter().map(|a| (a.x.abs() - 1.6).max(0.0).powi(2) + (a.y.abs() - 1.5).max(0.0).powi(2)).sum::<f64>()
                 + calm * at.iter().map(|a| a.x * a.x + a.y * a.y).sum::<f64>() + (0.02 + 0.28 * smooth((self.left - 0.7) / 0.4)) * b * b
         };
@@ -292,10 +294,12 @@ impl Flight {
     }
 
     fn search(&self, spin: DVec3, from: DVec3, tries: usize) -> (DVec3, f64) {
+        // nobody throws one so far that it comes down on the front wheel
+        let nose = 0.7 + 0.5 * smooth(self.wish.abs() / 0.3);
         let misses = |s: DVec3| {
             let at = self.flies(s);
             let mut m = [0.0; 14];
-            (m[0], m[1], m[2]) = (at[7].x, at[7].y, (at[7].z - self.slope) * 0.7);
+            (m[0], m[1], m[2]) = (at[7].x, at[7].y, (at[7].z - self.slope) * nose);
             for i in 0..3 { m[3 + i] = (s - spin)[i] * 0.03; }
             for i in 0..7 { m[6 + i] = 0.5 * ((at[i].x.abs() - 1.5).max(0.0) + (at[i].y.abs() - 1.45).max(0.0) + (at[i].z.abs() - 1.0).max(0.0)); }
             // it is to go out as far as the stick asks
@@ -336,6 +340,7 @@ struct Aims {
     short: DVec3, // and what it is short of that in the air
     swings: DVec3, // how far the rider turns against it on the way out
     bars: f64,   // where the bars bring it down best
+    held: f64,   // foot-pounds they hold the nose up with against the rear wheel, which still climbs the lip
     dips: f64,   // how much too low its nose will be then
 }
 
@@ -376,6 +381,7 @@ pub struct Bike {
 
 const FURTHEST: f64 = 0.95; // radians of lean
 const THROWN: f64 = 3.6; // foot-pounds for each pound on the tyres, at most, that a rider throws the bike off a lip with, besides their own weight: all that tyres hold against
+const KICKS: f64 = 15.0; // how soon they hold against the rear wheel kicking the nose down off the lip, by the second
 const SWEEPS: (f64, f64) = (0.8, 1.5); // radians the rear goes out with the stick held over, for each second in the air, and at most
 // how hard the rider's own body is to turn, about the bike's axes. They hang on to the bars two feet above the middle of the bike
 // and with the hips behind it, so 175 pounds of them against 240 of bike count for more than somebody turning on the spot
@@ -1176,7 +1182,15 @@ impl Bike {
             let goes = -(self.spin.z + a.spin.z) * lean.signum();
             if goes > most { a.spin.z += (goes - most) * lean.signum(); }
         }
+        let most = self.throws();
+        a.held = if flies || self.load[0] > 0.0 { 0.0 } else { ((a.held + a.spin.x * a.heavy.x / 0.02 * KICKS * STEP) * sure).clamp(-most, most) };
         self.aims = a;
+    }
+
+    /// Foot-pounds a rider can throw the bike off a lip with: what the tyres hold against and their own weight.
+    fn throws(&self) -> f64 {
+        let on = self.load[0] + self.load[1];
+        THROWN * on + WEIGHT.0 * (on / ALL).min(1.0)
     }
 
     fn feels(&mut self, g: &Ground) {
@@ -1271,8 +1285,7 @@ impl Bike {
         let sets = (help * 5.0).min(1.0) * stands * (1.0 - smooth(want.abs() / 0.15)) * smooth(self.spin.z.abs() - 0.8) * smooth((0.9 - lean.abs()) / 0.4);
         // the rider throws the bike off a lip with what the tyres hold against, and lets it go its way meanwhile
         let throw = smooth((self.aims.sure - 0.3) / 0.7) * (help * 8.0).min(1.0);
-        let on = self.load[0] + self.load[1];
-        let push = (self.aims.spin * self.aims.heavy / 0.02).clamp_length_max(THROWN * on + WEIGHT.0 * (on / ALL).min(1.0)) * throw;
+        let push = (self.aims.spin * self.aims.heavy / 0.02 + DVec3::X * self.aims.held).clamp_length_max(self.throws()) * throw;
         let keeps = 1.0 - throw;
         let asks = Help {
             roll: (keeps * stands * (tilt * 2200.0 * (to - lean).clamp(-0.7, 0.7) - catch * 10000.0 * past.clamp(-0.6, 0.6)), keeps * (tilt * 250.0 + sets * SETTLES + if past != 0.0 { catch * 800.0 } else { 0.0 })),
