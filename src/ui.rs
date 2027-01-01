@@ -10,13 +10,13 @@ use glam::DVec2;
 use crate::bind::Binding;
 use crate::config::{Config, Kind, Page, KEYS};
 
-pub const NIGHT: Color32 = Color32::from_rgb(17, 8, 13);
-const NIGHT_2: Color32 = Color32::from_rgb(38, 24, 32);
+pub const NIGHT: Color32 = Color32::from_rgb(17, 17, 19);
+const NIGHT_2: Color32 = Color32::from_rgb(38, 36, 38);
 const INK: Color32 = Color32::from_rgb(249, 243, 246);
 const INK_2: Color32 = Color32::from_rgb(215, 206, 211);
-const PINK: Color32 = Color32::from_rgb(255, 71, 171);
-const PINK_2: Color32 = Color32::from_rgb(255, 121, 191);
-const ON_PINK: Color32 = Color32::from_rgb(30, 5, 18);
+const RED: Color32 = Color32::from_rgb(237, 28, 46);
+const RED_2: Color32 = Color32::from_rgb(255, 95, 104);
+const ON_RED: Color32 = Color32::from_rgb(25, 6, 7);
 const SAND: Color32 = Color32::from_rgb(189, 158, 126);
 const RADIUS: f32 = 6.0;
 const EDGE: f32 = 24.0;
@@ -25,7 +25,7 @@ const WIDE: f32 = 860.0; // and the most a page takes
 const ROW: f32 = 42.0; // a row of a list
 const BAR: f32 = 14.0; // room for a scroll bar beside it
 
-/// The icon, a jump: pink, `n` pixels a side, with four channels.
+/// The icon, a jump in racing red, `n` pixels a side, with four channels.
 pub fn icon(n: u32) -> Vec<u8> {
     let top = |x: f32| {
         let ease = |q: f32| { let q = q.clamp(0.0, 1.0); q * q * (3.0 - 2.0 * q) };
@@ -34,7 +34,7 @@ pub fn icon(n: u32) -> Vec<u8> {
     (0..n * n).flat_map(|k| {
         let (x, y) = (((k % n) as f32 + 0.5) * 32.0 / n as f32, ((k / n) as f32 + 0.5) * 32.0 / n as f32);
         let solid = if (1.0..31.0).contains(&x) && y < 25.0 { (y - top(x) + 0.5).clamp(0.0, 1.0) } else { 0.0 };
-        [255, 79, 166, (solid * 255.0) as u8]
+        [237, 28, 46, (solid * 255.0) as u8]
     }).collect()
 }
 
@@ -50,8 +50,8 @@ pub fn dress(ctx: &Context) {
     ctx.set_fonts(f);
     let mut v = egui::Visuals::dark();
     v.override_text_color = Some(INK);
-    (v.selection.bg_fill, v.selection.stroke.color) = (PINK.gamma_multiply(0.45), INK);
-    v.text_cursor.stroke.color = PINK;
+    (v.selection.bg_fill, v.selection.stroke.color) = (RED.gamma_multiply(0.45), INK);
+    v.text_cursor.stroke.color = RED;
     ctx.set_visuals(v);
 }
 
@@ -165,8 +165,8 @@ fn press(ui: &Ui, id: Id, r: Rect, by: Sense) -> (Response, bool) {
 fn button(ui: &Ui, id: Id, r: Rect, text: &str, on: bool, by: Sense) -> bool {
     let (got, hit) = press(ui, id, r, by);
     let (back, ink) = match (on, got.hovered()) {
-        (true, true) => (PINK_2, ON_PINK),
-        (true, false) | (false, true) => (PINK, ON_PINK),
+        (true, true) => (RED_2, ON_RED),
+        (true, false) | (false, true) => (RED, ON_RED),
         _ => (NIGHT_2, INK),
     };
     let r = if got.is_pointer_button_down_on() { r.translate(vec2(0.0, 1.0)) } else { r };
@@ -207,7 +207,7 @@ fn slider(ui: &Ui, id: Id, r: Rect, v: f64, (low, high, step): (f64, f64, f64)) 
     let knob = pos2(line.left() + ((v - low) / (high - low)).clamp(0.0, 1.0) as f32 * line.width(), line.center().y);
     p.rect_filled(line, 3.0, NIGHT_2);
     p.rect_filled(Rect::from_min_max(line.min, pos2(knob.x, line.bottom())), 3.0, SAND);
-    p.circle_filled(knob, 8.0, if got.hovered() || got.dragged() { PINK_2 } else { PINK });
+    p.circle_filled(knob, 8.0, if got.hovered() || got.dragged() { RED_2 } else { RED });
     to.map(|t| near(t, (low, high, step)))
 }
 
@@ -287,13 +287,13 @@ fn entry(ui: &Ui, id: Id, r: Rect, text: &str, aside: &str, first: bool) -> (boo
     let (got, hit) = press(ui, id, r, Sense::click());
     let on = got.hovered() || got.has_focus();
     let p = ui.painter();
-    p.rect_filled(r, RADIUS, if on { PINK } else { NIGHT_2.gamma_multiply(0.6) });
+    p.rect_filled(r, RADIUS, if on { RED } else { NIGHT_2.gamma_multiply(0.6) });
     if first && !on {
-        p.rect_stroke(r, RADIUS, Stroke::new(1.5_f32, PINK), StrokeKind::Inside);
+        p.rect_stroke(r, RADIUS, Stroke::new(1.5_f32, RED), StrokeKind::Inside);
     }
-    let aside = p.text(r.right_center() - vec2(14.0, 0.0), Align2::RIGHT_CENTER, aside, font("regular", 14.0), if on { ON_PINK } else { INK_2 });
+    let aside = p.text(r.right_center() - vec2(14.0, 0.0), Align2::RIGHT_CENTER, aside, font("regular", 14.0), if on { ON_RED } else { INK_2 });
     let room = p.clip_rect().intersect(Rect::from_min_max(r.min, pos2(aside.left() - 12.0, r.bottom())));
-    p.with_clip_rect(room).text(r.left_center() + vec2(14.0, 0.0), Align2::LEFT_CENTER, text, font("bold", 15.0), if on { ON_PINK } else { INK });
+    p.with_clip_rect(room).text(r.left_center() + vec2(14.0, 0.0), Align2::LEFT_CENTER, text, font("bold", 15.0), if on { ON_RED } else { INK });
     (hit, got.has_focus())
 }
 
@@ -453,7 +453,7 @@ fn settings(ui: &mut Ui, page: Page, m: &mut Menu, c: &mut Config, k: &Known, as
                         }
                     } else {
                         let got = ui.interact(value, at, MOUSE).on_hover_cursor(CursorIcon::Text);
-                        ui.painter().text(value.right_center() - vec2(10.0, 0.0), Align2::RIGHT_CENTER, short(v), font("bold", 15.0), if got.hovered() { PINK_2 } else { INK });
+                        ui.painter().text(value.right_center() - vec2(10.0, 0.0), Align2::RIGHT_CENTER, short(v), font("bold", 15.0), if got.hovered() { RED_2 } else { INK });
                         if got.clicked() || keys.1 {
                             m.typing = Some((name, String::new()));
                             got.request_focus();
@@ -478,8 +478,8 @@ fn settings(ui: &mut Ui, page: Page, m: &mut Menu, c: &mut Config, k: &Known, as
                     let gone = k.missing.iter().any(|m| !was.is_empty() && m.contains(was.as_str()) && m.contains("stock look"));
                     let text = match was.as_str() { "" => "Stock".into(), _ if gone => format!("{was} (stock look)"), _ => was.clone() };
                     let (got, hit) = press(ui, id, r, MOUSE);
-                    ui.painter().rect_filled(r, RADIUS, if got.hovered() { PINK } else { NIGHT_2 });
-                    ui.painter().with_clip_rect(ui.clip_rect().intersect(r.shrink(8.0).expand2(vec2(0.0, 8.0)))).text(r.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, text, font("bold", 14.0), if got.hovered() { ON_PINK } else { INK });
+                    ui.painter().rect_filled(r, RADIUS, if got.hovered() { RED } else { NIGHT_2 });
+                    ui.painter().with_clip_rect(ui.clip_rect().intersect(r.shrink(8.0).expand2(vec2(0.0, 8.0)))).text(r.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, text, font("bold", 14.0), if got.hovered() { ON_RED } else { INK });
                     if hit || keys.1 {
                         (m.pick, m.seen) = (Some(name), false);
                         m.search.clear();
@@ -543,7 +543,9 @@ pub fn menu(ctx: &Context, m: &mut Menu, c: &mut Config, k: &Known) -> Vec<Ask> 
     CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
         let mut y = all.top() + 22.0;
         let p = ui.painter();
-        p.text(pos2(all.left() + EDGE, y), Align2::LEFT_TOP, "MX Raw", font("wide", 25.0), INK);
+        let mx = p.text(pos2(all.left() + EDGE, y), Align2::LEFT_TOP, "M", font("wide", 25.0), INK);
+        let x = p.text(pos2(mx.right(), y), Align2::LEFT_TOP, "X", font("wide", 25.0), RED);
+        p.text(pos2(x.right(), y), Align2::LEFT_TOP, " RAW", font("wide", 25.0), RED);
         y += 50.0;
         let side = |y: f32, high: f32| Rect::from_min_size(pos2(all.left() + EDGE, y), vec2(SIDE - EDGE, high));
         if k.riding.is_some() {
@@ -562,8 +564,9 @@ pub fn menu(ctx: &Context, m: &mut Menu, c: &mut Config, k: &Known) -> Vec<Ask> 
             let on = m.leaf == leaf;
             if on {
                 ui.painter().rect_filled(r, RADIUS, NIGHT_2);
+                ui.painter().rect_filled(Rect::from_min_size(r.left_top(), vec2(3.0, r.height())), 1.5, RED);
             }
-            ui.painter().text(r.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, text, font("bold", 15.0), if on { PINK } else if got.hovered() { PINK_2 } else { INK });
+            ui.painter().text(r.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, text, font("bold", 15.0), if on { RED } else if got.hovered() { RED_2 } else { INK });
             if hit && !on || hit && m.pick.is_some() {
                 (m.leaf, m.pick, m.typing, m.seen) = (leaf, None, None, false);
                 m.search.clear();
@@ -580,7 +583,7 @@ pub fn menu(ctx: &Context, m: &mut Menu, c: &mut Config, k: &Known) -> Vec<Ask> 
         let main = Rect::from_min_max(pos2(left, all.top() + 24.0), pos2((left + WIDE).min(all.right() - EDGE), all.bottom() - 12.0));
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(main), |ui| {
             if !m.note.is_empty() {
-                let r = ui.painter().text(ui.cursor().min, Align2::LEFT_TOP, &m.note, font("regular", 15.0), PINK_2);
+                let r = ui.painter().text(ui.cursor().min, Align2::LEFT_TOP, &m.note, font("regular", 15.0), RED_2);
                 ui.add_space(r.height() + 12.0);
             }
             match (m.pick, m.leaf) {
@@ -669,7 +672,7 @@ pub fn hud(ctx: &Context, h: &Hud) {
     let strip = Rect::from_min_size(pos2(all.right() - 190.0, all.bottom() - 12.0), vec2(190.0, 12.0));
     let q = (h.rpm / h.limit.max(1.0)).clamp(0.0, 1.0) as f32;
     p.rect_filled(strip.expand(2.0), 4.0, NIGHT.gamma_multiply(0.6));
-    p.rect_filled(Rect::from_min_size(strip.min, vec2(strip.width() * q, strip.height())), 3.0, if q > 0.93 { PINK } else { SAND });
+    p.rect_filled(Rect::from_min_size(strip.min, vec2(strip.width() * q, strip.height())), 3.0, if q > 0.93 { RED } else { SAND });
     let gear = h.gear.to_string();
     say(pos2(strip.right(), strip.top() - 4.0), Align2::RIGHT_BOTTOM, &gear, font("wide", 42.0), INK);
     if let Some(v) = h.mph {
@@ -681,7 +684,7 @@ pub fn hud(ctx: &Context, h: &Hud) {
         p.rect_filled(r, RADIUS, NIGHT.gamma_multiply(0.5));
         p.vline(r.center().x, r.y_range().shrink(6.0), Stroke::new(1.0_f32, INK_2.gamma_multiply(0.5)));
         let at = pos2(r.center().x + bars.clamp(-1.0, 1.0) as f32 * 45.0, r.top() + 8.0 + back.clamp(0.0, 1.0) as f32 * 32.0);
-        p.circle(at, 6.0, PINK, Stroke::new(2.0_f32, INK));
+        p.circle(at, 6.0, RED, Stroke::new(2.0_f32, INK));
     }
 
     if let Some(m) = h.map.as_ref().filter(|m| m.scale > 0.0 && m.line.len() > 1) {
@@ -697,7 +700,7 @@ pub fn hud(ctx: &Context, h: &Hud) {
         if let Some(o) = m.other {
             p.circle(to(o), 4.5, SAND, Stroke::new(1.5_f32, NIGHT));
         }
-        p.circle(to(m.you), 5.5, PINK, Stroke::new(2.0_f32, INK));
+        p.circle(to(m.you), 5.5, RED, Stroke::new(2.0_f32, INK));
     }
 
     if !h.said.0.is_empty() {
@@ -705,7 +708,7 @@ pub fn hud(ctx: &Context, h: &Hud) {
         fade(&p, Rect::from_min_max(pos2(all.left() - EDGE, all.top() - EDGE), pos2(all.right() + EDGE, mid.y + 120.0)), NIGHT.gamma_multiply(0.45), NIGHT.gamma_multiply(0.0));
         let r = say(mid, Align2::CENTER_TOP, h.said.0, font("wide", 40.0), INK);
         if !h.said.1.is_empty() {
-            say(pos2(mid.x, r.bottom() + 4.0), Align2::CENTER_TOP, h.said.1, font("bold", 20.0), PINK_2);
+            say(pos2(mid.x, r.bottom() + 4.0), Align2::CENTER_TOP, h.said.1, font("bold", 20.0), RED_2);
         }
     }
     if !h.note.is_empty() {
