@@ -3,7 +3,7 @@
 //! later, as a typical miss (half of all moments are nearer). Last come bars and lean with nothing but the stick held in
 //! one place. Laps ridden on ground that has changed since are left out.
 //!
-//! `compare [bike=crf450(2018)] [days=60] [every=4] [take=3000] [lap=TRACK,...] [riders=all] [fit=off|local] [air=whip] [front=rolling] [drag=0.0] [KEY=VALUE ...]`,
+//! `compare [bike=crf450(2018)] [days=60] [every=4] [take=3000] [lap=TRACK,...] [demo=PATH] [riders=all] [fit=off|local] [air=whip] [front=rolling] [drag=0.0] [KEY=VALUE ...]`,
 //! with the simulator's config; any other KEY is a setting. `riders=all` takes other riders' laps too. `fit=off` reports
 //! fully airborne windows when the saved lap's ground no longer matches the installed track. `fit=local` keeps only
 //! windows whose contact points are within 0.15 ft. `air=whip` narrows the airborne comparison to windows with at least
@@ -179,7 +179,7 @@ fn main() {
     let (own, game) = files::installed().expect("the simulator is not on this computer");
     let f = files::Files::open(&own, &game);
     let mut c = Config::parse(&std::fs::read(own.join("config")).expect("it has no config yet"));
-    args.iter().filter_map(|a| a.split_once('=')).filter(|(k, _)| !["bike", "days", "every", "take", "lap", "riders", "fit", "air", "front", "drag"].contains(k)).for_each(|(k, v)| { c.set(k, v); });
+    args.iter().filter_map(|a| a.split_once('=')).filter(|(k, _)| !["bike", "days", "every", "take", "lap", "demo", "riders", "fit", "air", "front", "drag"].contains(k)).for_each(|(k, v)| { c.set(k, v); });
     // feet and hands do what the recording says
     let mut set = Setup { auto_foot: false, sticky_foot: false, no_endo: false, sprockets: (0.0, 0.0), ..Setup::of(&c) };
     if let Some(drag) = get("drag").and_then(|v| v.parse::<f64>().ok()) { set.air_drag = drag.clamp(0.0, 0.03); }

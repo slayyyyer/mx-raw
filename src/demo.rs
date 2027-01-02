@@ -123,6 +123,69 @@ impl State {
 }
 
 impl Demo {
+    /// Reads the newer race format, returning one ordinary lap demo per rider.
+    pub fn read_riders(data: &[u8]) -> Option<Vec<Demo>> {
+        fn line<'a>(data: &'a [u8], at: &mut usize) -> Option<&'a str> {
+            let rest = data.get(*at..)?;
+            let end = rest.iter().position(|&b| b == b'\n')?;
+            let raw = &rest[..end];
+            *at += end + 1;
+            std::str::from_utf8(raw.strip_suffix(b"\r").unwrap_or(raw)).ok()
+        }
+
+        let mut at = 0;
+        let mut header = line(data, &mut at)?.split_whitespace();
+        if header.next()? != "MX06" { return None }
+        let count = header.next()?.parse::<usize>().ok()?;
+        if count == 0 || count > 255 { return None }
+        for _ in 0..3 { header.next()?.parse::<u32>().ok()?; }
+        let track = line(data, &mut at)?.to_string();
+        let mut riders = Vec::with_capacity(count);
+        for _ in 0..count {
+            let (bike, number, name) = (line(data, &mut at)?.to_string(), line(data, &mut at)?.to_string(), line(data, &mut at)?.to_string());
+            line(data, &mut at)?; // blank line after each rider
+            riders.push((bike, number, name));
+        }
+
+        const STATE_SIZE: usize = SIZE + 1; // rider slot, then one ordinary record
+        let mut records = vec![Vec::<(u32, Record)>::new(); count];
+        let mut prev_size = 0u32;
+        while at + 9 <= data.len() {
+            let size = u32::from_le_bytes(data[at..at + 4].try_into().ok()?) ^ prev_size;
+            let end = at.checked_add(9)?.checked_add(size as usize)?;
+            if end > data.len() { break }
+            let kind = data[at + 8];
+            let payload = &data[at + 9..end];
+            if kind == 1 {
+                for state in payload.chunks_exact(STATE_SIZE) {
+                    let slot = state[0] as usize;
+                    if slot < count {
+                        let record = Record(state[1..].try_into().ok()?);
+                        records[slot].push((record.tick(), record));
+                    }
+                }
+                if payload.len() % STATE_SIZE != 0 { return None }
+            }
+            prev_size = size;
+            at = end;
+        }
+
+        let mut demos = Vec::new();
+        for ((skin, number, name), mut states) in riders.into_iter().zip(records) {
+            if states.is_empty() { continue }
+            states.sort_by_key(|(tick, _)| *tick);
+            states.dedup_by_key(|(tick, _)| *tick);
+            let mut parts = skin.split('|');
+            let bike = parts.next()?.trim();
+            let worn: [String; 4] = std::array::from_fn(|_| parts.next().unwrap_or("").trim().to_string());
+            let records = states.into_iter().map(|(_, record)| record).collect();
+            let mut demo = Demo::new(bike, records);
+            demo.sign(&track, &worn, number.parse().unwrap_or_default(), &name);
+            demos.push(demo);
+        }
+        (!demos.is_empty()).then_some(demos)
+    }
+
     pub fn read(data: &[u8]) -> Option<Demo> {
         if !data.starts_with(b"MX0") {
             return None;
@@ -207,6 +270,12 @@ impl Demo {
     pub fn bike(&self) -> &str {
         let line = self.head.split(|&b| b == b'\n').nth(2).unwrap_or_default();
         std::str::from_utf8(line).unwrap_or("").split('|').next().unwrap_or("").trim()
+    }
+
+    /// The track it was ridden on.
+    pub fn track(&self) -> &str {
+        let line = self.head.split(|&b| b == b'\n').nth(1).unwrap_or_default();
+        std::str::from_utf8(line).unwrap_or("").trim()
     }
 
     /// Where it was at a time from its own start, if it was still going.

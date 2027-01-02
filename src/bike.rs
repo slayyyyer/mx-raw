@@ -98,7 +98,7 @@ pub struct Boot {
 
 impl Default for Body {
     fn default() -> Body {
-        Body { offset: OFFSET, chain: -0.2, caliper: 0.5, firm: 1.6e6, thud: (100.0, 0.2), creep: 0.1, keeps: 0.0002, haul: 0.5, last: 1.0, lift: [0.0; 2], rise: -0.15, boot: Boot { out: 1.3, ahead: 0.25, slant: 0.15, rate: 2.05, fast: 0.51, give: 0.1, most: 330.0, walk: [3.0, 8.0], steers: 4.3, bars: [0.265, 0.565], fades: [7.0, 15.0], left: 0.45 } }
+        Body { offset: OFFSET, chain: -0.2, caliper: 0.5, firm: 1.6e6, thud: (100.0, 0.2), creep: 0.1, keeps: 0.0002, haul: 0.5, last: 1.0, lift: [0.0; 2], rise: -0.15, boot: Boot { out: 1.3, ahead: 0.25, slant: 0.15, rate: 2.05, fast: 0.46, give: 0.1, most: 330.0, walk: [3.0, 8.0], steers: 4.3, bars: [0.265, 0.565], fades: [7.0, 15.0], left: 0.45 } }
     }
 }
 

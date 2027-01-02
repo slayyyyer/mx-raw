@@ -89,6 +89,18 @@ impl Lap {
 
 /// The laps asked for with `bike=`, `days=`, `lap=TRACK,...` and `riders=all`; without the last, only those of the rider at this computer.
 pub fn laps(f: &Files, own: &std::path::Path, get: &dyn Fn(&str) -> Option<String>, set: &Setup) -> Vec<Lap> {
+    if let Some(path) = get("demo") {
+        let Ok(data) = std::fs::read(&path) else { eprintln!("Could not read demo: {path}"); return Vec::new() };
+        let Some(demos) = Demo::read_riders(&data).or_else(|| Demo::read(&data).map(|demo| vec![demo])) else { eprintln!("Not a readable MX Simulator demo: {path}"); return Vec::new() };
+        let fit = !matches!(get("fit").as_deref(), Some("off" | "local"));
+        let count = demos.len();
+        let laps: Vec<Lap> = demos.into_iter().filter(|demo| get("bike").is_none_or(|bike| bike == demo.bike())).filter_map(|demo| {
+            let track = demo.track().to_string();
+            Lap::new(f, &track, demo, Duration::ZERO)
+        }).filter(|lap| !fit || lap.fits(set)).collect();
+        eprintln!("Loaded {} of {count} rider streams from {path}.", laps.len());
+        return laps;
+    }
     // the names they have ridden under
     let names: Vec<String> = std::fs::read_dir(own.join("setups")).into_iter().flatten().flatten().map(|e| e.path()).chain([own.join("config")]).filter_map(|p| Some(Config::parse(&std::fs::read(p).ok()?).text("name").trim().to_string())).collect();
     let (bike, all) = (get("bike").unwrap_or("crf450(2018)".into()), get("riders").as_deref() == Some("all"));

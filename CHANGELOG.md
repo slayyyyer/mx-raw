@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.0 (2027-01-02)
+
+- Slow foot-plant corrections slightly, so a rider's leg does not push the bike upright as quickly in slow, foot-out turns.
+- Read multi-rider MX Simulator race demos in the comparison tool, making recorded Supercross laps usable for replay-based physics checks.
+
 ## 0.1.1 (2027-01-01)
 
 - Whips now let the rider counter the rear wheel's nose-down kick while the rear tyre still has support, within the same take-off force limit. The landing search favors matching the slope unless the bars are steered away.
