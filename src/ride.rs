@@ -9,6 +9,7 @@ use crate::dirt::{Ground, Push};
 use crate::fall::Fall;
 use crate::gates::{costs, Gates, Lap, Laps};
 use crate::ghost::Ghost;
+use crate::jm::Ball;
 use crate::pose::{Limbs, Pose};
 use crate::props::Props;
 use crate::setup::Setup;
@@ -54,6 +55,7 @@ pub struct Ride {
     pub limbs: Limbs,
     pub fall: Option<Fall>,
     pub ghost: Option<Ghost>,
+    pub collide_rival: bool, // race contact with the recorded rider
     pub spray: Spray,
     pub dug: Vec<Area>, // where the ground has changed, until someone takes them
     pub news: Vec<News>,
@@ -92,7 +94,7 @@ impl Ride {
         let bike = Bike::new(c.text("bike"), Setup::of(c));
         let mut r = Ride {
             ground: Ground::new(t.h.clone(), t.n, t.scale, t.cells.clone(), t.kinds.clone()), was: bike.state(), bike, laps: Laps::new(&t.gates), gates: t.gates.clone(),
-            time: 0.0, gate: 0.0, wait: 0.0, limbs: Limbs::default(), fall: None, ghost: None, spray: Spray::default(), dug: vec![], news: vec![], made: None, crash: None, whole: None, recorder: Recorder::default(),
+            time: 0.0, gate: 0.0, wait: 0.0, limbs: Limbs::default(), fall: None, ghost: None, collide_rival: false, spray: Spray::default(), dug: vec![], news: vec![], made: None, crash: None, whole: None, recorder: Recorder::default(),
             density: 1.0, name: String::new(), line: t.lap.clone().unwrap_or_default(), free: Solid::new(free), held: Solid::new(held), lowest: t.lowest, world: t.world,
             tape: vec![], ticks: 0, places: [DVec3::ZERO; 13], lying: 0.0, down: 0.0, on: None, way: 0.0, rode: None, stuck: 0.0, dice: Dice::default(),
         };
@@ -117,6 +119,17 @@ impl Ride {
     /// Rides against a recorded lap, if it is one.
     pub fn chase(&mut self, lap: Option<Demo>) {
         self.ghost = lap.and_then(|l| Ghost::new(l, &self.ground, &self.gates, self.lowest, self.world));
+    }
+
+    fn rival_balls(s: State) -> Vec<Ball> {
+        let point = |at: DVec3| s.at + s.turn * at;
+        let ball = |at, radius| Ball { at, radius, friction: 0.6, spring: 9000.0, damping: 900.0 };
+        vec![
+            ball(point(DVec3::new(0.0, 0.35, 0.2)), 1.0),
+            ball(s.at + s.rider + s.turn * DVec3::Y * 1.15, 0.75),
+            ball(point(DVec3::new(0.0, -0.9, -2.55)), 0.85),
+            ball(point(DVec3::new(0.0, -0.2, 2.25)), 0.8),
+        ]
     }
 
     /// Back to the starting gate, which stands up again.
@@ -239,6 +252,11 @@ impl Ride {
             self.recorder.step(&self.bike, c);
             if self.recorder.due() { self.whole = Some(self.recorder.whole(&self.name)); }
         }
+        let rival = if self.collide_rival {
+            self.laps.since.and_then(|since| self.ghost.as_ref()?.at((self.time - since).max(0.0))).map(Self::rival_balls).unwrap_or_default()
+        } else { vec![] };
+        self.free.dynamic(rival.clone());
+        self.held.dynamic(rival);
         self.bike.step(&self.ground, if self.gate > STANDS * 0.4 { &self.held } else { &self.free }, c);
         if let Some(f) = &mut self.fall {
             f.step(&self.ground, &self.free);

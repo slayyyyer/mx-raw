@@ -153,7 +153,7 @@ impl Play {
         let speed = self.ride.ghost.as_ref()?.speed(self.lap_time()?);
         let near = c.num("ghost_fade_distance").max(0.0);
         let far = (s.at - self.ride.bike.at).length();
-        let solid = GHOST * if near > 0.0 { (far / near).min(1.0) } else { 1.0 };
+        let solid = GHOST * if self.ride.collide_rival || near <= 0.0 { 1.0 } else { (far / near).min(1.0) };
         let pose = Pose::of(&s, &self.other, speed, &|x, z| self.ride.ground.height(x, z));
         Some((s, pose, solid))
     }

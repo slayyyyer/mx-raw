@@ -405,6 +405,7 @@ impl MxRaw {
         scene.play.ride.start();
         scene.play.ride.laps.since = Some(0.0);
         scene.play.completed.clear();
+        scene.play.ride.collide_rival = false;
         self.challenge = Some(ChallengeRun { kind, track, target: scene.play.beat, laps: vec![], falls: 0, result: None });
         self.race = None;
         self.show_menu(false);
@@ -424,6 +425,7 @@ impl MxRaw {
         scene.play.ride.start();
         scene.play.ride.laps.since = Some(0.0);
         scene.play.completed.clear();
+        scene.play.ride.collide_rival = true;
         self.race = Some(RaceRun { laps: vec![], target, result: None });
         self.challenge = None;
         self.show_menu(false);
@@ -438,6 +440,7 @@ impl MxRaw {
             scene.play.ride.start();
             scene.play.ride.laps.since = Some(0.0);
             scene.play.completed.clear();
+            scene.play.ride.collide_rival = self.race.is_some();
         }
     }
 
@@ -748,6 +751,7 @@ impl MxRaw {
                 p.completed.clear();
                 if let Some(run) = &mut self.challenge { run.laps.clear(); run.falls = 0; run.result = None; }
                 if let Some(run) = &mut self.race { run.laps.clear(); run.result = None; }
+                p.ride.collide_rival = self.race.is_some();
             }
         }
         // pictures are taken at the same places however long they take
@@ -755,10 +759,10 @@ impl MxRaw {
         let completed = std::mem::take(&mut p.completed);
         let fell_now = p.ride.crash.is_some();
         if let Some(run) = &mut self.challenge {
-            if run.observe(completed.iter().copied(), fell_now, self.home.as_ref()) { p.still = true; }
+            if run.observe(completed.iter().copied(), fell_now, self.home.as_ref()) { p.still = true; p.ride.collide_rival = false; }
         }
         if let Some(run) = &mut self.race {
-            if run.observe(completed.iter().copied()) { p.still = true; }
+            if run.observe(completed.iter().copied()) { p.still = true; p.ride.collide_rival = false; }
         }
         if ghost { auto::lead(&mut p.ride, 0.7); }
         let (fell, whole, track) = (p.ride.crash.take(), p.ride.whole.take(), s.track.name.clone());
@@ -884,7 +888,7 @@ impl MxRaw {
             Ask::StopEvent => {
                 self.challenge = None;
                 self.race = None;
-                if let Some(scene) = &mut self.scene { scene.play.still = true; }
+                if let Some(scene) = &mut self.scene { scene.play.still = true; scene.play.ride.collide_rival = false; }
             }
             Ask::GoOn => self.show_menu(false),
             Ask::Start => {

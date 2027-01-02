@@ -61,7 +61,7 @@ The game's own folder is `Saved Games\MX Raw`; set `MX_RAW_HOME` to have it else
 - `crashes\`: the last eight seconds before each of your last 60 falls, plus `last.ride`, the last five minutes of riding. The Replay Lab plays either one back, with a scrubber, camera toggle and control readout. This format is the game's own.
 - `challenges\`: best clean lap, best lap-beating attempt and best three-lap consistency result, kept per track.
 
-The Challenges page has a clean lap, a beat-the-lap run and a three-lap consistency goal. The Race page starts a three-lap gate race against the track's saved fastest-lap ghost. Race and challenge times begin when the gate drops.
+The Challenges page has a clean lap, a beat-the-lap run and a three-lap consistency goal. The Race page starts a three-lap gate race against the track's saved fastest-lap ghost. Bike contact affects your bike during the race; the recorded rival stays on its saved line. Race and challenge times begin when the gate drops.
 
 ## Settings
 

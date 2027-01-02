@@ -156,6 +156,7 @@ pub struct Print {
 pub struct Solid {
     balls: Vec<Ball>,
     cells: HashMap<(i32, i32), Vec<u32>>,
+    dynamic: Vec<Ball>,
 }
 
 const CELL: f64 = 8.0;
@@ -170,13 +171,19 @@ impl Solid {
                 (of(b.at.x - reach)..=of(b.at.x + reach)).for_each(|j| cells.entry((i, j)).or_default().push(k as u32));
             }
         }
-        Solid { balls, cells }
+        Solid { balls, cells, dynamic: vec![] }
+    }
+
+    /// Replaces moving contacts without rebuilding the track's spatial index.
+    pub fn dynamic(&mut self, balls: Vec<Ball>) {
+        self.dynamic = balls;
     }
 
     /// Those that may touch something up to a foot and a half from a place.
-    pub fn near(&self, at: DVec3) -> impl Iterator<Item = &Ball> {
+    pub fn near(&self, at: DVec3) -> impl Iterator<Item = &Ball> + '_ {
         let key = ((at.z / CELL).floor() as i32, (at.x / CELL).floor() as i32);
         self.cells.get(&key).into_iter().flatten().map(|&k| &self.balls[k as usize]).filter(move |b| b.at.distance_squared(at) < (b.radius + 1.5).powi(2))
+            .chain(self.dynamic.iter().filter(move |b| b.at.distance_squared(at) < (b.radius + 1.5).powi(2)))
     }
 }
 
