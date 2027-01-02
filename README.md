@@ -198,6 +198,8 @@ godot --path game -- BakerHills auto bench=10
 
 `auto` rides by itself (`pace=60` at that many feet a second instead of 32), `bench=SECONDS` times it (with `try=graphics:Low;graphics:High,shadows:Off` one lot of settings after another), `check=SECONDS` prints where a ride at a fixed pace ends, `off=shadow,ssao,msaa,glow,grain,marks,props,soil,grass,round,dust,mud` leaves parts out, `eyes` is the rider's view, `ghost` keeps the lap to beat a little ahead, `page=NAME` opens a page of the menu, `shots=FOLDER at=1.5,6` saves pictures, and with `again=FILE,SECONDS` they are of a recorded ride from that second on. With `bench`, `check` or `shots` nothing is kept. `cargo run --release -p mx-raw-godot --example native -- BakerHills 60` is the same ride as `check=60` without Godot.
 
+For Codex debugging tools that call these checks and inspect saved rides, see [the local debug MCP](devtools/mcp-debug/README.md).
+
 The game began as the track viewer of [mx-track-builder](https://github.com/slayyyyer/mx-track-builder).
 
 ## Licence
