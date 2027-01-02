@@ -260,7 +260,7 @@ impl Flight {
         let (best, _) = self.lands_best(None, calm);
         if rather == 0.0 { return best; }
         let (_, off) = self.lands_best(Some(rather), 0.0);
-        best + (rather - best) * (1.0 - smooth((off.sqrt() - 0.3) / 0.1))
+        best + (rather - best) * (1.0 - smooth((off.sqrt() - 0.5) / 0.2))
     }
 
     fn lands_best(&self, first: Option<f64>, calm: f64) -> (f64, f64) {
@@ -387,7 +387,7 @@ const SWEEPS: (f64, f64) = (0.8, 1.5); // radians the rear goes out with the sti
 // and with the hips behind it, so 175 pounds of them against 240 of bike count for more than somebody turning on the spot
 const OWN: DVec3 = DVec3::new(12.0, 5.0, 6.0);
 const STRONG: DVec3 = DVec3::new(250.0, 150.0, 200.0); // foot-pounds they turn it with at most: some 80 pounds on the bars
-const HOME: f64 = 0.6; // seconds before it lands that a rider starts to bring the bike back with their body
+const HOME: f64 = 0.4; // seconds before it lands that a rider starts to bring the bike back with their body
 const TWISTS: DVec3 = DVec3::new(0.7, 0.8, 0.7); // radians they can turn it against the bike
 const AHEAD: f64 = 0.35; // seconds before the ground falls away that they see it
 const WEIGHT: (f64, f64) = (150.0, 100.0); // foot-pounds a rider leans the bike over with by hanging off it, and turns it with
@@ -1138,6 +1138,14 @@ impl Bike {
         let mut f = self.flight(g, c.throttle);
         a.left = if a.left > STEP && flies { a.left - STEP + (left - a.left + STEP) * 0.08 } else { left };
         f.left = a.left;
+        if flies {
+            // Keep the whip under the rider's stick through the flight. Until now, the stick only moved the
+            // bars after takeoff; the body and bike kept the whip chosen on the lip, then auto-aligned.
+            let whip = want.signum() * ((want.abs() - 0.08) / 0.92).clamp(0.0, 1.0);
+            let whip_time = smooth((a.left - HOME) / 0.25);
+            f.wish = whip * (a.left * SWEEPS.0).min(SWEEPS.1) * (1.0 + 0.3 * c.lean.clamp(0.0, 1.0)) * whip_time;
+            a.swings = DVec3::Y * TWISTS.y * f.wish.signum() * smooth(f.wish.abs() / 0.6) * whip_time;
+        }
         a.front = -self.shape().rotors[1].round * self.rates[FRONT - 6];
         let s = f.heavy.to_cols_array_2d();
         a.heavy = DVec3::new(s[0][0], s[1][1], s[2][2]);
@@ -1160,7 +1168,8 @@ impl Bike {
         a.spin = f.now * (to - f.spin);
         if flies {
             // the stick has a say in where the bars are as long as there is time
-            let bars = f.bars(want * smooth((a.left - 0.7) / 0.3) * 0.25, 0.1 * (1.0 - want.abs()) * smooth((a.left - 0.6) / 0.6));
+            let whip_time = smooth((a.left - HOME) / 0.25);
+            let bars = f.bars(want * whip_time * 0.35, 0.1 * (1.0 - want.abs()) * whip_time);
             // whether its nose will be too low
             a.dips = f.slope - f.steered(f.spin, bars, true)[7].z;
             a.bars += (bars - a.bars) * STEP / 0.08;
@@ -1380,6 +1389,27 @@ impl Bike {
         let c = if self.empty { &Controls::default() } else { c };
 
         let mut pulls: Vec<Pull> = Vec::with_capacity(12);
+        // When enabled, approximate a bike and rider with roughly 0.6 m² of drag area. Apply
+        // the resultant through their combined center of mass so drag slows the bike without
+        // adding an artificial nose-up pitch in a jump. Include spin and rider motion in its speed.
+        if self.setup.air_drag > 0.0 {
+            let weight: f64 = s.lumps.iter().map(|l| l.mass).sum();
+            let rider_share = s.lumps[3].mass / weight;
+            let center = s.lumps.iter().map(|l| l.at * l.mass).sum::<DVec3>() / weight;
+            let rider_motion = DVec3::Y * self.rates[UP - 6] + DVec3::Z * self.rates[BACK - 6];
+            let air = s.to.transpose() * self.go + self.spin.cross(center) + rider_motion * rider_share;
+            let tucked = smooth((-c.lean - 0.1) / 0.8);
+            let sitting_up = smooth((c.lean - 0.1) / 0.8);
+            let coefficient = self.setup.air_drag * (1.0 - 0.12 * tucked + 0.1 * sitting_up);
+            let speed = air.length();
+            if speed > 0.1 {
+                let direction = air / speed;
+                let mut way = Self::way(&s, Of::Frame, center, direction);
+                way[UP] = rider_share * direction.y;
+                way[BACK] = rider_share * direction.z;
+                pulls.push(Pull { way, force: coefficient * speed * speed, drag: 2.0 * coefficient * speed });
+            }
+        }
         // a spring and a damper along one way: at the place and speed it will have at the end
         let mut spring = |k: usize, by: f64, (f, stiff): (f64, f64), (d, drag): (f64, f64)| {
             let mut way = unit(k);
@@ -1395,7 +1425,8 @@ impl Bike {
         // the rider: up on the pegs or on the seat, forward and back with the stick
         let sit = self.foot.is_some() || self.calm > 0.3 && c.lean < -0.35;
         let tall = if sit && self.calm > 0.0 { SEAT - 0.05 } else { 2.71 };
-        let far = if self.foot.is_some() { NEAR + if c.lean < 0.0 { 0.3 } else { 0.5 } * c.lean } else { BACK_ON + 0.76 * c.lean };
+        let back = if self.load == [0.0; 2] { 0.95 } else { 0.76 };
+        let far = if self.foot.is_some() { NEAR + if c.lean < 0.0 { 0.3 } else { 0.5 } * c.lean } else { BACK_ON + back * c.lean };
         let line = |x: f64, to: f64, (k, d): (f64, f64), low: f64, high: f64, v: f64| {
             let over = (x - low).min(0.0) + (x - high).max(0.0);
             let hard = if over != 0.0 && over * v > 0.0 { 250.0 } else { 0.0 };

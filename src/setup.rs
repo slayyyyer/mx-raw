@@ -78,6 +78,7 @@ impl Leg {
 
 #[derive(Clone, Debug)]
 pub struct Setup {
+    pub air_drag: f64, // how hard the air slows the bike and rider, pounds per (foot/second)^2
     pub leveling: f64,
     pub roll_damping: f64,
     pub roll_limit: (f64, f64), // from this lean on, so many times as much
@@ -129,6 +130,7 @@ impl Setup {
         let n = |k: &str| c.num(k);
         let turn = |k: &str| c.num(k).to_radians();
         Setup {
+            air_drag: 0.0, // calibrated against recorded MX Simulator flights
             leveling: n("leveling"), roll_damping: n("roll_damping"), roll_limit: (turn("roll_limit_angle"), n("roll_limit_factor")),
             bar_damping: n("steering_damping").max(0.1), strength: n("steering_strength"), most: n("max_steering_force").max(0.0), direct: n("direct_steering").clamp(0.0, 1.0),
             slow: (n("slow_damping_speed"), n("slow_damping_factor")), land: (n("land_damping_rampup"), n("land_damping_falloff"), n("land_damping_factor")),

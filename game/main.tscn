@@ -31,6 +31,9 @@ glow_hdr_threshold = 1.4
 
 [node name="Main" type="MxRaw"]
 
+[node name="MenuMusic" type="AudioStreamPlayer" parent="."]
+volume_db = -8.0
+
 [node name="Air" type="WorldEnvironment" parent="."]
 environment = SubResource("air")
 

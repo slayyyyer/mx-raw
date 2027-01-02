@@ -17,7 +17,7 @@ use godot::classes::image::Format;
 use godot::classes::input::MouseMode;
 use godot::classes::rendering_server::RenderingInfo;
 use godot::classes::window::Mode;
-use godot::classes::{Camera3D, CanvasLayer, DisplayServer, Engine as Machine, INode3D, Input, InputEvent, InputEventKey, Node3D, Os, RenderingServer};
+use godot::classes::{AudioStreamOggVorbis, AudioStreamPlayer, Camera3D, CanvasLayer, DisplayServer, Engine as Machine, FileAccess, INode3D, Input, InputEvent, InputEventKey, Node3D, Os, RenderingServer};
 use godot::global::Key;
 use godot::prelude::*;
 use rayon::prelude::*;
@@ -92,6 +92,8 @@ struct MxRaw {
     was: Pressed,
     wait: Option<(&'static str, Wait)>,
     sound: Option<Sound>,
+    music: Option<Gd<AudioStreamPlayer>>,
+    music_started: bool,
     started: Instant,
     last: Instant,
     slow: f64, // seconds a picture takes, lately
@@ -116,7 +118,7 @@ impl INode3D for MxRaw {
         let (config, (tell, coming)) = (Config::default(), channel());
         MxRaw {
             base, asked, tell, coming, first: None, home: None, gone: false, hands: Hands::new(&config), config, changed: None, undressed: None, looks: 0, menu: Menu::default(), open: true, tracks: vec![], setups: vec![],
-            bikes: vec![], gear: Gear::default(), missing: vec![], scene: None, loading: None, over: None, pads: Pads::default(), thumb: Thumb::default(), keys: HashSet::new(), was: Pressed::default(), wait: None, sound: None,
+            bikes: vec![], gear: Gear::default(), missing: vec![], scene: None, loading: None, over: None, pads: Pads::default(), thumb: Thumb::default(), keys: HashSet::new(), was: Pressed::default(), wait: None, sound: None, music: None, music_started: false,
             started: Instant::now(), last: Instant::now(), slow: 1.0 / 60.0, note: (String::new(), 0.0), front: false, shot: false, spent: Spent::default(), shots: vec![], fine: 1.0, tried: 0, again: None, since: None,
         }
     }
@@ -134,6 +136,15 @@ impl INode3D for MxRaw {
             RenderingServer::singleton().viewport_set_measure_render_time(v, true);
         }
         if !self.measured() { self.sound = Some(Sound::start()); }
+        let mut music = self.base().get_node_as::<AudioStreamPlayer>("MenuMusic");
+        let bytes = FileAccess::get_file_as_bytes("res://audio/mxraw-menu.ogg");
+        if let Some(mut stream) = AudioStreamOggVorbis::load_from_buffer(&bytes) {
+            stream.set_loop(true);
+            music.set_stream(&stream);
+        } else {
+            godot_warn!("The menu music could not be loaded");
+        }
+        self.music = Some(music);
         let mut w = self.base().get_window().unwrap();
         w.set_min_size(Vector2i::new(900, 560));
         // as large as it is meant to be for the eye, however fine the screen is
@@ -155,6 +166,8 @@ impl INode3D for MxRaw {
         self.save();
         self.keep();
         self.sound = None;
+        self.music = None;
+        self.music_started = false;
         self.over = None;
         if let Some(s) = self.scene.take() { s.clear(); }
     }
@@ -467,6 +480,17 @@ impl MxRaw {
         if self.changed.is_some_and(|t| t.elapsed() > SETTLE) { self.save(); }
         if let Some(sound) = &self.sound {
             sound.hear(self.scene.as_ref().filter(|_| !self.open && self.loading.is_none()).map(|s| s.play.heard(&self.config)).unwrap_or_default());
+        }
+        let music_on = self.open && !self.measured();
+        let music_gain = (self.config.num("music_volume") / 10.0).clamp(0.0, 1.0);
+        if let Some(music) = &mut self.music {
+            music.set_volume_db(if music_gain == 0.0 { -80.0 } else { (20.0 * music_gain.log10()) as f32 });
+            if music_on {
+                if !self.music_started { music.play(); self.music_started = true; }
+                music.set_stream_paused(false);
+            } else if self.music_started {
+                music.set_stream_paused(true);
+            }
         }
         let mut mouse = Input::singleton();
         let want = if self.open || self.scene.is_none() { MouseMode::VISIBLE } else { MouseMode::HIDDEN };

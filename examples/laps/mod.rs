@@ -9,6 +9,7 @@ use rayon::prelude::*;
 use mx_raw::{bike::*, config::Config, demo::{Demo, State}, dirt::{kinds, Ground, Kind}, engine::Engine, files::Files, gates::Gates, ghost::Ghost, setup::Setup};
 
 pub const RATE: f64 = 32.0;
+const LOCAL_GROUND_TOLERANCE: f64 = 0.15;
 
 pub struct Lap {
     pub name: String,
@@ -77,6 +78,13 @@ impl Lap {
         let on: Vec<bool> = (1..self.s.len() - 1).step_by(3).filter(|&k| self.s[k].fork > 0.1 && self.s[k].shock > 0.1).map(|k| self.put(k, set).deep(&self.ground).iter().all(|d| d.abs() < 0.5)).collect();
         on.len() > 15 && on.iter().filter(|o| **o).count() * 10 > on.len() * 9
     }
+
+    /// Whether the part of this saved lap still meets the installed ground.
+    pub fn fits_window(&self, k: usize, long: usize, set: &Setup) -> bool {
+        let on: Vec<usize> = (k.saturating_sub(2)..=(k + long + 2).min(self.s.len() - 2))
+            .filter(|&i| self.s[i].fork > 0.1 && self.s[i].shock > 0.1).collect();
+        !on.is_empty() && on.iter().all(|&i| self.put(i, set).deep(&self.ground).iter().all(|d| d.abs() < LOCAL_GROUND_TOLERANCE))
+    }
 }
 
 /// The laps asked for with `bike=`, `days=`, `lap=TRACK,...` and `riders=all`; without the last, only those of the rider at this computer.
@@ -85,6 +93,7 @@ pub fn laps(f: &Files, own: &std::path::Path, get: &dyn Fn(&str) -> Option<Strin
     let names: Vec<String> = std::fs::read_dir(own.join("setups")).into_iter().flatten().flatten().map(|e| e.path()).chain([own.join("config")]).filter_map(|p| Some(Config::parse(&std::fs::read(p).ok()?).text("name").trim().to_string())).collect();
     let (bike, all) = (get("bike").unwrap_or("crf450(2018)".into()), get("riders").as_deref() == Some("all"));
     let days = get("days").and_then(|d| d.parse().ok()).unwrap_or(60);
+    let fit = !matches!(get("fit").as_deref(), Some("off" | "local"));
     let of = get("lap");
     let tracks: Vec<String> = f.tracks().into_iter().filter(|t| of.as_ref().is_none_or(|l| l.split(',').any(|l| l == t))).collect();
     tracks.par_iter().flat_map_iter(|t| ["fastlap", "lastlap"].map(|n| (t, own.join(t).join(format!("{n}.mxdemo"))))).filter_map(|(t, p)| {
@@ -92,7 +101,7 @@ pub fn laps(f: &Files, own: &std::path::Path, get: &dyn Fn(&str) -> Option<Strin
         if old > Duration::from_secs(days * 86400) { return None }
         let data = std::fs::read(&p).ok()?;
         let rider = String::from_utf8_lossy(data.split(|&b| b == b'\n').nth(4)?).trim().to_string();
-        let d = Demo::read(&data).filter(|d| d.bike() == bike && d.records.len() > 200)?;
+        let d = Demo::read(&data).filter(|d| d.bike() == bike && d.records.len() > 100)?;
         if all || names.contains(&rider) { Lap::new(f, t, d, old) } else { None }
-    }).filter(|l| l.fits(set)).collect()
+    }).filter(|l| !fit || l.fits(set)).collect()
 }

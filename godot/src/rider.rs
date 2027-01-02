@@ -267,6 +267,8 @@ impl Rider {
         for (part, n) in &mut self.figure {
             n.set_position(v3(from));
             n.set_visible(!hidden && match part { Part::Own(Stuff::Gloves) => true, Part::Body | Part::Back | Part::Own(_) => !own_eyes, _ => own_eyes });
+            let casts = !(own_eyes && matches!(part, Part::Arms | Part::OwnArms | Part::Own(Stuff::Gloves)));
+            n.set_cast_shadows_setting(if casts { ShadowCastingSetting::ON } else { ShadowCastingSetting::OFF });
             if self.own.is_some() { n.set_instance_shader_parameter("wind", &(fast as f32).to_variant()); }
         }
     }

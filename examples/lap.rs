@@ -229,7 +229,7 @@ fn main() {
     let (own, game) = files::installed().expect("the simulator is not on this computer");
     let f = files::Files::open(&own, &game);
     let mut c = Config::parse(&std::fs::read(own.join("config")).expect("it has no config yet"));
-    args.iter().filter_map(|a| a.split_once('=')).filter(|(k, _)| !["bike", "days", "lap", "riders", "trace", "tries"].contains(k)).for_each(|(k, v)| { c.set(k, v); });
+    args.iter().filter_map(|a| a.split_once('=')).filter(|(k, _)| !["bike", "days", "lap", "riders", "trace", "tries", "fit", "air", "front", "drag"].contains(k)).for_each(|(k, v)| { c.set(k, v); });
     let set = Setup::of(&c);
     let trace = get("trace").and_then(|t| { let (a, b) = t.split_once('-')?; Some((a.parse().ok()?, b.parse().ok()?)) });
 
