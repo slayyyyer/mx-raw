@@ -5,7 +5,7 @@ use glam::{DVec2, DVec3};
 use crate::bike::{Controls, LOCK, STEP};
 use crate::config::Config;
 use crate::demo::{Demo, State};
-use crate::gates::{costs, LOST};
+use crate::gates::{costs, Lap, LOST};
 use crate::pose::{Limbs, Pose};
 use crate::ride::{News, Ride};
 use crate::sound::{Heard, Voice};
@@ -22,6 +22,8 @@ pub struct Play {
     pub still: bool,
     pub beat: Option<f64>, // the lap to beat, seconds
     pub clock: f64, // seconds, for what moves by itself
+    pub completed: Vec<Lap>, // laps finished since the game last asked
+    pub camera: CameraMode,
     late: f64, // seconds that have passed and not been ridden
     shift: (bool, bool), // pressed since the last step
     view: View,
@@ -30,19 +32,32 @@ pub struct Play {
     says: f64, // seconds more that it says so
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum CameraMode {
+    #[default]
+    Follow,
+    Rider,
+    Broadcast,
+}
+
 fn flat(v: DVec3) -> DVec2 {
     DVec2::new(v.x, v.z)
 }
 
 impl Play {
     pub fn new(ride: Ride) -> Play {
-        Play { ride, eyes: false, still: false, beat: None, clock: 0.0, late: 0.0, shift: (false, false), view: View::default(), other: Limbs::default(), said: Default::default(), says: 0.0 }
+        Play { ride, eyes: false, still: false, beat: None, clock: 0.0, completed: vec![], camera: CameraMode::Follow, late: 0.0, shift: (false, false), view: View::default(), other: Limbs::default(), said: Default::default(), says: 0.0 }
     }
 
     /// Takes on a recorded lap.
     pub fn chase(&mut self, lap: Option<Demo>) {
         self.ride.chase(lap);
         self.beat = self.ride.ghost.as_ref().map(|g| g.time);
+    }
+
+    pub fn cycle_camera(&mut self) {
+        self.camera = match self.camera { CameraMode::Follow => CameraMode::Rider, CameraMode::Rider => CameraMode::Broadcast, CameraMode::Broadcast => CameraMode::Follow };
+        self.eyes = self.camera == CameraMode::Rider;
     }
 
     /// Lets time pass. Gives a lap that was faster than any before it.
@@ -93,6 +108,7 @@ impl Play {
                 }
                 News::Split(s) => self.say(format!("{s:+.2}"), String::new(), 2.5),
                 News::Lap(l) => {
+                    self.completed.push(l);
                     let Some(time) = l.time else {
                         if l.missed >= LOST && l.number > 1 {
                             self.say("Lap missed".into(), format!("{} gates missed", l.missed), 4.0);
@@ -149,7 +165,10 @@ impl Play {
 
     pub fn camera(&mut self, c: &Config, dt: f64) -> Camera {
         let (part, s) = (self.part(), self.ride.seen(self.part()));
-        if self.inside() {
+        if self.camera == CameraMode::Broadcast {
+            return self.broadcast(s.at, s.turn, self.ride.bike.go, dt);
+        }
+        if (self.camera == CameraMode::Rider || self.eyes) && self.inside() {
             return eyes(self.ride.pose(part).eye, s.turn, c);
         }
         let (at, go) = match &self.ride.fall {
@@ -157,6 +176,34 @@ impl Play {
             None => (s.at, self.ride.bike.go),
         };
         self.view.behind(at, s.turn, go, c, &self.ride.ground, dt)
+    }
+
+    fn broadcast(&self, at: DVec3, turn: glam::DQuat, go: DVec3, _dt: f64) -> Camera {
+        let nose = turn * DVec3::NEG_Z;
+        let ahead = DVec3::new(go.x, 0.0, go.z).normalize_or_zero();
+        let ahead = if ahead.length_squared() > 0.1 { ahead } else { DVec3::new(nose.x, 0.0, nose.z).normalize_or_zero() };
+        let heading = ahead.x.atan2(-ahead.z);
+        let shots = [(0.0, 11.0, 4.5, 62.0), (72.0, 16.0, 6.5, 55.0), (-68.0, 12.0, 3.5, 58.0), (155.0, 18.0, 7.0, 52.0)];
+        let segment = (self.clock / 6.0).floor() as usize;
+        let local = self.clock.rem_euclid(6.0);
+        let a = shots[segment % shots.len()];
+        let b = shots[(segment + 1) % shots.len()];
+        let blend = ((local - 4.8) / 1.2).clamp(0.0, 1.0);
+        let blend = blend * blend * (3.0 - 2.0 * blend);
+        let angle = |degrees: f64| heading + degrees.to_radians();
+        let from = angle(a.0);
+        let to = angle(b.0);
+        let turn = (to - from + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+        let yaw = from + turn * blend;
+        let distance = a.1 + (b.1 - a.1) * blend;
+        let high = a.2 + (b.2 - a.2) * blend;
+        let fov = a.3 + (b.3 - a.3) * blend;
+        let target = at + DVec3::Y * 2.0;
+        let mut eye = target + DVec3::new(-yaw.sin() * distance, high, yaw.cos() * distance);
+        eye.y = eye.y.max(self.ride.ground.height(eye.x, eye.z) + 1.5);
+        let look = target - eye;
+        let horizontal = DVec2::new(look.x, look.z).length();
+        Camera { eye, yaw: look.x.atan2(-look.z).to_degrees(), pitch: (eye.y - target.y).atan2(horizontal).to_degrees(), roll: 0.0, fov }
     }
 
     pub fn hud(&self, c: &Config, fps: f64) -> Hud<'_> {
@@ -170,7 +217,9 @@ impl Play {
             mph: wants("draw_speed").then_some(b.go.length() * 3600.0 / 5280.0), fps: wants("draw_fps").then_some(fps),
             lean: c.on("lean_indicator").then_some(((b.rider.y + 0.24) / 1.52, -b.bars / LOCK)),
             map: Some(Map { line: &r.line, scale: c.num("map_scale"), you: flat(b.at), other: self.ghostly().map(|s| flat(s.at)) }).filter(|m| m.scale > 0.0),
-            said: (&self.said.0, &self.said.1), note: "",
+            said: (&self.said.0, &self.said.1), note: "", replay: None,
+            event: None,
+            camera: (self.camera == CameraMode::Broadcast).then_some("BROADCAST"),
         }
     }
 

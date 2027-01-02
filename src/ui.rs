@@ -6,9 +6,11 @@ use std::time::SystemTime;
 use egui::epaint::Mesh;
 use egui::{pos2, vec2, Align2, CentralPanel, Color32, Context, CursorIcon, EventFilter, FontData, FontDefinitions, FontFamily, FontId, Frame, Id, Key, LayerId, Order, Painter, Pos2, Rect, Response, ScrollArea, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui};
 use glam::DVec2;
+use std::path::PathBuf;
 
 use crate::bind::Binding;
 use crate::config::{Config, Kind, Page, KEYS};
+use crate::home::SavedRecording;
 
 pub const NIGHT: Color32 = Color32::from_rgb(17, 17, 19);
 const NIGHT_2: Color32 = Color32::from_rgb(38, 36, 38);
@@ -70,11 +72,14 @@ pub enum Leaf {
     #[default]
     Ride,
     Setups,
+    Replays,
+    Challenges,
+    Race,
     Page(Page),
 }
 
-pub const LEAVES: [(&str, Leaf); 12] = [
-    ("Tracks", Leaf::Ride), ("Setups", Leaf::Setups), ("Bike and gear", Leaf::Page(Page::Look)), ("Handling", Leaf::Page(Page::Handling)), ("Rider aids", Leaf::Page(Page::Help)),
+pub const LEAVES: [(&str, Leaf); 15] = [
+    ("Tracks", Leaf::Ride), ("Setups", Leaf::Setups), ("Replay Lab", Leaf::Replays), ("Challenges", Leaf::Challenges), ("Race", Leaf::Race), ("Bike and gear", Leaf::Page(Page::Look)), ("Handling", Leaf::Page(Page::Handling)), ("Rider aids", Leaf::Page(Page::Help)),
     ("Power and brakes", Leaf::Page(Page::Power)), ("Suspension", Leaf::Page(Page::Suspension)), ("Rider", Leaf::Page(Page::Rider)), ("Controls", Leaf::Page(Page::Controls)),
     ("View", Leaf::Page(Page::View)), ("Graphics", Leaf::Page(Page::Graphics)), ("Sound", Leaf::Page(Page::Sound)),
 ];
@@ -98,6 +103,34 @@ pub struct Known<'a> {
     pub gear: &'a Gear,
     pub missing: &'a [String], // what the settings name and cannot be shown
     pub riding: Option<&'a str>,
+    pub recordings: &'a [SavedRecording],
+    pub replay: Option<ReplayStatus<'a>>,
+    pub challenge: Option<&'a str>,
+    pub race: Option<&'a str>,
+    pub best: Option<f64>,
+    pub challenge_bests: [Option<f64>; 3],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Challenge {
+    CleanLap,
+    BeatLap,
+    Consistency,
+}
+
+impl Challenge {
+    pub fn key(self) -> &'static str {
+        match self { Challenge::CleanLap => "clean", Challenge::BeatLap => "beat", Challenge::Consistency => "consistency" }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct ReplayStatus<'a> {
+    pub name: &'a str,
+    pub track: &'a str,
+    pub at: f64,
+    pub duration: f64,
+    pub playing: bool,
 }
 
 #[derive(Default)]
@@ -125,6 +158,13 @@ impl Menu {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Ask {
     Ride(String),
+    Replay(PathBuf),
+    ReplaySeek(f64),
+    ReplayRestart,
+    ReplayStop,
+    Challenge(Challenge),
+    Race,
+    StopEvent,
     GoOn,
     Start,
     Changed(&'static str),
@@ -411,6 +451,105 @@ fn setups(ui: &mut Ui, m: &mut Menu, k: &Known, ask: &mut Vec<Ask>) {
     });
 }
 
+fn replays(ui: &mut Ui, m: &mut Menu, k: &Known, ask: &mut Vec<Ask>) {
+    if let Some(replay) = k.replay {
+        ui.label(egui::RichText::new(format!("{} · {} · {}", replay.track, replay.name, clock(replay.duration))).font(font("bold", 16.0)));
+        ui.label(egui::RichText::new(if replay.playing { "Playing" } else { "Paused" }).font(font("regular", 13.0)).color(INK_2));
+        ui.label(egui::RichText::new("Pause, step and rewind use your configured ride keys. Tab cycles follow, rider and broadcast cameras.").font(font("regular", 13.0)).color(INK_2));
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - BAR, 32.0), Sense::hover());
+        if let Some(at) = slider(ui, Id::new("replay position"), r, replay.at, (0.0, replay.duration.max(0.1), 0.05)) {
+            ask.push(Ask::ReplaySeek(at));
+        }
+        ui.label(egui::RichText::new(format!("{} / {}", clock(replay.at), clock(replay.duration))).font(font("regular", 13.0)).color(INK_2));
+        let stop_width = width(ui, "Stop replay");
+        let restart_width = width(ui, "Restart");
+        let top = ui.cursor().min.y + 8.0;
+        let left = ui.min_rect().left();
+        if button(ui, Id::new("replay restart"), Rect::from_min_size(pos2(left, top), vec2(restart_width, 34.0)), "Restart", false, Sense::click()) {
+            ask.push(Ask::ReplayRestart);
+        }
+        if button(ui, Id::new("replay stop"), Rect::from_min_size(pos2(left + restart_width + 10.0, top), vec2(stop_width, 34.0)), "Stop replay", false, Sense::click()) {
+            ask.push(Ask::ReplayStop);
+        }
+        ui.add_space(44.0);
+        ui.add_space(8.0);
+    } else {
+        ui.label(egui::RichText::new("Ride recordings and falls, newest first.").font(font("regular", 15.0)).color(INK_2));
+        ui.label(egui::RichText::new("Pause, step and rewind use your configured ride keys. Tab cycles follow, rider and broadcast cameras.").font(font("regular", 13.0)).color(INK_2));
+        ui.add_space(8.0);
+    }
+    if k.recordings.is_empty() {
+        ui.label(egui::RichText::new("Ride for at least ten seconds to save a replay. Falls are kept here too.").font(font("regular", 15.0)).color(INK_2));
+        return;
+    }
+    let rows: Vec<Entry> = k.recordings.iter().map(|recording| {
+        let kind = if recording.reason == "a whole ride" { "ride" } else { recording.reason.as_str() };
+        Entry { text: &recording.track, name: &recording.name, aside: format!("{} · {kind}", clock(recording.duration)), head: false }
+    }).collect();
+    let hint = format!("Search {} recordings", rows.len());
+    if let Some(index) = list(ui, "replays", (&mut m.search, &mut m.inside, m.seen), &hint, &rows) {
+        if let Some(recording) = k.recordings.get(index) {
+            ask.push(Ask::Replay(recording.path.clone()));
+        }
+    }
+}
+
+fn challenges(ui: &mut Ui, k: &Known, ask: &mut Vec<Ask>) {
+    ui.label(egui::RichText::new("Practice goals for this track").font(font("bold", 19.0)));
+    ui.label(egui::RichText::new("Results stay on this PC and are kept separately for each track.").font(font("regular", 14.0)).color(INK_2));
+    if k.riding.is_none() {
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("Choose a track first to start a challenge.").font(font("regular", 15.0)).color(INK_2));
+        return;
+    }
+    if let Some(status) = k.challenge {
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(status).font(font("bold", 16.0)).color(RED_2));
+        let w = width(ui, "Stop challenge");
+        let r = Rect::from_min_size(ui.cursor().min + vec2(0.0, 8.0), vec2(w, 34.0));
+        if button(ui, Id::new("stop challenge"), r, "Stop challenge", false, Sense::click()) { ask.push(Ask::StopEvent); }
+        ui.add_space(46.0);
+    }
+    let items = [
+        (Challenge::CleanLap, "Clean lap", "Finish one lap with no missed gates or falls."),
+        (Challenge::BeatLap, "Beat the lap", "Race the recorded lap and set a faster clean time."),
+        (Challenge::Consistency, "Three-lap consistency", "Complete three clean laps within 5% of each other."),
+    ];
+    for (i, (challenge, title, detail)) in items.into_iter().enumerate() {
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(title).font(font("bold", 16.0)));
+        ui.label(egui::RichText::new(detail).font(font("regular", 13.0)).color(INK_2));
+        let record = k.challenge_bests[i].map_or("No record yet".to_string(), |time| format!("Best {}", clock(time)));
+        ui.label(egui::RichText::new(record).font(font("regular", 13.0)).color(INK_2));
+        let w = width(ui, "Start challenge");
+        let r = Rect::from_min_size(ui.cursor().min + vec2(0.0, 4.0), vec2(w, 34.0));
+        if button(ui, Id::new(("start challenge", challenge)), r, "Start challenge", true, Sense::click()) { ask.push(Ask::Challenge(challenge)); }
+        ui.add_space(42.0);
+    }
+}
+
+fn race(ui: &mut Ui, k: &Known, ask: &mut Vec<Ask>) {
+    ui.label(egui::RichText::new("Three-lap head-to-head").font(font("bold", 19.0)));
+    ui.label(egui::RichText::new("Race the saved fastest lap ghost over three laps. The gate countdown starts the event.").font(font("regular", 14.0)).color(INK_2));
+    ui.add_space(12.0);
+    if let Some(best) = k.best {
+        ui.label(egui::RichText::new(format!("Opponent lap: {}", clock(best))).font(font("bold", 16.0)));
+        let w = width(ui, "Start 3-lap race");
+        let r = Rect::from_min_size(ui.cursor().min + vec2(0.0, 10.0), vec2(w, 36.0));
+        if button(ui, Id::new("start race"), r, "Start 3-lap race", true, Sense::click()) { ask.push(Ask::Race); }
+        ui.add_space(46.0);
+    } else {
+        ui.label(egui::RichText::new("There is no recorded lap to race on this track yet. Ride a clean lap first to create one.").font(font("regular", 15.0)).color(INK_2));
+    }
+    if let Some(status) = k.race {
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(status).font(font("bold", 16.0)).color(RED_2));
+        let w = width(ui, "Stop race");
+        let r = Rect::from_min_size(ui.cursor().min + vec2(0.0, 8.0), vec2(w, 34.0));
+        if button(ui, Id::new("stop race"), r, "Stop race", false, Sense::click()) { ask.push(Ask::StopEvent); }
+    }
+}
+
 fn settings(ui: &mut Ui, page: Page, m: &mut Menu, c: &mut Config, k: &Known, ask: &mut Vec<Ask>) {
     ScrollArea::vertical().id_salt(format!("{page:?}")).auto_shrink(false).show(ui, |ui| {
         ui.set_width(ui.available_width() - BAR);
@@ -549,7 +688,8 @@ pub fn menu(ctx: &Context, m: &mut Menu, c: &mut Config, k: &Known) -> Vec<Ask> 
         y += 50.0;
         let side = |y: f32, high: f32| Rect::from_min_size(pos2(all.left() + EDGE, y), vec2(SIDE - EDGE, high));
         if k.riding.is_some() {
-            for (text, a) in [("Ride on", Ask::GoOn), ("Back to the start", Ask::Start)] {
+            let buttons = if k.replay.is_some() { [("Resume replay", Ask::GoOn), ("Restart replay", Ask::ReplayRestart)] } else { [("Ride on", Ask::GoOn), ("Back to the start", Ask::Start)] };
+            for (text, a) in buttons {
                 if button(ui, Id::new(text), side(y, 36.0), text, a == Ask::GoOn, Sense::click()) {
                     ask.push(a);
                 }
@@ -590,6 +730,9 @@ pub fn menu(ctx: &Context, m: &mut Menu, c: &mut Config, k: &Known) -> Vec<Ask> 
                 (Some(name), _) => picking(ui, name, m, c, k, &mut ask),
                 (_, Leaf::Ride) => tracks(ui, m, &c.text("track").to_string(), k, &mut ask),
                 (_, Leaf::Setups) => setups(ui, m, k, &mut ask),
+                (_, Leaf::Replays) => replays(ui, m, k, &mut ask),
+                (_, Leaf::Challenges) => challenges(ui, k, &mut ask),
+                (_, Leaf::Race) => race(ui, k, &mut ask),
                 (_, Leaf::Page(page)) => settings(ui, page, m, c, k, &mut ask),
             }
         });
@@ -600,7 +743,7 @@ pub fn menu(ctx: &Context, m: &mut Menu, c: &mut Config, k: &Known) -> Vec<Ask> 
             ui.memory_mut(|mem| mem.request_focus(Id::new(now)));
         }
     });
-    if (m.leaf, m.pick) == was && !(m.leaf == Leaf::Ride && k.tracks.is_empty()) {
+    if (m.leaf, m.pick) == was && !(m.leaf == Leaf::Ride && k.tracks.is_empty()) && !(m.leaf == Leaf::Replays && k.recordings.is_empty()) {
         m.seen = true;
     }
     if escape {
@@ -643,6 +786,20 @@ pub struct Hud<'a> {
     pub map: Option<Map<'a>>,
     pub said: (&'a str, &'a str),
     pub note: &'a str,
+    pub replay: Option<ReplayHud>,
+    pub event: Option<String>,
+    pub camera: Option<&'a str>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ReplayHud {
+    pub time: f64,
+    pub duration: f64,
+    pub throttle: f64,
+    pub front: f64,
+    pub rear: f64,
+    pub steer: f64,
+    pub lean: f64,
 }
 
 pub fn hud(ctx: &Context, h: &Hud) {
@@ -685,6 +842,21 @@ pub fn hud(ctx: &Context, h: &Hud) {
         p.vline(r.center().x, r.y_range().shrink(6.0), Stroke::new(1.0_f32, INK_2.gamma_multiply(0.5)));
         let at = pos2(r.center().x + bars.clamp(-1.0, 1.0) as f32 * 45.0, r.top() + 8.0 + back.clamp(0.0, 1.0) as f32 * 32.0);
         p.circle(at, 6.0, RED, Stroke::new(2.0_f32, INK));
+    }
+
+    if let Some(replay) = h.replay {
+        let text = format!(
+            "REPLAY  {} / {}     GAS {:>3.0}%     FRONT {:>3.0}%     REAR {:>3.0}%     STEER {:+.2}     LEAN {:+.2}",
+            clock(replay.time), clock(replay.duration), replay.throttle * 100.0, replay.front * 100.0, replay.rear * 100.0, replay.steer, replay.lean,
+        );
+        say(pos2(all.left(), all.bottom() - 28.0), Align2::LEFT_BOTTOM, &text, font("bold", 14.0), INK);
+    }
+
+    if let Some(event) = &h.event {
+        say(pos2(all.center().x, all.top() + 8.0), Align2::CENTER_TOP, event, font("bold", 16.0), RED_2);
+    }
+    if let Some(camera) = h.camera {
+        say(pos2(all.left(), all.bottom() - 48.0), Align2::LEFT_BOTTOM, camera, font("bold", 13.0), INK_2);
     }
 
     if let Some(m) = h.map.as_ref().filter(|m| m.scale > 0.0 && m.line.len() > 1) {

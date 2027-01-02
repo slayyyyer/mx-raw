@@ -19,6 +19,17 @@ pub struct Home {
     pub files: Arc<Files>,
 }
 
+#[derive(Clone, Debug)]
+pub struct SavedRecording {
+    pub path: PathBuf,
+    pub name: String,
+    pub track: String,
+    pub bike: String,
+    pub reason: String,
+    pub duration: f64,
+    pub when: SystemTime,
+}
+
 /// The game's own folder, where Windows keeps saved games.
 pub fn usual() -> PathBuf {
     let games = || PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Saved Games");
@@ -138,6 +149,44 @@ impl Home {
 
     pub fn last_ride(&self) -> Option<Crash> {
         Crash::read(&std::fs::read(self.at.join("crashes/last.ride")).ok()?).ok()
+    }
+
+    /// The last whole ride and recent falls, newest first, for the Replay Lab.
+    pub fn recordings(&self) -> Vec<SavedRecording> {
+        let mut paths = vec![self.at.join("crashes/last.ride")];
+        paths.extend(self.crashes().into_iter().rev());
+        paths.into_iter().filter_map(|path| {
+            let data = std::fs::read(&path).ok()?;
+            let recording = Crash::read(&data).ok()?;
+            let when = path.metadata().ok()?.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            let duration = recording.duration();
+            Some(SavedRecording {
+                name: path.file_name()?.to_string_lossy().into_owned(),
+                path,
+                track: recording.track,
+                bike: recording.bike,
+                reason: recording.why.what,
+                duration,
+                when,
+            })
+        }).collect()
+    }
+
+    /// The quickest completed practice goal for one kind of challenge and track.
+    pub fn challenge_best(&self, kind: &str, track: &str) -> Option<f64> {
+        let track = track.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let path = self.at.join("challenges").join(format!("{kind}-{track}.best"));
+        let time = std::fs::read_to_string(path).ok()?.trim().parse::<f64>().ok()?;
+        (time.is_finite() && time > 0.0).then_some(time)
+    }
+
+    /// Keeps a better completed challenge result for this track.
+    pub fn keep_challenge(&self, kind: &str, track: &str, time: f64) -> Res<bool> {
+        if !time.is_finite() || time <= 0.0 { return Err("the challenge time is not valid".into()); }
+        if self.challenge_best(kind, track).is_some_and(|best| best <= time) { return Ok(false); }
+        let track = track.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>();
+        self.write(&format!("challenges/{kind}-{track}.best"), format!("{time:.6}\n").as_bytes())?;
+        Ok(true)
     }
 
     /// How fast a track has been ridden, and when it last was.

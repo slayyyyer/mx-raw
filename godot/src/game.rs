@@ -26,10 +26,10 @@ use mx_raw::bind::{Binding, Input as Pressed};
 use mx_raw::config::{known, Config, Kind, Page};
 use mx_raw::files::{installed, Files};
 use mx_raw::hands::{Hands, Pads, Thumb, Wait};
-use mx_raw::home::{usual, Home};
+use mx_raw::home::{usual, Home, SavedRecording};
 use mx_raw::look::{bikes, stem, wearable};
 use mx_raw::sound::Sound;
-use mx_raw::ui::{self, Ask, Gear, Known, Menu, Row};
+use mx_raw::ui::{self, Ask, Challenge, Gear, Known, Menu, Row};
 
 use crate::auto;
 use crate::keys::name;
@@ -51,6 +51,84 @@ enum Got {
     Looks(u32, Box<Looks>),
     Shot(Result<PathBuf, String>),
     Fell(Result<(), String>),
+}
+
+struct Replay {
+    path: PathBuf,
+    recording: mx_raw::crash::Crash,
+    at: f64,
+    playing: bool,
+}
+
+struct ChallengeRun {
+    kind: Challenge,
+    track: String,
+    target: Option<f64>,
+    laps: Vec<mx_raw::gates::Lap>,
+    falls: usize,
+    result: Option<String>,
+}
+
+impl ChallengeRun {
+    fn title(&self) -> &'static str {
+        match self.kind { Challenge::CleanLap => "Clean lap", Challenge::BeatLap => "Beat the lap", Challenge::Consistency => "Three-lap consistency" }
+    }
+
+    fn target(&self) -> usize { if self.kind == Challenge::Consistency { 3 } else { 1 } }
+
+    fn label(&self) -> String {
+        self.result.clone().unwrap_or_else(|| format!("{} · lap {}/{} · {} falls", self.title(), self.laps.len().min(self.target()), self.target(), self.falls))
+    }
+
+    fn observe(&mut self, laps: impl IntoIterator<Item = mx_raw::gates::Lap>, fell: bool, home: Option<&Home>) -> bool {
+        self.falls += fell as usize;
+        self.laps.extend(laps);
+        if self.result.is_some() || self.laps.len() < self.target() { return self.result.is_some(); }
+        let clean = self.falls == 0 && self.laps.iter().all(|lap| lap.time.is_some() && lap.missed == 0);
+        let times: Vec<f64> = self.laps.iter().filter_map(|lap| lap.time).collect();
+        let (won, score) = match self.kind {
+            Challenge::CleanLap => (clean, times.first().copied().unwrap_or(0.0)),
+            Challenge::BeatLap => (clean && self.target.is_some_and(|target| times.first().is_some_and(|time| *time < target)), times.first().copied().unwrap_or(0.0)),
+            Challenge::Consistency => {
+                let (fast, slow) = times.iter().fold((f64::INFINITY, 0.0f64), |(fast, slow), time| (fast.min(*time), slow.max(*time)));
+                (clean && times.len() == 3 && slow <= fast * 1.05, times.iter().sum())
+            }
+        };
+        let detail = if won {
+            match home.and_then(|home| home.keep_challenge(self.kind.key(), &self.track, score).ok()) {
+                Some(true) => " · new best".to_string(),
+                Some(false) => " · best kept".to_string(),
+                None => String::new(),
+            }
+        } else { String::new() };
+        self.result = Some(if won { format!("Challenge complete · {}{}", mx_raw::ui::clock(score), detail) } else { "Challenge missed · try again".into() });
+        true
+    }
+}
+
+struct RaceRun {
+    laps: Vec<mx_raw::gates::Lap>,
+    target: Option<f64>,
+    result: Option<String>,
+}
+
+impl RaceRun {
+    fn label(&self) -> String {
+        self.result.clone().unwrap_or_else(|| format!("Three-lap race · lap {}/3", self.laps.len().min(3)))
+    }
+
+    fn observe(&mut self, laps: impl IntoIterator<Item = mx_raw::gates::Lap>) -> bool {
+        self.laps.extend(laps);
+        if self.result.is_some() || self.laps.len() < 3 { return self.result.is_some(); }
+        let times: Vec<f64> = self.laps.iter().filter_map(|lap| lap.time).collect();
+        let total: f64 = times.iter().sum();
+        self.result = Some(match (times.len() == 3, self.target) {
+            (true, Some(best)) if total < best * 3.0 => format!("Race won · {} total · {:.2} ahead", mx_raw::ui::clock(total), best * 3.0 - total),
+            (true, Some(best)) => format!("Race finished · {} total · {:.2} behind", mx_raw::ui::clock(total), total - best * 3.0),
+            _ => "Race finished · a gate was missed".into(),
+        });
+        true
+    }
 }
 
 #[derive(Default)]
@@ -79,6 +157,7 @@ struct MxRaw {
     open: bool, // the menu is
     tracks: Vec<Row>,
     setups: Vec<String>,
+    recordings: Vec<SavedRecording>,
     bikes: Vec<String>,
     gear: Gear,
     missing: Vec<String>,
@@ -105,6 +184,10 @@ struct MxRaw {
     fine: f32, // pixels drawn along a side for each of the window's
     tried: usize, // lots of settings
     again: Option<(mx_raw::crash::Crash, f64)>, // a recorded ride for pictures, and the second to begin at
+    replay: Option<Replay>,
+    pending_replay: Option<Replay>,
+    challenge: Option<ChallengeRun>,
+    race: Option<RaceRun>,
     since: Option<f64>, // the ride's clock when it began with the last of them
 }
 
@@ -117,9 +200,9 @@ impl INode3D for MxRaw {
         }).collect();
         let (config, (tell, coming)) = (Config::default(), channel());
         MxRaw {
-            base, asked, tell, coming, first: None, home: None, gone: false, hands: Hands::new(&config), config, changed: None, undressed: None, looks: 0, menu: Menu::default(), open: true, tracks: vec![], setups: vec![],
+            base, asked, tell, coming, first: None, home: None, gone: false, hands: Hands::new(&config), config, changed: None, undressed: None, looks: 0, menu: Menu::default(), open: true, tracks: vec![], setups: vec![], recordings: vec![],
             bikes: vec![], gear: Gear::default(), missing: vec![], scene: None, loading: None, over: None, pads: Pads::default(), thumb: Thumb::default(), keys: HashSet::new(), was: Pressed::default(), wait: None, sound: None, music: None, music_started: false,
-            started: Instant::now(), last: Instant::now(), slow: 1.0 / 60.0, note: (String::new(), 0.0), front: false, shot: false, spent: Spent::default(), shots: vec![], fine: 1.0, tried: 0, again: None, since: None,
+            started: Instant::now(), last: Instant::now(), slow: 1.0 / 60.0, note: (String::new(), 0.0), front: false, shot: false, spent: Spent::default(), shots: vec![], fine: 1.0, tried: 0, again: None, replay: None, pending_replay: None, challenge: None, race: None, since: None,
         }
     }
 
@@ -198,7 +281,7 @@ impl INode3D for MxRaw {
         if !self.open {
             match (e.get_physical_keycode(), &mut self.scene) {
                 (Key::ESCAPE, _) => self.show_menu(true),
-                (Key::TAB, Some(s)) => s.play.eyes = !s.play.eyes,
+                (Key::TAB, Some(s)) => s.play.cycle_camera(),
                 _ => {}
             }
         }
@@ -237,7 +320,7 @@ impl MxRaw {
 
     /// Keeps the ride so far at once, as it may stop here.
     fn keep(&mut self) {
-        if self.measured() { return }
+        if self.measured() || self.replay.is_some() || self.pending_replay.is_some() { return }
         let (Some(s), Some(home)) = (&self.scene, &self.home) else { return };
         let Some(ride) = s.play.ride.so_far() else { return };
         if let Err(e) = home.keep_ride(&s.track.name, ride) { self.say(format!("The ride could not be saved: {e}")); }
@@ -266,8 +349,12 @@ impl MxRaw {
 
     fn load(&mut self, name: String) {
         let Some(home) = self.home.clone() else { return };
-        let (c, without) = (self.config.clone(), self.without());
+        let (mut c, without) = (self.config.clone(), self.without());
+        if let Some(replay) = &self.pending_replay { c.set("bike", &replay.recording.bike); }
         self.keep();
+        self.challenge = None;
+        self.race = None;
+        if self.pending_replay.is_none() { self.replay = None; }
         // before the new one, so that the graphics card never has to hold both
         if let Some(s) = self.scene.take() { s.clear(); }
         self.base().get_viewport().unwrap().set_disable_3d(true);
@@ -278,23 +365,127 @@ impl MxRaw {
         });
     }
 
-    fn build(&mut self, l: Loaded) {
+    fn replay(&mut self, path: PathBuf) {
+        let Ok(data) = std::fs::read(&path) else {
+            self.menu.note = format!("Could not read {}", path.display());
+            return;
+        };
+        let recording = match mx_raw::crash::Crash::read(&data) {
+            Ok(recording) if !recording.steps.is_empty() => recording,
+            Ok(_) => { self.menu.note = "This recording has no ride frames".into(); return; }
+            Err(error) => { self.menu.note = format!("This recording could not be read: {error}"); return; }
+        };
+        let track = recording.track.clone();
+        self.challenge = None;
+        self.race = None;
+        self.replay = None;
+        self.pending_replay = Some(Replay { path, recording, at: 0.0, playing: true });
+        self.load(track);
+    }
+
+    fn seek_replay(&mut self, at: f64) {
+        if let Some(replay) = &mut self.replay {
+            replay.at = at.clamp(0.0, replay.recording.duration());
+            replay.playing = false;
+            self.place_replay();
+        }
+    }
+
+    fn start_challenge(&mut self, kind: Challenge) {
+        let Some(scene) = &mut self.scene else { return };
+        if scene.track.gates.lap.is_empty() {
+            self.menu.note = "This track has no lap checkpoint order for challenges".into();
+            return;
+        }
+        if kind == Challenge::BeatLap && scene.play.beat.is_none() {
+            self.menu.note = "There is no saved lap to beat on this track yet".into();
+            return;
+        }
+        let track = scene.track.name.clone();
+        scene.play.ride.start();
+        scene.play.ride.laps.since = Some(0.0);
+        scene.play.completed.clear();
+        self.challenge = Some(ChallengeRun { kind, track, target: scene.play.beat, laps: vec![], falls: 0, result: None });
+        self.race = None;
+        self.show_menu(false);
+    }
+
+    fn start_race(&mut self) {
+        let Some(scene) = &mut self.scene else { return };
+        if scene.track.gates.lap.is_empty() {
+            self.menu.note = "This track has no lap checkpoint order for racing".into();
+            return;
+        }
+        if scene.play.beat.is_none() {
+            self.menu.note = "There is no saved lap to race on this track yet".into();
+            return;
+        }
+        let target = scene.play.beat;
+        scene.play.ride.start();
+        scene.play.ride.laps.since = Some(0.0);
+        scene.play.completed.clear();
+        self.race = Some(RaceRun { laps: vec![], target, result: None });
+        self.challenge = None;
+        self.show_menu(false);
+    }
+
+    fn reset_event(&mut self) {
+        let active = self.challenge.is_some() || self.race.is_some();
+        if !active { return; }
+        if let Some(run) = &mut self.challenge { run.laps.clear(); run.falls = 0; run.result = None; }
+        if let Some(run) = &mut self.race { run.laps.clear(); run.result = None; }
+        if let Some(scene) = &mut self.scene {
+            scene.play.ride.start();
+            scene.play.ride.laps.since = Some(0.0);
+            scene.play.completed.clear();
+        }
+    }
+
+    fn build(&mut self, mut l: Loaded) {
         let t0 = Instant::now();
+        if let Some(replay) = &self.pending_replay {
+            if replay.recording.track == l.track.name {
+                replay.recording.ruts(&mut l.play.ride.ground);
+            }
+        }
         let lost = l.track.lost.len() + l.track.props.lost.len();
         if lost > 0 { self.say(format!("{lost} of the track's files {} missing or damaged", if lost == 1 { "is" } else { "are" })); }
         let (mut node, without): (Gd<Node3D>, _) = (self.to_gd().upcast(), self.without());
         self.base().get_viewport().unwrap().set_disable_3d(false);
         let (mut s, looks) = Scene::new(&mut node, l, &without);
         s.play.still = true;
-        s.play.eyes = self.asks("eyes");
+        if self.asks("eyes") { s.play.cycle_camera(); }
         s.close = self.close(0);
         self.config.set("track", &s.track.name);
         self.changed = Some(Instant::now());
         self.scene = Some(s);
+        self.replay = self.pending_replay.take().filter(|replay| replay.recording.track == self.config.text("track"));
+        if self.replay.is_some() { self.place_replay(); }
         self.draw();
         self.wear(looks);
         let memory = RenderingServer::singleton().get_rendering_info(RenderingInfo::VIDEO_MEM_USED) / 1_000_000;
         godot_print!("handed to Godot in {:.1} s, {memory} MB on the card", t0.elapsed().as_secs_f64());
+    }
+
+    /// Restores the nearest saved bike states for the Replay Lab's playhead.
+    fn place_replay(&mut self) {
+        let Some(replay) = self.replay.as_ref() else { return };
+        if replay.recording.steps.is_empty() { return; }
+        let rate = replay.recording.sample_rate();
+        let frame = (replay.at * rate).clamp(0.0, replay.recording.steps.len().saturating_sub(1) as f64);
+        let index = frame.floor() as usize;
+        let next = (index + 1).min(replay.recording.steps.len() - 1);
+        let fraction = frame - index as f64;
+        let (from, to) = (&replay.recording.steps[index], &replay.recording.steps[next]);
+        let (at, playing) = (replay.at, replay.playing);
+        let Some(scene) = &mut self.scene else { return };
+        from.put_between(to, fraction, &mut scene.play.ride.bike);
+        scene.play.ride.back_on();
+        scene.play.ride.time = at;
+        scene.play.ride.gate = 0.0;
+        scene.play.ride.wait = 0.0;
+        scene.play.clock = at;
+        scene.play.still = !playing;
     }
 
     /// Dresses the bike and the ghost's as the settings say now.
@@ -339,11 +530,13 @@ impl MxRaw {
     fn apply(&mut self, key: Option<&str>) {
         let now = Some(Instant::now());
         self.changed = now;
-        if let Some(s) = &mut self.scene { s.play.ride.tune(&self.config); }
+        if let Some(s) = &mut self.scene {
+            if self.replay.is_none() { s.play.ride.tune(&self.config); }
+        }
         if key.is_none_or(|k| known(k).is_some_and(|k| k.page == Page::Graphics)) { self.draw(); }
         if key == Some("full_screen") { self.fill(self.config.on("full_screen")); }
         if key.is_none_or(|k| known(k).is_some_and(|k| k.kind == Kind::Control)) { self.hands = Hands::new(&self.config); }
-        if key.is_none_or(|k| ["bike", "number", "rider_model", "kit", "bike_model", "bike_colours", "hair", "hair_length", "hair_colour"].contains(&k) || k.ends_with("_texture")) { self.undressed = now; }
+        if self.replay.is_none() && key.is_none_or(|k| ["bike", "number", "rider_model", "kit", "bike_model", "bike_colours", "hair", "hair_length", "hair_colour"].contains(&k) || k.ends_with("_texture")) { self.undressed = now; }
         if let (true, Some(home)) = (key.is_none_or(|k| k == "bike"), self.home.clone()) {
             let bike = self.config.text("bike").to_string();
             self.away(move || {
@@ -396,6 +589,7 @@ impl MxRaw {
                 // by now Godot has given the window its own title, which says that this is its program for building games
                 DisplayServer::singleton().window_set_title("MX Raw");
                 self.config = home.config();
+                self.recordings = home.recordings();
                 self.setups = home.setups();
                 let full = !self.measured() && home.full();
                 self.config.set("full_screen", if full { "Yes" } else { "No" });
@@ -422,11 +616,14 @@ impl MxRaw {
             Got::Looks(n, l) => if n == self.looks { self.wear(*l) },
             Got::Shot(Ok(p)) => self.say(format!("Saved {}", p.display())),
             Got::Shot(Err(e)) => self.say(format!("No screenshot: {e}")),
-            Got::Fell(Ok(())) => {}
+            Got::Fell(Ok(())) => {
+                if let Some(home) = &self.home { self.recordings = home.recordings(); }
+            }
             Got::Fell(Err(e)) => self.say(format!("The recording could not be saved: {e}")),
             Got::Ready(Ok(l)) => self.build(*l),
             Got::Ready(Err(e)) => {
                 let name = self.loading.take().unwrap_or_default();
+                self.pending_replay = None;
                 self.show_menu(true);
                 self.menu.note = format!("{name} could not be loaded: {e}");
             }
@@ -437,6 +634,7 @@ impl MxRaw {
         if on && !self.open { self.keep(); }
         if on || self.scene.is_some() {
             self.open = on;
+            if let Some(replay) = &mut self.replay { replay.playing = !on; }
             self.menu.opened();
             self.thumb.waits();
             if let Some(s) = &mut self.scene { s.play.still = on; }
@@ -503,6 +701,25 @@ impl MxRaw {
         let (pause, step, again, start, before, after, menu, shot) = (hit("pause_key"), hit("step_key"), hit("rewind_key"), hit("skip_key"), hit("prev_key"), hit("next_key"), hit("console_key"), hit("screenshot_key"));
         let own = self.hands.controls(i, dt);
         if let Some(b) = self.hands.stuck() { self.say(format!("Your {b} brake does not spring all the way back. The game lets go of it for you.")); }
+        if self.replay.is_some() {
+            if let Some(replay) = &mut self.replay {
+                if pause { replay.playing = !replay.playing; }
+                if again { replay.at = 0.0; replay.playing = true; }
+                if step && !replay.playing {
+                    replay.at = (replay.at + 1.0 / replay.recording.sample_rate()).min(replay.recording.duration());
+                }
+                if before { replay.at = (replay.at - 5.0).max(0.0); }
+                if after { replay.at = (replay.at + 5.0).min(replay.recording.duration()); }
+                if replay.playing {
+                    replay.at = (replay.at + dt).min(replay.recording.duration());
+                    if replay.at >= replay.recording.duration() { replay.playing = false; }
+                }
+            }
+            self.place_replay();
+            if shot { self.shot = true; }
+            if menu { self.show_menu(true); }
+            return;
+        }
         let (ghost, auto, fixed, keeps) = (self.asks("ghost") && self.measured(), self.asks("auto") || self.asks("bench"), self.asks("shots"), !self.measured());
         let pace = self.asked.get("pace").and_then(|v| v.parse().ok()).unwrap_or(32.0);
         let Some(s) = &mut self.scene else { return };
@@ -524,9 +741,25 @@ impl MxRaw {
         if pause { p.still = !p.still; }
         if step && p.still { p.one(&c); }
         if again { p.ride.back(); }
-        if start { p.ride.start(); }
+        if start {
+            p.ride.start();
+            if self.challenge.is_some() || self.race.is_some() {
+                p.ride.laps.since = Some(0.0);
+                p.completed.clear();
+                if let Some(run) = &mut self.challenge { run.laps.clear(); run.falls = 0; run.result = None; }
+                if let Some(run) = &mut self.race { run.laps.clear(); run.result = None; }
+            }
+        }
         // pictures are taken at the same places however long they take
         let better = p.go(if fixed { 1.0 / 60.0 } else { dt }, &c);
+        let completed = std::mem::take(&mut p.completed);
+        let fell_now = p.ride.crash.is_some();
+        if let Some(run) = &mut self.challenge {
+            if run.observe(completed.iter().copied(), fell_now, self.home.as_ref()) { p.still = true; }
+        }
+        if let Some(run) = &mut self.race {
+            if run.observe(completed.iter().copied()) { p.still = true; }
+        }
         if ghost { auto::lead(&mut p.ride, 0.7); }
         let (fell, whole, track) = (p.ride.crash.take(), p.ride.whole.take(), s.track.name.clone());
         if let (Some(lap), Some(home), true) = (better, &self.home, keeps) {
@@ -583,11 +816,43 @@ impl MxRaw {
                 ui::loading(ctx, "MX Raw", "Looking through your tracks and gear");
             } else if self.open {
                 let riding = self.scene.as_ref().map(|s| s.track.name.as_str());
-                let known = Known { tracks: &self.tracks, setups: &self.setups, bikes: &self.bikes, gear: &self.gear, missing: &self.missing, riding };
+                let replay = self.replay.as_ref().map(|r| ui::ReplayStatus {
+                    name: r.path.file_name().and_then(|n| n.to_str()).unwrap_or("replay"),
+                    track: &r.recording.track,
+                    at: r.at,
+                    duration: r.recording.duration(),
+                    playing: r.playing,
+                });
+                let challenge = self.challenge.as_ref().map(ChallengeRun::label);
+                let race = self.race.as_ref().map(RaceRun::label);
+                let track = riding.unwrap_or("");
+                let challenge_bests = if self.menu.leaf == ui::Leaf::Challenges {
+                    self.home.as_ref().map_or([None; 3], |home| [home.challenge_best("clean", track), home.challenge_best("beat", track), home.challenge_best("consistency", track)])
+                } else { [None; 3] };
+                let best = self.scene.as_ref().and_then(|s| s.play.beat);
+                let known = Known { tracks: &self.tracks, setups: &self.setups, bikes: &self.bikes, gear: &self.gear, missing: &self.missing, riding, recordings: &self.recordings, replay, challenge: challenge.as_deref(), race: race.as_deref(), best, challenge_bests };
                 asks = ui::menu(ctx, &mut self.menu, &mut self.config, &known);
             } else if let Some(s) = &self.scene {
                 let note = if s.play.still { "Paused" } else if self.note.1 > 0.0 { &self.note.0 } else { "" };
-                ui::hud(ctx, &ui::Hud { note, ..s.play.hud(&self.config, fps) });
+                let mut hud = s.play.hud(&self.config, fps);
+                if let Some(replay) = &self.replay {
+                    let frame = (replay.at * replay.recording.sample_rate()).floor() as usize;
+                    if let Some(step) = replay.recording.steps.get(frame.min(replay.recording.steps.len().saturating_sub(1))) {
+                        let controls = step.controls();
+                        hud.replay = Some(ui::ReplayHud {
+                            time: replay.at,
+                            duration: replay.recording.duration(),
+                            throttle: controls.throttle,
+                            front: controls.front,
+                            rear: controls.rear,
+                            steer: controls.steer,
+                            lean: controls.lean,
+                        });
+                    }
+                }
+                hud.event = self.challenge.as_ref().map(ChallengeRun::label).or_else(|| self.race.as_ref().map(RaceRun::label));
+                hud.note = note;
+                ui::hud(ctx, &hud);
             }
         });
         over.show(!self.shot);
@@ -598,9 +863,33 @@ impl MxRaw {
     fn does(&mut self, a: Ask) {
         match a {
             Ask::Ride(name) => self.load(name),
+            Ask::Replay(path) => self.replay(path),
+            Ask::ReplaySeek(at) => self.seek_replay(at),
+            Ask::ReplayRestart => {
+                if let Some(replay) = &mut self.replay { replay.at = 0.0; }
+                self.show_menu(false);
+                self.place_replay();
+            }
+            Ask::ReplayStop => {
+                self.replay = None;
+                if let Some(scene) = &mut self.scene {
+                    scene.play.ride.tune(&self.config);
+                    scene.play.ride.start();
+                    scene.play.still = true;
+                }
+                self.redress();
+            }
+            Ask::Challenge(kind) => self.start_challenge(kind),
+            Ask::Race => self.start_race(),
+            Ask::StopEvent => {
+                self.challenge = None;
+                self.race = None;
+                if let Some(scene) = &mut self.scene { scene.play.still = true; }
+            }
             Ask::GoOn => self.show_menu(false),
             Ask::Start => {
-                if let Some(s) = &mut self.scene { s.play.ride.start(); }
+                if self.challenge.is_some() || self.race.is_some() { self.reset_event(); }
+                else if let Some(s) = &mut self.scene { s.play.ride.start(); }
                 self.show_menu(false);
             }
             Ask::Changed(key) => self.apply(Some(key)),

@@ -42,21 +42,26 @@ The simulator's keys for recordings have work here too:
 
 | Key in the config | What it does |
 |---|---|
-| `pause_key`, `step_key` | Stops the ride, and goes on one tick at a time |
-| `rewind_key` | Puts you back on the track beside where you are |
+| `pause_key`, `step_key` | Stops the ride, and goes on one tick or replay frame at a time |
+| `rewind_key` | Puts you back on the track beside where you are; in a replay, starts it again |
 | `skip_key` | Back to the starting gate |
 | `prev_key`, `next_key` | The setup before or after this one |
 | `screenshot_key` | Saves a picture |
 
+Tab cycles the follow, rider and broadcast camera views. Broadcast cuts between moving wide, side and low tracking shots while you ride or watch a replay.
+
 ## Where things are kept
 
-The game's own folder is `Saved Games\MX Raw`; set `MX_RAW_HOME` to have it elsewhere. A folder `Rutline` there, as the game was called first, becomes this one at the next start. Everything in it but the falls is in the simulator's formats:
+The game's own folder is `Saved Games\MX Raw`; set `MX_RAW_HOME` to have it elsewhere. A folder `Rutline` there, as the game was called first, becomes this one at the next start. Settings, setups and fast laps use the simulator's formats. Replay and challenge records are game-owned:
 
 - `config`: taken from the simulator on the first start, without your registration key. After that each game has its own. "Take the simulator's settings again" on the Setups page copies it anew.
 - `setups\`: setups saved here. The list shows the simulator's as well.
 - `<track>\fastlap.mxdemo`: your best lap. You ride against the faster of this one and the simulator's own.
 - `screenshots\`
-- `crashes\`: the last eight seconds before each of your last 60 falls: what you did with the controls, how the bike went, and the ruts there. Only this folder has them. `last.ride` beside them is the last five minutes you rode, saved every half a minute and whenever you open the menu or leave, in place of the ride before, to tune the riding by. This format is the game's own.
+- `crashes\`: the last eight seconds before each of your last 60 falls, plus `last.ride`, the last five minutes of riding. The Replay Lab plays either one back, with a scrubber, camera toggle and control readout. This format is the game's own.
+- `challenges\`: best clean lap, best lap-beating attempt and best three-lap consistency result, kept per track.
+
+The Challenges page has a clean lap, a beat-the-lap run and a three-lap consistency goal. The Race page starts a three-lap gate race against the track's saved fastest-lap ghost. Race and challenge times begin when the gate drops.
 
 ## Settings
 
@@ -166,7 +171,7 @@ Some things are made here and are only seen, never felt: clods and pebbles close
 
 ## Not in it
 
-Racing others, online or against the computer; playing back recordings, other than the lap you ride against; the scripts some tracks have (`frills.js`); their TV `cameras`; the lines for computer riders; reflections and `_norm`, `_spec` and `_tnorm` pictures; the look that graphics mods give the simulator.
+Online racing, computer riders that choose their own lines, the scripts some tracks have (`frills.js`) and their TV camera files; reflections and `_norm`, `_spec` and `_tnorm` pictures; the look that graphics mods give the simulator.
 
 ## Working on it
 

@@ -33,7 +33,7 @@ impl Desk {
 
     fn does(&mut self, events: Vec<Event>) -> Vec<Ask> {
         let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 760.0))), events, ..Default::default() };
-        let known = Known { tracks: &self.rows, setups: &["sand".into(), "mx".into()], bikes: &["crf450(2018)".into(), "yz125".into()], gear: &Default::default(), missing: &[], riding: self.riding.then_some("Gamma") };
+        let known = Known { tracks: &self.rows, setups: &["sand".into(), "mx".into()], bikes: &["crf450(2018)".into(), "yz125".into()], gear: &Default::default(), missing: &[], riding: self.riding.then_some("Gamma"), recordings: &[], replay: None, challenge: None, race: None, best: None, challenge_bests: [None; 3] };
         let mut ask = vec![];
         let _ = self.ctx.run(input, |ctx| ask = menu(ctx, &mut self.menu, &mut self.config, &known));
         ask
@@ -138,7 +138,7 @@ fn the_track_in_the_config_comes_before_all_others() {
     let shown = |track: &str| {
         let mut d = Desk::new(Leaf::Ride);
         d.config.set("track", track);
-        let known = Known { tracks: &d.rows, setups: &[], bikes: &[], gear: &Default::default(), missing: &[], riding: None };
+        let known = Known { tracks: &d.rows, setups: &[], bikes: &[], gear: &Default::default(), missing: &[], riding: None, recordings: &[], replay: None, challenge: None, race: None, best: None, challenge_bests: [None; 3] };
         let all = written(|ctx| drop(menu(ctx, &mut d.menu, &mut d.config, &known)));
         let from = all.iter().position(|t| t == "Ridden last").expect("a list");
         all[from..].iter().filter(|t| ["Alpha", "beta", "Gamma", "delta"].contains(&t.as_str())).cloned().collect::<Vec<_>>()
@@ -152,7 +152,7 @@ fn the_track_in_the_config_comes_before_all_others() {
 #[test]
 fn a_locked_track_says_so() {
     let row = |locked: bool| Row { name: "Hill".into(), title: "Hill MX".into(), locked, best: None, when: None };
-    let known = |rows: &[Row]| written(|ctx| drop(menu(ctx, &mut Menu { leaf: Leaf::Ride, ..Default::default() }, &mut Config::default(), &Known { tracks: rows, setups: &[], bikes: &[], gear: &Default::default(), missing: &[], riding: None })));
+    let known = |rows: &[Row]| written(|ctx| drop(menu(ctx, &mut Menu { leaf: Leaf::Ride, ..Default::default() }, &mut Config::default(), &Known { tracks: rows, setups: &[], bikes: &[], gear: &Default::default(), missing: &[], riding: None, recordings: &[], replay: None, challenge: None, race: None, best: None, challenge_bests: [None; 3] })));
     let (open, shut) = (known(&[row(false)]), known(&[row(true)]));
     assert!(open.contains(&"Hill MX".to_string()) && !open.contains(&"locked by its maker".to_string()), "{open:?}");
     assert!(shut.contains(&"Hill MX".to_string()) && shut.contains(&"locked by its maker".to_string()), "{shut:?}");
@@ -352,7 +352,7 @@ fn a_preset_moves_every_row_and_a_row_makes_it_custom() {
 
 #[test]
 fn the_menu_says_which_version_this_is() {
-    let known = Known { tracks: &[], setups: &[], bikes: &[], gear: &Default::default(), missing: &[], riding: None };
+    let known = Known { tracks: &[], setups: &[], bikes: &[], gear: &Default::default(), missing: &[], riding: None, recordings: &[], replay: None, challenge: None, race: None, best: None, challenge_bests: [None; 3] };
     let all = written(|ctx| drop(menu(ctx, &mut Menu::default(), &mut Config::default(), &known)));
     assert!(all.iter().any(|t| t == crate::VERSION), "{all:?}");
     // and what is new in it is written down

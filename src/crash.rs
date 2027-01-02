@@ -59,6 +59,18 @@ impl Step {
         b.recall(std::array::from_fn(|k| s[46 + k]));
     }
 
+    /// Puts the bike partway between two saved moments, for smooth playback.
+    pub fn put_between(&self, to: &Step, part: f64, b: &mut Bike) {
+        let part = part.clamp(0.0, 1.0);
+        let mut s = self.0;
+        for (out, (from, to)) in s.iter_mut().zip(self.0.iter().zip(to.0.iter())) {
+            *out = from + (to - from) * part;
+        }
+        let quat = |s: &[f64; WIDE]| DQuat::from_xyzw(s[13], s[14], s[15], s[16]).normalize();
+        s[13..17].copy_from_slice(&quat(&self.0).slerp(quat(&to.0), part).normalize().to_array());
+        Step(s).put(b);
+    }
+
     /// The gear it was in, from 0, which neutral of older rides counts as too.
     pub fn gear(&self) -> usize {
         self.0[38].max(0.0) as usize
@@ -189,6 +201,15 @@ fn ruts(g: &Ground, first: &HashMap<u32, (f32, f32)>, steps: &[Step]) -> Vec<Hei
 }
 
 impl Crash {
+    /// Saved crash frames are at simulation rate; whole rides are thinned to 32 frames a second.
+    pub fn sample_rate(&self) -> f64 {
+        if self.why.what == "a whole ride" { 32.0 } else { 1.0 / crate::bike::STEP }
+    }
+
+    pub fn duration(&self) -> f64 {
+        self.steps.len() as f64 / self.sample_rate()
+    }
+
     /// Makes the ground what it was before.
     pub fn ruts(&self, g: &mut Ground) {
         if g.worn.is_empty() {
